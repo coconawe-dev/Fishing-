@@ -9,7 +9,7 @@ import {
 } from './props.js';
 import {
   groundDetail, sandDetail, asphaltTexture, woodTexture, stoneTexture,
-  shingleTexture, plasterTexture, grassBladeTexture, reedTexture, glowTexture,
+  shingleTexture, plasterTexture, reedTexture, glowTexture,
 } from './textures.js';
 
 export const SEA_LEVEL = 0;
@@ -1335,22 +1335,15 @@ function buildVegetation({ shadows, isMobile, isTouchLike = false }) {
     d.position.set(it.x, it.h + 0.02, it.z); d.rotation.set(0, it.rot, 0); d.scale.set(it.s, it.s, it.s * 1.3);
   }, { colorFn: (it, c) => c.setScalar(it.tint) }));
 
-  // 잔디·꽃 (플레이어 주변을 따라가는 디테일 링)
-  const grass = createGrassField({ isMobile });
-  group.add(grass.mesh, grass.flowers);
-
   return {
     group,
-    grass,
     info: {
       trees: trees.length, palms: palms.length, broad: broad.length, rocks: rocks.length,
       bushes: bushes.length, reeds: reeds.length, lilies: lilies.length, corals: corals.length, weeds: weeds.length,
     },
     count: trees.length,
     update(t, dt, playerPos) {
-      if (grassWind.shader) grassWind.shader.uniforms.uTime.value = t;
       if (reedWind.shader) reedWind.shader.uniforms.uTime.value = t;
-      grass.update(playerPos, t);
     },
   };
 }
@@ -1377,128 +1370,6 @@ function addWind(material, strength = 0.13) {
   };
   material.customProgramCacheKey = () => 'wind' + strength;
   return rec;
-}
-
-/* ────────────────────────────── 잔디·꽃 링 ────────────────────────────── */
-let grassWind = { shader: null };
-function createGrassField({ isMobile = false } = {}) {
-  const R = isMobile ? 20 : 23;
-  const MAX = isMobile ? 2800 : 4800;
-  const CELL = 0.78;
-
-  const blade = (rot) => {
-    const p = new THREE.PlaneGeometry(0.44, 0.64, 1, 2);
-    p.translate(0, 0.32, 0);
-    if (rot) p.rotateY(rot);
-    return colored(p, [1, 1, 1]);
-  };
-  const geo = mergeGeos([blade(0), blade(Math.PI / 4), blade(Math.PI / 2), blade((Math.PI * 3) / 4)]);
-  const tex = grassBladeTexture();
-  const mat = new THREE.MeshStandardMaterial({
-    map: tex, color: 0xffffff, vertexColors: true, alphaTest: 0.34,
-    side: THREE.DoubleSide, roughness: 0.88, metalness: 0.0,
-  });
-  const wind = addWind(mat, 0.16);
-  grassWind = wind;
-  const mesh = new THREE.InstancedMesh(geo, mat, MAX);
-  mesh.frustumCulled = false;
-  mesh.receiveShadow = false;
-  mesh.castShadow = false;
-
-  const flowerGeo = mergeGeos([
-    colored(new THREE.CircleGeometry(0.10, 5).rotateX(-Math.PI / 2).translate(0, 0.30, 0), [1, 1, 1]),
-    colored(new THREE.CylinderGeometry(0.012, 0.016, 0.30, 3).translate(0, 0.15, 0), [0.3, 0.42, 0.2]),
-  ]);
-  const flowerMat = new THREE.MeshStandardMaterial({
-    vertexColors: true, roughness: 0.7, side: THREE.DoubleSide, emissive: 0x000000,
-  });
-  const flowers = new THREE.InstancedMesh(flowerGeo, flowerMat, Math.round(MAX * 0.16));
-  flowers.frustumCulled = false;
-
-  const dummy = new THREE.Object3D();
-  const col = new THREE.Color();
-  let lastX = 1e9, lastZ = 1e9, lastT = -1;
-
-  const blocked = (x, z, h) => {
-    if (h < 1.55 || h > 27) return true;
-    if (roadDistFast(x, z) < ROAD_WIDTH / 2 + 1.2) return true;
-    if (Math.hypot(x - 42, z - 34) < 27.5) return true;   // 광장 돌바닥
-    if (swampDepth(x, z) > -10 && h < 1.9) return true;
-    for (const s of SHOPS) if (Math.hypot(x - s.x, z - s.z) < 11) return true;
-    for (const p of PLATFORMS) {
-      if (Math.hypot(x - p.x, z - p.z) < p.w) return true;
-    }
-    return false;
-  };
-
-  function rebuild(px, pz) {
-    const cells = Math.ceil((R * 2) / CELL);
-    const baseI = Math.floor((px - R) / CELL);
-    const baseJ = Math.floor((pz - R) / CELL);
-    const list = [];
-    for (let j = 0; j < cells; j++) {
-      for (let i = 0; i < cells; i++) {
-        const ci = baseI + i, cj = baseJ + j;
-        const hsh = hash2(ci * 7 + 13, cj * 11 + 5);
-        if (hsh > 0.90) continue;
-        const jx = hash2(ci * 3 + 1, cj * 5 + 2);
-        const jz = hash2(ci * 5 + 7, cj * 3 + 4);
-        const x = (ci + jx) * CELL;
-        const z = (cj + jz) * CELL;
-        const dx = x - px, dz = z - pz;
-        const d2 = dx * dx + dz * dz;
-        if (d2 > R * R) continue;
-        const h = heightAt(x, z);
-        if (blocked(x, z, h)) continue;
-        list.push({ x, z, h, s: 0.55 + hsh * 0.55, rot: hash2(ci * 2 + 9, cj * 2 + 3) * TAU, f: hash2(ci + 31, cj + 17) });
-      }
-    }
-    // 너무 많으면 균등 간격으로 솎아 낸다
-    const step = Math.max(1, Math.ceil(list.length / MAX));
-    let n = 0;
-    let fn = 0;
-    const FLOWER_MAX = flowers.count;
-    for (let k = 0; k < list.length && n < MAX; k += step) {
-      const it = list[k];
-      dummy.position.set(it.x, it.h - 0.04, it.z);
-      dummy.rotation.set(0, it.rot, 0);
-      const sc = it.s;
-      dummy.scale.set(sc, sc * (0.72 + it.f * 0.36), sc);
-      dummy.updateMatrix();
-      mesh.setMatrixAt(n, dummy.matrix);
-      col.setHSL(0.25 + it.f * 0.05, 0.30 + it.f * 0.10, 0.26 + it.f * 0.10);
-      if (mesh.setColorAt) mesh.setColorAt(n, col);
-      n++;
-      if (it.f > 0.94 && fn < FLOWER_MAX) {
-        dummy.position.set(it.x + 0.1, it.h + 0.02, it.z);
-        dummy.rotation.set(0, it.rot * 2, 0);
-        dummy.scale.setScalar(0.8 + it.f * 0.6);
-        dummy.updateMatrix();
-        flowers.setMatrixAt(fn, dummy.matrix);
-        col.setHSL(it.f > 0.97 ? 0.92 : 0.13, 0.75, 0.66);
-        if (flowers.setColorAt) flowers.setColorAt(fn, col);
-        fn++;
-      }
-    }
-    mesh.count = n;
-    mesh.instanceMatrix.needsUpdate = true;
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-    flowers.count = fn;
-    flowers.instanceMatrix.needsUpdate = true;
-    if (flowers.instanceColor) flowers.instanceColor.needsUpdate = true;
-  }
-
-  return {
-    mesh, flowers,
-    update(playerPos, t) {
-      const px = playerPos ? playerPos.x : 0, pz = playerPos ? playerPos.z : 0;
-      if (Math.abs(px - lastX) + Math.abs(pz - lastZ) > 3.5 || lastT < 0) {
-        lastX = px; lastZ = pz;
-        rebuild(px, pz);
-      }
-      lastT = t;
-    },
-  };
 }
 
 /* ────────────────────────────── 물속 물고기 실루엣 ────────────────────────────── */
