@@ -478,7 +478,7 @@ export function buildWorld(scene, { quality = 'auto' } = {}) {
   }
 
   /* 식생 */
-  const vegetation = buildVegetation({ shadows, isMobile, isTouchLike });
+  const vegetation = buildVegetation({ shadows, isTouchLike });
   root.add(vegetation.group);
 
   /* 마을·시설 */
@@ -1132,7 +1132,7 @@ function makeInstanced(geo, material, list, transform, { shadows = false, colorF
   return mesh;
 }
 
-function buildVegetation({ shadows, isMobile, isTouchLike = false }) {
+function buildVegetation({ shadows, isTouchLike = false }) {
   const group = new THREE.Group();
   let seed = 20261213;
   const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
