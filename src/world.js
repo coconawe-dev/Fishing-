@@ -361,7 +361,9 @@ export function buildWorld(scene, { quality = 'auto' } = {}) {
   const isTouchLike = typeof window !== 'undefined'
     && (('ontouchstart' in window) || (navigator.maxTouchPoints || 0) > 0);
   const isMobile = isTouchLike || (typeof window !== 'undefined' && Math.min(window.innerWidth, window.innerHeight) < 760);
-  const shadows = quality === 'high' || (quality === 'auto' && !isMobile);
+  // 화질 기본값이 '고화질'이라 아이패드·스마트폰에서도 그림자가 기본으로 켜진다.
+  // (실제 그림자 패스 on/off 는 main.js 의 applyQuality 가 담당한다)
+  const shadows = true;
 
   const startAtmo = ATMOSPHERES.land;
   const fogColor = new THREE.Color(startAtmo.fog);
@@ -411,7 +413,7 @@ export function buildWorld(scene, { quality = 'auto' } = {}) {
   scene.add(fill);
 
   /* 지형 */
-  const SEG = isMobile ? 128 : 208;
+  const SEG = isTouchLike ? 224 : 256;
   const terrainGeo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, SEG, SEG);
   terrainGeo.rotateX(-Math.PI / 2);
   const pos = terrainGeo.attributes.position;
@@ -445,9 +447,9 @@ export function buildWorld(scene, { quality = 'auto' } = {}) {
   root.add(terrain);
 
   /* 물 */
-  const fieldSize = isMobile ? 448 : 704;
+  const fieldSize = 1024;
   const heightField = buildHeightField(fieldSize);
-  const waterGeo = buildWaterGeometry(isMobile ? 96 : 150);
+  const waterGeo = buildWaterGeometry(isTouchLike ? 200 : 224);
   const water = new THREE.Mesh(waterGeo, makeWaterMaterial(fogColor, startAtmo.fogDensity, heightField));
   water.renderOrder = 2;
   water.frustumCulled = false;
@@ -757,7 +759,8 @@ function makeWaterMaterial(fogColor, fogDensity, heightField) {
         float h = sin(p.x * 0.105 + uTime * 0.9) * 0.085
                 + sin(p.z * 0.148 - uTime * 0.78) * 0.065
                 + sin((p.x + p.z) * 0.052 + uTime * 0.55) * 0.07
-                + sin((p.x - p.z) * 0.24 + uTime * 1.55) * 0.03;
+                + sin((p.x - p.z) * 0.24 + uTime * 1.55) * 0.03
+                + sin((p.x * 1.7 + p.z * 1.3) + uTime * 2.2) * 0.012;
         p.y += h;
         vec4 wp = modelMatrix * vec4(p, 1.0);
         vWorld = wp.xyz;
@@ -792,7 +795,8 @@ function makeWaterMaterial(fogColor, fogDensity, heightField) {
         return sin(q.x * 0.105 + t * 0.9) * 0.085
              + sin(q.y * 0.148 - t * 0.78) * 0.065
              + sin((q.x + q.y) * 0.052 + t * 0.55) * 0.07
-             + sin((q.x - q.y) * 0.24 + t * 1.55) * 0.03;
+             + sin((q.x - q.y) * 0.24 + t * 1.55) * 0.03
+             + sin((q.x * 1.7 + q.y * 1.3) + t * 2.2) * 0.012;
       }
       void main() {
         vec2 huv = (vWorld.xz + uHalf) / uWorldSize;
@@ -801,7 +805,7 @@ function makeWaterMaterial(fogColor, fogDensity, heightField) {
 
         vec3 viewDir = normalize(cameraPosition - vWorld);
         float dist = length(cameraPosition - vWorld);
-        float detail = clamp(1.0 - dist / 240.0, 0.10, 1.0);
+        float detail = clamp(1.0 - dist / 300.0, 0.10, 1.0);
         float amp = mix(0.35, 1.0, clamp(depth / 2.5, 0.0, 1.0));
 
         // 파도 노멀 (해석적 미분)
@@ -1140,7 +1144,7 @@ function buildVegetation({ shadows, isMobile }) {
   const rockGeo = new THREE.DodecahedronGeometry(1, 0);
   const treeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0.0, flatShading: false });
 
-  const maxTrees = isMobile ? 460 : 820;
+  const maxTrees = isTouchLike ? 600 : 1000;
   const trees = [];
   const nearBlocked = (x, z) => {
     for (const s of SHOPS) if (Math.hypot(x - s.x, z - s.z) < 15) return true;
@@ -1178,7 +1182,7 @@ function buildVegetation({ shadows, isMobile }) {
 
   // 덤불
   const bushes = [];
-  for (let i = 0; i < 1200 && bushes.length < (isMobile ? 220 : 340); i++) {
+  for (let i = 0; i < 1600 && bushes.length < (isTouchLike ? 300 : 450); i++) {
     const x = (rand() * 2 - 1) * 540, z = (rand() * 2 - 1) * 540;
     const h = heightAt(x, z);
     if (h < 1.1 || h > 28) continue;
@@ -1191,7 +1195,7 @@ function buildVegetation({ shadows, isMobile }) {
 
   // 바위
   const rocks = [];
-  for (let i = 0; i < 1600 && rocks.length < (isMobile ? 220 : 360); i++) {
+  for (let i = 0; i < 2000 && rocks.length < (isTouchLike ? 300 : 480); i++) {
     const x = (rand() * 2 - 1) * 540, z = (rand() * 2 - 1) * 540;
     const h = heightAt(x, z);
     if (h < -0.6 || h > 36) continue;
@@ -1207,7 +1211,7 @@ function buildVegetation({ shadows, isMobile }) {
   // 갈대 — 작고 촘촘하게 (늪·강가)
   const reeds = [];
   const addReed = (x, z, h) => {
-    if (reeds.length >= (isMobile ? 900 : 1500)) return;
+    if (reeds.length >= (isTouchLike ? 1300 : 2000)) return;
     reeds.push({ x, z, h: Math.max(h, 0.02), s: 0.55 + rand() * 0.65, rot: rand() * TAU });
   };
   for (let i = 0; i < 900; i++) {
@@ -1266,7 +1270,7 @@ function buildVegetation({ shadows, isMobile }) {
 
   // 산호 군락 (얕은 바다 바닥)
   const corals = [];
-  for (let i = 0; i < 1500 && corals.length < (isMobile ? 130 : 220); i++) {
+  for (let i = 0; i < 2000 && corals.length < (isTouchLike ? 180 : 300); i++) {
     const x = (rand() * 2 - 1) * 640, z = (rand() * 2 - 1) * 640;
     const h = heightAt(x, z);
     if (h > -0.9 || h < -8.5) continue;
@@ -1378,8 +1382,8 @@ function addWind(material, strength = 0.13) {
 /* ────────────────────────────── 잔디·꽃 링 ────────────────────────────── */
 let grassWind = { shader: null };
 function createGrassField({ isMobile = false } = {}) {
-  const R = isMobile ? 17 : 23;
-  const MAX = isMobile ? 1700 : 3400;
+  const R = isMobile ? 20 : 23;
+  const MAX = isMobile ? 2800 : 4800;
   const CELL = 0.78;
 
   const blade = (rot) => {
@@ -1646,6 +1650,32 @@ export function buildMinimapCanvas(size = 200) {
 /* ────────────────────────────── 수조 물고기 ────────────────────────────── */
 export function createTankFishManager(tank) {
   const items = [];
+  // 관람석(수조 앞)에서 잘 보이도록 작은 어종도 최소 크기를 크게 잡는다
+  const sizeFor = (f, def) => {
+    const t = Math.min(1, f.cm / Math.max(1, def.maxCm));
+    const smallBonus = def.maxCm <= 60 ? 0.4 : 0;
+    return 1.3 + smallBonus + t * 0.95;
+  };
+  // 물고기 색·윤곽이 또렷하게: 수조 안 물고기 재질을 밝고 매끈하게 보정
+  const brighten = (group) => {
+    group.traverse((o) => {
+      if (!o.isMesh) return;
+      o.castShadow = false;
+      o.receiveShadow = false;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of mats) {
+        if (!m) continue;
+        if (m.isMeshStandardMaterial) {
+          m.envMapIntensity = Math.max(m.envMapIntensity || 0, 1.15);
+          m.roughness = Math.min(m.roughness ?? 0.5, 0.36);
+          if (m.emissive && m.emissive.getHex() !== 0) {
+            m.emissiveIntensity = Math.max(m.emissiveIntensity || 0, 0.4);
+          }
+          m.needsUpdate = true;
+        }
+      }
+    });
+  };
   return {
     sync(list) {
       // 수조 물고기 모델을 저장 상태와 맞춘다 (장식용 기본 물고기는 없다)
@@ -1659,8 +1689,7 @@ export function createTankFishManager(tank) {
           const def = FISH_BY_ID[f.id];
           if (def) {
             items[i].def = def;
-            const s = 0.55 + Math.min(1, f.cm / def.maxCm) * 0.75;
-            items[i].group.scale.setScalar(s);
+            items[i].group.scale.setScalar(sizeFor(f, def));
           }
           return;
         }
@@ -1668,14 +1697,17 @@ export function createTankFishManager(tank) {
         const def = FISH_BY_ID[f.id];
         if (!def) return;
         const group = buildFish(def);
-        const s = 0.55 + Math.min(1, f.cm / def.maxCm) * 0.75;
-        group.scale.setScalar(s);
+        group.scale.setScalar(sizeFor(f, def));
+        brighten(group);
+        // 앞쪽·중앙 수역 위주 유영: x ±(1.6~4.2), z 0.4~2.2 (유리 앞), 장식(바위·수초) 앞쪽
         const swim = {
-          r: 1.4 + (i % 4) * 1.2,
-          y: -0.85 + (i % 4) * 0.62,
+          r: 1.7 + (i % 4) * 0.8,
+          y: -0.25 + (i % 4) * 0.5,
+          zc: 1.3,
+          zr: 0.7 + (i % 3) * 0.22,
           phase: i * 1.7,
-          speed: 0.22 + (i % 4) * 0.06,
-          bob: 0.22 + (i % 3) * 0.1,
+          speed: 0.28 + (i % 4) * 0.055,
+          bob: 0.2 + (i % 3) * 0.08,
           dir: i % 2 ? 1 : -1,
         };
         group.userData.swim = swim;
@@ -1689,15 +1721,17 @@ export function createTankFishManager(tank) {
         if (!it) continue;
         const s = it.group.userData.swim;
         const a = t * s.speed * s.dir + s.phase;
-        const r = s.r * (1 + Math.sin(t * 0.4 + s.phase) * 0.12);
-        const x = Math.cos(a) * r;
-        const z = Math.sin(a) * (r * 0.42);
-        const y = s.y + Math.sin(t * 0.8 + s.phase) * s.bob * 0.4;
+        const r = s.r * (1 + Math.sin(t * 0.4 + s.phase) * 0.10);
+        const path = (ang) => [
+          Math.cos(ang) * r * (1 + Math.sin(t * 0.35 + s.phase) * 0.06),
+          s.zc + Math.sin(ang * 0.9 + s.phase * 0.5) * s.zr,
+        ];
+        const [x, z] = path(a);
+        const [x2, z2] = path(a + 0.03 * s.dir);
+        const y = s.y + Math.sin(t * 0.8 + s.phase) * s.bob * 0.45;
         it.group.position.set(x, y, z);
         // 진행 방향(탄젠트)으로 부드럽게 회전 + 살짝 기울임
-        const dx = -Math.sin(a) * r * s.dir;
-        const dz = Math.cos(a) * (r * 0.42) * s.dir;
-        const heading = Math.atan2(-dz, dx);
+        const heading = Math.atan2(-(z2 - z), x2 - x);
         it.group.rotation.y = heading;
         it.group.rotation.z = Math.sin(t * 0.7 + s.phase) * 0.06;
         if (it.group.userData.update) it.group.userData.update(t + s.phase);

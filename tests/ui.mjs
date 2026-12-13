@@ -250,6 +250,8 @@ check($('#sheet-body').textContent.includes('조작 방법'), '조작 안내');
 check($('#sheet-body').textContent.includes('48종') || $('#sheet-body').textContent.includes('79종') || $('#sheet-body').textContent.includes('v2.0'), '버전 표기');
 $('[data-act="quality"][data-q="high"]').click();
 check(calls.action.some((x) => x.a === 'quality' && x.d.q === 'high'), '화질 변경 액션');
+$('[data-act="quality"][data-q="medium"]').click();
+check(calls.action.some((x) => x.a === 'quality' && x.d.q === 'medium'), '화질 보통 액션');
 $('[data-act="sound-off"]').click();
 check(calls.action.some((x) => x.a === 'sound-off'), '소리 끄기 액션');
 

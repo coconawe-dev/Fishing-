@@ -167,6 +167,19 @@ body { position: fixed; inset: 0; }
 }
 #prompt span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
+/* ───────── 물고기 들기 안내 ───────── */
+#hold-bar {
+  position: absolute; z-index: 10; left: 50%; transform: translateX(-50%);
+  bottom: calc(var(--safe-bottom) + 178px);
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px 10px 8px 15px; border-radius: 22px;
+  background: rgba(8, 20, 28, 0.86); border: 1px solid var(--line-strong);
+  font-size: 12.5px; font-weight: 700; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+  box-shadow: var(--shadow-1); max-width: 90vw;
+}
+#hold-bar span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#hold-bar .btn { padding: 8px 14px; font-size: 12px; border-radius: 14px; }
+
 /* ───────── 낚시 게이지 ───────── */
 #fishing-ui {
   position: absolute; z-index: 8; right: calc(var(--safe-right) + 10px);

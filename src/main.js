@@ -22,8 +22,9 @@ import { Sfx } from './audio.js';
 import { buildFish } from './models.js';
 import { buildAvatar, buildNameTag, buildCar, buildBoatModel } from './props.js';
 import { RodView, makeLine, updateLine, buildBobberView } from './rod.js';
+import { FishHoldView } from './hold.js';
 import { VFX } from './vfx.js';
-import { skyEnvironmentTexture } from './textures.js';
+import { skyEnvironmentTexture, setMaxAnisotropy } from './textures.js';
 
 const nowMs = () => Date.now();
 const logger = console;
@@ -72,6 +73,8 @@ let netFactory = null;
 let partyStatus = '';
 let rod = null;
 let vfx = null;
+let hold = null;
+let heldFish = null;
 let dbgFish = null;
 const remotes = new Map();
 
@@ -93,12 +96,16 @@ async function boot() {
   ui.setLoading(8, '섬의 지형을 만드는 중…');
   await tick();
   try {
-    renderer = new THREE.WebGLRenderer({ canvas, antialias: !isTouch, powerPreference: 'high-performance' });
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', stencil: false });
+    // 기기 최대 이방성 필터링(보통 8~16)을 모든 텍스처에 적용한다
+    try { setMaxAnisotropy(renderer.capabilities.getMaxAnisotropy()); } catch (e) { /* noop */ }
     renderer.setPixelRatio(pixelRatioFor(save.settings.quality));
     renderer.setSize(window.innerWidth, window.innerHeight, false);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.0;
+    renderer.shadowMap.enabled = save.settings.quality !== 'medium';
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     scene = new THREE.Scene();
     camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.1, 1100);
     scene.add(camera);   // 1인칭 낚싯대가 카메라 자식으로 렌더된다
@@ -111,7 +118,7 @@ async function boot() {
   ui.setLoading(24, '바다와 숲을 심는 중…');
   await tick();
   world = buildWorld(scene, { quality: save.settings.quality });
-  renderer.shadowMap.enabled = !!world.shadows;
+  renderer.shadowMap.enabled = save.settings.quality !== 'medium';
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   // 하늘 환경 반사 (금속·유리·물빛이 훨씬 자연스러워진다)
   try {
@@ -149,6 +156,9 @@ async function boot() {
   buildRipple();
   rod = new RodView(camera, { isMobile: isTouch });
   rod.setEquipped(save.equipped);
+  hold = new FishHoldView(camera);
+  const putBtn = document.getElementById('btn-hold-put');
+  if (putBtn) putBtn.addEventListener('click', () => putAwayHeldFish());
   drawMinimap();
   ui.setPlace(placeNameAt(player.pos.x, player.pos.z), null, null, 0);
 
@@ -184,14 +194,22 @@ const SPAWN_X = 30, SPAWN_Z = 52;
 
 function pixelRatioFor(q) {
   const dpr = window.devicePixelRatio || 1;
-  if (q === 'low') return 1;
-  if (q === 'high') return Math.min(2.5, dpr);
-  return Math.min(isTouch ? 1.35 : 2, dpr);
+  if (q === 'medium') return Math.min(1.5, Math.max(1, dpr));
+  // 고화질(기본): 기기 픽셀 비율을 그대로 살리되 2~2.5배로 끌어올린다.
+  // 아이패드(dpr 2)·아이폰(dpr 3)에서도 뿌옇거나 계단지지 않게.
+  return Math.min(2.5, Math.max(2, dpr));
 }
+
 function applyQuality(q) {
   if (!renderer) return;
   renderer.setPixelRatio(pixelRatioFor(q));
   renderer.setSize(window.innerWidth, window.innerHeight, false);
+  // 보통 화질은 그림자 패스를 끔다가, 고화질로 돌리면 바로 다시 켜진다.
+  const wantShadows = q !== 'medium';
+  if (renderer.shadowMap.enabled !== wantShadows) {
+    renderer.shadowMap.enabled = wantShadows;
+    renderer.shadowMap.needsUpdate = true;
+  }
   if (camera) { camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix(); }
 }
 
@@ -317,6 +335,7 @@ function handlers() {
     onOpen: openNamed,
     onToggleSound: toggleSound,
     onCatch: handleCatchChoice,
+    onPutAway: putAwayHeldFish,
     onSheetClosed: () => { saveNow(); },
     onAction: handleAction,
   };
@@ -398,6 +417,7 @@ function canFishHere() {
 function actionDown() {
   if (ui.isSheetOpen() || catchOpen) return;
   initAudio();
+  if (hold && hold.holding) putAwayHeldFish();
   if (mode === 'foot' || mode === 'boat') {
     if (!canFishHere()) { ui.toast('물가에 가까이 가야 낚시할 수 있어요', 'warn'); sfx.click(); return; }
     enterFishing();
@@ -424,6 +444,7 @@ function actionUp() {
 }
 
 function enterFishing() {
+  if (hold && hold.holding) putAwayHeldFish();
   const fromBoat = mode === 'boat' && riding && riding.kind === 'boat';
   if (!fromBoat) riding = null;
   else {
@@ -643,7 +664,11 @@ function onLand(res) {
   catchOpen = true;
   sfx.setReelLoop(false);
   showFishJump(def, res.cm);
-  ui.showCatch(res, def, save);
+  showHeldFish(def, res.cm);
+  // 두 손에 든 모습을 잠깐 보여 준 뒤 포획 카드를 띄운다
+  setTimeout(() => {
+    if (catchOpen) ui.showCatch(res, def, save);
+  }, 950);
   if (res.needStronger) ui.toast('힘든 싸움이었어요! 더 강한 낚싯대가 있으면 쉽게 잡아요', 'warn');
   sfx.land(res.rarity);
   if (res.rarity === 'legendary' || res.rarity === 'mythic') { vibrate([30, 60, 80]); sceneShake(0.12); }
@@ -710,6 +735,7 @@ function refreshTackle() {
 function closeCatch() {
   catchOpen = false;
   ui.hideCatch();
+  putAwayHeldFish();
   if (fishShow) { scene.remove(fishShow.group); fishShow = null; }
   if (session) { session.resetToIdle(); ui.setPhase(PHASE.IDLE); }
   resetBobber();
@@ -718,6 +744,34 @@ function closeCatch() {
   ui.setGold(save.gold);
   syncTank();
   saveNow();
+}
+
+/* ────────────────────────────── 물고기 들기 ────────────────────────────── */
+function showHeldFish(def, cm, { bar = false } = {}) {
+  if (!hold || !def) return;
+  hold.show(def, cm);
+  heldFish = { id: def.id, name: def.name, cm };
+  if (bar) ui.showHoldBar(def.name, cm);
+  else ui.hideHoldBar();
+}
+
+function putAwayHeldFish() {
+  if (!hold || !hold.holding) { ui.hideHoldBar(); return; }
+  hold.hide();
+  heldFish = null;
+  ui.hideHoldBar();
+  sfx.click();
+}
+
+// 가방에서 물고기를 골라 두 손으로 들기
+function holdBagFish(i) {
+  const it = save.bag[i];
+  if (!it) return;
+  const def = fishOf(it.id);
+  if (!def) return;
+  if (ui.isSheetOpen()) ui.closeSheet();
+  showHeldFish(def, it.cm, { bar: true });
+  sfx.click();
 }
 
 /* ────────────────────────────── 상호작용 ────────────────────────────── */
@@ -971,6 +1025,8 @@ function handleAction(act, data) {
       if (v) { ui.closeSheet(); boardVehicle(v); }
       break;
     }
+    case 'hold-bag': holdBagFish(Number(data.i)); break;
+    case 'put-away': putAwayHeldFish(); break;
     case 'party-host': startPartyHost(); break;
     case 'party-join': startPartyJoin(); break;
     case 'party-copy': copyInvite(); break;
@@ -978,10 +1034,10 @@ function handleAction(act, data) {
     case 'sound-on': if (!save.settings.sound) toggleSound(); break;
     case 'sound-off': if (save.settings.sound) toggleSound(); break;
     case 'quality': {
-      save.settings.quality = data.q;
-      applyQuality(data.q);
+      save.settings.quality = data.q === 'medium' ? 'medium' : 'high';
+      applyQuality(save.settings.quality);
       saveNow();
-      ui.toast(data.q === 'low' ? '화질 낮음' : data.q === 'high' ? '화질 높음' : '화질 자동', 'good');
+      ui.toast(save.settings.quality === 'medium' ? '화질 보통' : '화질 고화질', 'good');
       ref();
       break;
     }
@@ -1132,6 +1188,7 @@ function syncRemotePeers(peers) {
       r.yawTarget = p.state.yaw || 0;
       r.mode = p.state.mode || 'foot';
       r.fishing = !!p.state.fish;
+      r.holdId = p.state.hold || null;
       r.hasState = true;
     }
   }
@@ -1172,9 +1229,14 @@ function createRemote(pid, nick) {
   const boatModel = buildBoatModel('fisher');
   boatModel.visible = false;
   group.add(boatModel);
+  // 친구가 들고 있는 물고기 (가슴 앞에 살짝 보이게)
+  const heldGroup = new THREE.Group();
+  heldGroup.position.set(0, 1.16, 0.38);
+  heldGroup.visible = false;
+  group.add(heldGroup);
   group.position.set(0, 0, 0);
   scene.add(group);
-  return { pid, nick, group, avatar, tag, carModel, boatModel, target: new THREE.Vector3(), yawTarget: 0, mode: 'foot', fishing: false, hasState: false };
+  return { pid, nick, group, avatar, tag, carModel, boatModel, heldGroup, holdId: null, holdShown: null, target: new THREE.Vector3(), yawTarget: 0, mode: 'foot', fishing: false, hasState: false };
 }
 
 function updateRemotes(dt) {
@@ -1194,6 +1256,19 @@ function updateRemotes(dt) {
       r.avatar.rotation.y = r.fishing ? Math.PI : 0;
       r.avatar.position.y = r.fishing ? 0.02 : 0;
     }
+    // 들고 있는 물고기 모델 교체·표시
+    if (r.holdShown !== r.holdId) {
+      r.holdShown = r.holdId;
+      while (r.heldGroup.children.length) r.heldGroup.remove(r.heldGroup.children[0]);
+      const def = r.holdId ? fishOf(r.holdId) : null;
+      if (def) {
+        const g = buildFish(def);
+        g.scale.setScalar(0.42);
+        g.rotation.y = Math.PI / 2;
+        r.heldGroup.add(g);
+      }
+    }
+    r.heldGroup.visible = !!r.holdId && r.avatar.visible;
   }
 }
 
@@ -1342,6 +1417,7 @@ function frame(ts) {
   }
   world.update(dt, t, riding ? riding.pos : (player ? player.pos : null), camera.position);
   updateFishShow(dt);
+  if (hold) hold.update(dt, t);
   if (dbgFish) {
     if (dbgFish.userData.update) dbgFish.userData.update(t);
   }
@@ -1357,6 +1433,7 @@ function frame(ts) {
       tension: session ? session.tension : 0,
       reelOn: session ? session.reelOn : false,
       moving: !!player && player.moving,
+      holding: !!(hold && hold.holding),
     });
   }
 
@@ -1420,6 +1497,7 @@ function frame(ts) {
       yaw: +(riding ? riding.yaw : player.yaw).toFixed(3), mode,
       fish: mode === 'fishing' && session ? session.phase : null,
       riding: riding ? riding.id : null,
+      hold: heldFish ? heldFish.id : null,
     });
     net.tick(dt);
   }

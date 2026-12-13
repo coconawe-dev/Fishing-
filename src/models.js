@@ -2,8 +2,10 @@
 // 외부 모델 파일 없이 매끈한 몸통(BufferGeometry)·지느러미·캔버스 텍스처로 만든다.
 // 모든 어종은 등·가슴·배·뒷·꼬리지느러미를 갖추고, 스스로 유영 애니메이션을 돌린다.
 import * as THREE from '../vendor/three.module.js';
+import { maxAnisotropy } from './textures.js';
 
 const TAU = Math.PI * 2;
+const ANISO = () => Math.min(16, maxAnisotropy());
 
 /* ────────────────────────────── 공용 재질/지오메트리 ────────────────────────────── */
 const geoCache = new Map();
@@ -73,6 +75,16 @@ export function patternTexture(m) {
     const x = Math.random() * W, y = Math.random() * H;
     ctx.fillStyle = i % 2 ? '#ffffff' : '#000000';
     ctx.beginPath(); ctx.ellipse(x, y, 5 + Math.random() * 10, 2 + Math.random() * 3, 0, 0, TAU); ctx.fill();
+  }
+  // 고운 비늘 결 (수조 가까이서도 비늘이 살아 보이게)
+  ctx.globalAlpha = 0.07;
+  for (let i = 0; i < 1500; i++) {
+    const x = Math.random() * W, y = Math.random() * H;
+    ctx.strokeStyle = i % 3 ? '#ffffff' : '#000000';
+    ctx.lineWidth = 0.6;
+    ctx.beginPath();
+    ctx.ellipse(x, y, 2 + Math.random() * 4, 1 + Math.random() * 1.6, 0, 0.15 * Math.PI, 0.85 * Math.PI);
+    ctx.stroke();
   }
   ctx.globalAlpha = 1;
 
@@ -155,7 +167,7 @@ export function patternTexture(m) {
   tex.userData.shared = true;
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.anisotropy = 4;
+  tex.anisotropy = ANISO();
   texCache.set(key, tex);
   return tex;
 }
@@ -196,7 +208,7 @@ function finTexture(color) {
   tex.userData.shared = true;
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.anisotropy = 2;
+  tex.anisotropy = ANISO();
   texCache.set(key, tex);
   return tex;
 }

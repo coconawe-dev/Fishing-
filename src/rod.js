@@ -163,8 +163,8 @@ export class RodView {
   }
 
   update(dt, t, state = {}) {
-    const { phase = null, power = 0, tension = 0, reelOn = false, mode = 'foot', moving = false } = state;
-    const visible = mode === 'fishing';
+    const { phase = null, power = 0, tension = 0, reelOn = false, mode = 'foot', moving = false, holding = false } = state;
+    const visible = mode === 'fishing' && !holding;
     this.group.visible = visible;
     if (!visible) return;
 

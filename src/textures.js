@@ -5,10 +5,24 @@ import * as THREE from '../vendor/three.module.js';
 
 const cache = new Map();
 
+// 그리기는 논리 좌표(0..w)로 하되 실제 픽셀은 SS배로 그린다 → 512px 텍스처가 1024px 로 선명해진다.
+const SS = 2;
+let MAX_ANISO = 8;
+
+// 렌더러의 최대 이방성 필터링을 알려 준다 (main.js 부팅 시 1회).
+export function setMaxAnisotropy(v) {
+  const n = Number.isFinite(v) ? Math.floor(v) : 8;
+  MAX_ANISO = Math.max(1, Math.min(16, n || 8));
+  return MAX_ANISO;
+}
+export function maxAnisotropy() { return MAX_ANISO; }
+
 function makeCanvas(w, h) {
   if (typeof document === 'undefined' || !document.createElement) return null;
   const cv = document.createElement('canvas');
-  cv.width = w; cv.height = h;
+  cv.width = w * SS; cv.height = h * SS;
+  const ctx = cv.getContext('2d');
+  if (ctx && ctx.setTransform) ctx.setTransform(SS, 0, 0, SS, 0, 0);
   return cv;
 }
 
@@ -23,14 +37,15 @@ function rng(seed = 1) {
   };
 }
 
-function finish(cv, { repeat = [1, 1], srgb = true, aniso = 4, key = '' } = {}) {
+function finish(cv, { repeat = [1, 1], srgb = true, aniso = 0, key = '' } = {}) {
   if (!cv) return null;
   const tex = new THREE.CanvasTexture(cv);
   tex.userData.shared = true;              // 캐시 텍스처는 dispose 하지 않는다
   if (srgb) tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(repeat[0], repeat[1]);
-  tex.anisotropy = aniso;
+  // 0(기본)이면 기기 최대 이방성(최대 16) → 비스듬한 지면·도로도 뭉개지지 않는다
+  tex.anisotropy = aniso > 0 ? Math.min(MAX_ANISO, aniso) : MAX_ANISO;
   tex.needsUpdate = true;
   if (key) tex.name = key;
   return tex;
@@ -84,6 +99,23 @@ export function groundDetail() {
     ctx.fillStyle = `rgba(${120 + R() * 60},${120 + R() * 60},${110 + R() * 50},${R() * 0.25})`;
     ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
   }
+  // 고해상도용 잔풀·모래 결 (화면 가까이서도 뭉개지지 않게)
+  for (let i = 0; i < 11000; i++) {
+    const x = R() * 512, y = R() * 512;
+    const v = 155 + R() * 95;
+    ctx.strokeStyle = `rgba(${v},${v},${v},${0.10 + R() * 0.20})`;
+    ctx.lineWidth = 0.4 + R() * 0.7;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + (R() - 0.5) * 2.6, y - 0.8 - R() * 3.2);
+    ctx.stroke();
+  }
+  for (let i = 0; i < 4200; i++) {
+    const x = R() * 512, y = R() * 512;
+    const v = 120 + R() * 120;
+    ctx.fillStyle = `rgba(${v},${v},${v - 6},${0.06 + R() * 0.16})`;
+    ctx.fillRect(x, y, 0.6 + R() * 1.1, 0.6 + R() * 1.1);
+  }
   const tex = finish(cv, { repeat: [70, 70], srgb: true, key: 'ground' });
   cache.set('ground', tex);
   return tex;
@@ -101,6 +133,13 @@ export function sandDetail() {
     const x = R() * 512, y = R() * 512, r = 0.6 + R() * 1.8;
     const v = R() > 0.5 ? 255 : 150;
     ctx.fillStyle = `rgba(${v},${v - 6},${v - 18},${0.12 + R() * 0.35})`;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  }
+  // 고운 모래알 (고해상도용)
+  for (let i = 0; i < 9000; i++) {
+    const x = R() * 512, y = R() * 512, r = 0.25 + R() * 0.8;
+    const v = R() > 0.45 ? 255 : 140;
+    ctx.fillStyle = `rgba(${v},${v - 5},${v - 14},${0.10 + R() * 0.28})`;
     ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
   }
   // 물결 자국
@@ -134,6 +173,13 @@ export function asphaltTexture() {
     const x = R() * W, y = R() * H, r = 0.4 + R() * 1.1;
     const v = 50 + R() * 52;
     ctx.fillStyle = `rgba(${v},${v + 2},${v + 6},${0.25 + R() * 0.45})`;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  }
+  // 아스팔트 골재 알갱이 (고해상도용 — 가까이서도 도로가 부드럽게 뭉개지지 않는다)
+  for (let i = 0; i < 9000; i++) {
+    const x = R() * W, y = R() * H, r = 0.25 + R() * 0.8;
+    const v = 46 + R() * 66;
+    ctx.fillStyle = `rgba(${v},${v + 2},${v + 7},${0.3 + R() * 0.5})`;
     ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
   }
   // 패인 자국
@@ -236,6 +282,16 @@ export function woodTexture({ base = '#9a7146', dark = '#6b4a2a', planks = 6, ve
     g.addColorStop(1, 'rgba(40,26,12,0)');
     ctx.fillStyle = g;
     ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  }
+  // 고운 결 (고해상도용)
+  for (let i = 0; i < 2600; i++) {
+    const x = R() * S, y = R() * S;
+    ctx.strokeStyle = `rgba(52,32,16,${0.04 + R() * 0.10})`;
+    ctx.lineWidth = 0.4 + R() * 0.5;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + 6 + R() * 16, y + (R() - 0.5) * 1.2);
+    ctx.stroke();
   }
   const tex = finish(cv, { repeat: [1, 1], key });
   cache.set(key, tex);
@@ -579,11 +635,12 @@ export function rippleTexture() {
   const R = rng(21);
   ctx.fillStyle = 'rgb(128,128,255)';
   ctx.fillRect(0, 0, S, S);
-  const img = ctx.getImageData(0, 0, S, S);
+  const P = cv.width;                       // 실제 픽셀 (getImageData 는 변환을 무시한다)
+  const img = ctx.getImageData(0, 0, P, P);
   const d = img.data;
-  for (let y = 0; y < S; y++) {
-    for (let x = 0; x < S; x++) {
-      const i = (y * S + x) * 4;
+  for (let y = 0; y < P; y++) {
+    for (let x = 0; x < P; x++) {
+      const i = (y * P + x) * 4;
       const nx = Math.sin(x * 0.11 + y * 0.03) * 0.5 + Math.sin(x * 0.05 - y * 0.09) * 0.5;
       const ny = Math.cos(x * 0.04 + y * 0.12) * 0.5 + Math.cos(x * 0.08 + y * 0.06) * 0.5;
       d[i] = 128 + nx * 40;

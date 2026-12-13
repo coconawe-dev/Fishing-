@@ -5,7 +5,7 @@ import { FISH } from './config.js';
 import { mergeStatic } from './optimize.js';
 import {
   woodTexture, shingleTexture, stoneTexture, plasterTexture, metalTexture,
-  foamTexture, glowTexture, causticTexture, barkTexture, labelTexture,
+  foamTexture, glowTexture, causticTexture, barkTexture, labelTexture, maxAnisotropy,
 } from './textures.js';
 
 const TAU = Math.PI * 2;
@@ -548,9 +548,9 @@ export function buildAquariumTank() {
   platform.position.y = 0.1;
   group.add(platform);
 
-  // 수조 물
+  // 수조 물 — 투명하고 맑게 (물고기 색이 그대로 보이게)
   const water = new THREE.Mesh(new THREE.BoxGeometry(W, H, D), new THREE.MeshStandardMaterial({
-    color: 0x2f9fae, transparent: true, opacity: 0.30, roughness: 0.08, metalness: 0.05,
+    color: 0x9fe6f2, transparent: true, opacity: 0.12, roughness: 0.04, metalness: 0.0,
     side: THREE.DoubleSide, depthWrite: false,
   }));
   water.position.y = 1.0 + H / 2;
@@ -563,7 +563,7 @@ export function buildAquariumTank() {
     const ctx = cv.getContext('2d');
     ctx.clearRect(0, 0, 256, 256);
     for (let i = 0; i < 6; i++) {
-      ctx.strokeStyle = `rgba(255,255,255,${0.05 + i * 0.012})`;
+      ctx.strokeStyle = `rgba(255,255,255,${0.025 + i * 0.008})`;
       ctx.lineWidth = 8 + i * 5;
       ctx.beginPath();
       ctx.moveTo(-40 + i * 46, 256);
@@ -573,11 +573,13 @@ export function buildAquariumTank() {
     const t = new THREE.CanvasTexture(cv);
     t.userData.shared = true;
     t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = Math.min(16, maxAnisotropy());
     return t;
   })();
   const glassMat = new THREE.MeshStandardMaterial({
-    color: 0xe8faff, transparent: true, opacity: 0.10, roughness: 0.03, metalness: 0.35,
-    side: THREE.DoubleSide, map: glassTex, emissive: 0x0a2838, emissiveIntensity: 0.15,
+    color: 0xf4fdff, transparent: true, opacity: 0.045, roughness: 0.03, metalness: 0.06,
+    side: THREE.DoubleSide, map: glassTex, emissive: 0x0a2838, emissiveIntensity: 0.02,
+    envMapIntensity: 0.6,
   });
   const glassFront = new THREE.Mesh(new THREE.BoxGeometry(W, H, 0.08), glassMat);
   glassFront.position.set(0, 1.0 + H / 2, D / 2);
@@ -619,14 +621,14 @@ export function buildAquariumTank() {
   if (backCv) {
     const ctx = backCv.getContext('2d');
     const g0 = ctx.createLinearGradient(0, 0, 0, 256);
-    g0.addColorStop(0, '#2fa8c0');
-    g0.addColorStop(0.45, '#1f7f9f');
-    g0.addColorStop(1, '#0b3f5c');
+    g0.addColorStop(0, '#5fd2e6');
+    g0.addColorStop(0.45, '#35a8c4');
+    g0.addColorStop(1, '#1b7495');
     ctx.fillStyle = g0;
     ctx.fillRect(0, 0, 512, 256);
     // 물빛 줄무늬
     for (let i = 0; i < 26; i++) {
-      ctx.strokeStyle = `rgba(200,250,255,${0.04 + Math.random() * 0.08})`;
+      ctx.strokeStyle = `rgba(220,255,255,${0.05 + Math.random() * 0.09})`;
       ctx.lineWidth = 4 + Math.random() * 14;
       ctx.beginPath();
       const x0 = Math.random() * 512;
@@ -654,19 +656,20 @@ export function buildAquariumTank() {
     const tex = new THREE.CanvasTexture(backCv);
     tex.userData.shared = true;
     tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = Math.min(16, maxAnisotropy());
     backMesh = new THREE.Mesh(new THREE.PlaneGeometry(W + 3.5, H + 2.0),
       new THREE.MeshBasicMaterial({ map: tex, fog: false, side: THREE.DoubleSide }));
     backMesh.position.set(0, 1.0 + H / 2 - 0.2, -D / 2 + 0.02);
     group.add(backMesh);
-    // 옆벽·바닥은 불투명하게 (수조 안이 물로 차 보이도록)
-    const wallMat = new THREE.MeshStandardMaterial({ color: 0x11506b, roughness: 0.9, metalness: 0.05, side: THREE.DoubleSide });
+    // 옆벽·바닥은 불투명하게 (수조 안이 물로 차 보이도록) — 너무 어둡지 않게
+    const wallMat = new THREE.MeshStandardMaterial({ color: 0x24718c, roughness: 0.9, metalness: 0.05, side: THREE.DoubleSide });
     for (const side of [-1, 1]) {
       const sideWall = new THREE.Mesh(new THREE.PlaneGeometry(D, H), wallMat);
       sideWall.rotation.y = Math.PI / 2;
       sideWall.position.set(side * W / 2, 1.0 + H / 2, 0);
       group.add(sideWall);
     }
-    const bottomMat = new THREE.MeshStandardMaterial({ color: 0x1b4a5c, roughness: 1, side: THREE.DoubleSide });
+    const bottomMat = new THREE.MeshStandardMaterial({ color: 0x2f7f96, roughness: 1, side: THREE.DoubleSide });
     const bottom = new THREE.Mesh(new THREE.PlaneGeometry(W, D), bottomMat);
     bottom.rotation.x = -Math.PI / 2;
     bottom.position.set(0, 1.02, 0);
@@ -741,7 +744,7 @@ export function buildAquariumTank() {
   let causticMesh = null;
   if (caustic) {
     causticMesh = new THREE.Mesh(new THREE.PlaneGeometry(W - 0.3, D - 0.3), new THREE.MeshBasicMaterial({
-      map: caustic, transparent: true, opacity: 0.34, blending: THREE.AdditiveBlending, depthWrite: false,
+      map: caustic, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false,
     }));
     causticMesh.rotation.x = -Math.PI / 2;
     causticMesh.position.y = 1.52;
@@ -761,9 +764,9 @@ export function buildAquariumTank() {
     new THREE.MeshStandardMaterial({ color: 0x26343c, roughness: 0.6, metalness: 0.4 }));
   tankLid.position.set(0, 1.0 + H + 0.12, 0);
   group.add(tankLid);
-  const strip = new THREE.Mesh(new THREE.BoxGeometry(W - 1.0, 0.08, 0.5),
-    new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xcfefff, emissiveIntensity: 2.2, roughness: 0.2 }));
-  strip.position.set(0, 1.0 + H - 0.05, D / 2 - 0.8);
+  const strip = new THREE.Mesh(new THREE.BoxGeometry(W - 1.0, 0.08, 0.6),
+    new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xdff6ff, emissiveIntensity: 3.4, roughness: 0.2 }));
+  strip.position.set(0, 1.0 + H - 0.05, D / 2 - 0.9);
   group.add(strip);
 
   // 먹이 스탠드
@@ -810,11 +813,11 @@ export function buildAquariumTank() {
   }));
   group.add(bubbles);
 
-  const innerLight = new THREE.PointLight(0x9fe8ff, 30, 24, 2);
-  innerLight.position.set(0, 4.2, D / 2 + 2.2);
+  const innerLight = new THREE.PointLight(0xd6f7ff, 95, 22, 2);
+  innerLight.position.set(0, 3.5, 1.6);
   group.add(innerLight);
-  const topLight = new THREE.PointLight(0xfff2d0, 18, 18, 2);
-  topLight.position.set(0, 6.4, 0);
+  const topLight = new THREE.PointLight(0xfff6e2, 45, 16, 2);
+  topLight.position.set(0, 5.7, 0.8);
   group.add(topLight);
 
   return {

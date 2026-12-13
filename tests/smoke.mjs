@@ -302,7 +302,9 @@ check(n.boats.length === 1 && n.boats[0] === 'fisher', '보트 정리');
 check(n.bag.length === 1 && n.bag[0].id === 'tuna', '가방 정리');
 check(n.aquarium.fish.length === 1, '수조 정리');
 check(n.aquarium.fullness === 100, '포만감 범위');
-check(n.settings.quality === 'auto', '화질 기본');
+check(n.settings.quality === 'high', '화질 기본 고화질');
+check(normalizeSave({ settings: { quality: 'low' } }, 1000).settings.quality === 'medium', '예전 낮음 → 보통');
+check(normalizeSave({ settings: { quality: 'auto' } }, 1000).settings.quality === 'high', '예전 자동 → 고화질');
 check(n.settings.sound === false, '소리 설정');
 check(n.codex.tuna.n === 2, '도감 유지');
 

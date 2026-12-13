@@ -60,7 +60,7 @@ export function defaultSave() {
     aquarium: { fish: [], fullness: 55, lastAt: 0, pendingGold: 0, fed: 0 },
     visited: ['village'],
     stats: { casts: 0, catches: 0, lost: 0, sold: 0, goldEarned: 0, bestValue: 0, biggestCm: 0, playTime: 0, distance: 0 },
-    settings: { sound: true, quality: 'auto' },
+    settings: { sound: true, quality: 'high' },
     startedAt: 0,
     lastSeenAt: 0,
   };
@@ -172,9 +172,11 @@ export function normalizeSave(raw, now = 0) {
   for (const k of Object.keys(s.stats)) s.stats[k] = num(st[k], 0, 0, 9e12);
 
   const se = raw.settings && typeof raw.settings === 'object' ? raw.settings : {};
+  // 화질: 고화질(기본) / 보통. 예전 저장값(auto·low)도 새 값으로 옮긴다.
+  const rawQ = se.quality === 'medium' || se.quality === 'low' ? 'medium' : 'high';
   s.settings = {
     sound: se.sound !== false,
-    quality: ['auto', 'high', 'low'].includes(se.quality) ? se.quality : 'auto',
+    quality: rawQ,
   };
   s.startedAt = Math.floor(num(raw.startedAt, now, 0));
   s.lastSeenAt = Math.floor(num(raw.lastSeenAt, now, 0));

@@ -91,6 +91,9 @@ export class UI {
       btnKeep: $('#btn-keep'),
       btnSellCaught: $('#btn-sell-caught'),
       btnTankCaught: $('#btn-tank-caught'),
+      holdBar: $('#hold-bar'),
+      holdLabel: $('#hold-label'),
+      btnHoldPut: $('#btn-hold-put'),
       sheetModal: $('#sheet-modal'),
       sheetTitle: $('#sheet-title'),
       sheetSub: $('#sheet-sub'),
@@ -112,6 +115,7 @@ export class UI {
     el.btnMenu.addEventListener('click', open('menu'));
     el.btnSound.addEventListener('click', () => this.h.onToggleSound && this.h.onToggleSound());
     el.sheetClose.addEventListener('click', () => this.closeSheet(true));
+    if (el.btnHoldPut) el.btnHoldPut.addEventListener('click', () => this.h.onPutAway && this.h.onPutAway());
 
     // 잡기/낚시 버튼: 누르고 있기
     const down = (e) => {
@@ -319,6 +323,16 @@ export class UI {
   hideCatch() { this.el.catchModal.classList.add('hidden'); }
   catchOpen() { return !this.el.catchModal.classList.contains('hidden'); }
 
+  /* ── 물고기 들기 표시줄 ── */
+  showHoldBar(name, cm) {
+    if (!this.el.holdBar) return;
+    this.el.holdLabel.textContent = `🐟 ${name}${cm ? ` · ${formatCm(cm)}` : ''} 들고 있어요`;
+    this.el.holdBar.classList.remove('hidden');
+  }
+  hideHoldBar() {
+    if (this.el.holdBar) this.el.holdBar.classList.add('hidden');
+  }
+
   /* ── 시트 ── */
   openSheet(kind, title, html, sub = '') {
     this.sheetKind = kind;
@@ -523,13 +537,14 @@ export class UI {
   renderBag(ctx) {
     this.ctx = ctx;
     const { save } = ctx;
-    const rows = save.bag.map((it) => {
+    const rows = save.bag.map((it, i) => {
       const def = FISH.find((f) => f.id === it.id);
       const rar = RARITIES[it.rarity] || RARITIES.common;
       return `<div class="bag-row">
         <span style="font-size:18px">🐟</span>
         <div class="bn"><b style="color:${rar.color}">${def ? def.name : it.id}</b><small>${formatCm(it.cm)} · ${formatKg(it.kg)} · ${rar.name}</small></div>
         <span class="bv">🪙 ${g(it.value)}</span>
+        <button class="btn ghost" data-act="hold-bag" data-i="${i}">들기</button>
       </div>`;
     }).join('');
     const aq = save.aquarium.fish.length;
@@ -697,11 +712,11 @@ export class UI {
       </div>
       <div class="toggle-row"><span>🖼️ 화질</span>
         <div class="seg">
-          <button data-act="quality" data-q="low" class="${q === 'low' ? 'on' : ''}">낮음</button>
-          <button data-act="quality" data-q="auto" class="${q === 'auto' ? 'on' : ''}">자동</button>
-          <button data-act="quality" data-q="high" class="${q === 'high' ? 'on' : ''}">높음</button>
+          <button data-act="quality" data-q="high" class="${q !== 'medium' ? 'on' : ''}">고화질</button>
+          <button data-act="quality" data-q="medium" class="${q === 'medium' ? 'on' : ''}">보통</button>
         </div>
       </div>
+      <div class="note">기본은 고화질(선명한 안티앨리어싱·그림자·고해상도 텍스처)이에요. 발열이나 끊김이 있으면 보통으로 낮춰 주세요.</div>
       <div class="sect"><span>내 기록</span></div>
       <div class="stat-grid">
         <div class="stat"><b>${g(save.gold)}</b><small>골드</small></div>
