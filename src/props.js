@@ -85,15 +85,15 @@ export function makeSignTexture(title, sub = '', { bg = '#f7f0dc', fg = '#2a2418
   roundRect(6, 6, 628, 208, 26); ctx.fill();
   ctx.strokeStyle = border; ctx.lineWidth = 10; ctx.stroke();
   ctx.fillStyle = accent;
-  roundRect(28, 150, 584, 12, 6); ctx.fill();
+  roundRect(28, 158, 584, 10, 5); ctx.fill();
   ctx.fillStyle = fg;
   ctx.textAlign = 'center';
   ctx.font = '800 84px system-ui, -apple-system, "Apple SD Gothic Neo", sans-serif';
-  ctx.fillText(title, 320, 108);
+  ctx.fillText(title, 320, 104);
   if (sub) {
     ctx.fillStyle = '#5a5040';
     ctx.font = '600 38px system-ui, -apple-system, "Apple SD Gothic Neo", sans-serif';
-    ctx.fillText(sub, 320, 192);
+    ctx.fillText(sub, 320, 196);
   }
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -1414,7 +1414,7 @@ export function buildVillageProps(groundY = 0, { isMobile = false } = {}) {
 
   // 광장 돌바닥
   const plazaTex = stoneTexture({ base: '#a8a294' });
-  if (plazaTex) plazaTex.repeat.set(14, 14);
+  if (plazaTex) plazaTex.repeat.set(26, 26);
   const plaza = new THREE.Mesh(new THREE.CircleGeometry(27, 48), withMap(plazaTex, 0xffffff, { roughness: 0.95 }));
   plaza.rotation.x = -Math.PI / 2;
   plaza.position.set(42, 0.04, 34);
