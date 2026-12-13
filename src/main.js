@@ -1676,5 +1676,12 @@ if (typeof window !== 'undefined') {
   };
 }
 
-if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
-else boot();
+const startBoot = () => boot().catch((e) => {
+  logger.error('시작 실패', e);
+  bootErrors.push(String((e && e.message) || e));
+  const el = document.getElementById('load-text');
+  if (el) el.textContent = '불러오는 중 문제가 생겼어요. 새로고침해 주세요.';
+});
+
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', startBoot);
+else startBoot();
