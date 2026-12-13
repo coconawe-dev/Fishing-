@@ -195,6 +195,9 @@ check(calls.action.some((x) => x.a === 'sell-all'), '전부 판매 액션');
 ui.renderBag(ctx);
 check($('#sheet-body').textContent.includes('판매대에서'), '가방 안내');
 check($('#sheet-body').textContent.includes('수조'), '가방 수조 안내');
+check($$('#sheet-body [data-act="hold-bag"]').length === 2, '가방 물고기 들기 버튼');
+$('[data-act="hold-bag"]').click();
+check(calls.action.some((x) => x.a === 'hold-bag' && x.d.i === '0'), '물고기 들기 액션');
 
 /* ── 아쿠아리움 ── */
 ui.renderAquarium(ctx);
