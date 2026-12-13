@@ -1,63 +1,147 @@
 <!DOCTYPE html>
 <html lang="ko">
 <head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-<title>낚시 게임 - 준비 중</title>
-<style>
-  :root { color-scheme: dark; }
-  * { margin: 0; padding: 0; box-sizing: border-box; }
-  html, body {
-    height: 100%;
-    background: radial-gradient(circle at 50% 20%, #1b3a5c 0%, #0a1826 55%, #04080d 100%);
-    color: #d9ecff;
-    font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
-    -webkit-tap-highlight-color: transparent;
-  }
-  body {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 24px;
-    padding-bottom: calc(24px + env(safe-area-inset-bottom));
-    overflow: hidden;
-  }
-  .wrap { text-align: center; max-width: 420px; }
-  .bob {
-    font-size: 72px;
-    line-height: 1;
-    animation: bob 2.6s ease-in-out infinite;
-  }
-  @keyframes bob {
-    0%, 100% { transform: translateY(0) rotate(-6deg); }
-    50% { transform: translateY(-14px) rotate(6deg); }
-  }
-  h1 { font-size: 26px; margin: 22px 0 10px; letter-spacing: -0.5px; }
-  p { font-size: 15px; line-height: 1.6; color: #8fb3d1; }
-  .dots::after {
-    content: "";
-    animation: dots 1.6s steps(4, end) infinite;
-  }
-  @keyframes dots {
-    0% { content: ""; }
-    25% { content: "."; }
-    50% { content: ".."; }
-    75% { content: "..."; }
-    100% { content: ""; }
-  }
-  .boat { margin-top: 30px; font-size: 34px; opacity: .8; animation: sail 6s ease-in-out infinite; }
-  @keyframes sail {
-    0%, 100% { transform: translateX(-30px); }
-    50% { transform: translateX(30px); }
-  }
-</style>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<title>🎣 낚시의 섬 — 3D 낚시 게임</title>
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="format-detection" content="telephone=no" />
+<meta name="theme-color" content="#0a1826" />
+<meta name="description" content="호수·산호초·심해·심연 네 곳을 오가며 25종의 물고기를 낚는 3D 웹 낚시 게임. 캐스팅, 입질, 챔질, 릴링까지 손끝으로." />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8E%A3%3C/text%3E%3C/svg%3E" />
+<link rel="stylesheet" href="./styles.css?v=1" />
 </head>
 <body>
-  <div class="wrap">
-    <div class="bob">🎣</div>
-    <h1>낚시 게임 준비 중<span class="dots"></span></h1>
-    <p>3D 낚시터와 물고기 도감을 만들고 있어요.<br />잠시만 기다려 주세요!</p>
-    <div class="boat">⛵</div>
+<div id="app">
+  <canvas id="scene" aria-label="3D 낚시터"></canvas>
+  <div id="flash"></div>
+
+  <!-- ── 상단 바 ── -->
+  <header id="topbar">
+    <div class="brand">
+      <span class="brand-mark">🎣</span>
+      <div class="brand-text">
+        <b>낚시의 섬</b>
+        <small id="spot-sub">잔잔한 호수 · 낡은 부두</small>
+      </div>
+    </div>
+    <div class="top-right">
+      <div class="gold-pill" id="gold-pill" title="골드">
+        <span class="coin">🪙</span><b id="gold-value">0</b>
+      </div>
+      <button id="btn-bag" class="icon-btn" aria-label="가방과 상점">
+        🎒<span id="bag-badge" class="badge">0</span>
+      </button>
+      <button id="btn-codex" class="icon-btn" aria-label="도감">📖</button>
+      <button id="btn-map" class="icon-btn" aria-label="낚시터 이동">🗺️</button>
+      <button id="btn-sound" class="icon-btn" aria-label="소리 켜기/끄기">🔊</button>
+    </div>
+  </header>
+
+  <!-- ── 낚시터 배너 ── -->
+  <div id="spot-banner">
+    <span id="spot-icon">🌅</span>
+    <div class="sb-text">
+      <b id="spot-name">잔잔한 호수</b>
+      <small id="spot-desc">해 질 녘 잔잔한 호수</small>
+    </div>
+    <div class="sb-goal" id="spot-goal">다음 목표: 낚싯대</div>
   </div>
+
+  <!-- ── 미끼 칩 ── -->
+  <div id="bait-bar">
+    <button id="btn-bait" class="bait-chip">
+      <span id="bait-icon">🪱</span>
+      <span id="bait-name">지렁이</span>
+      <b id="bait-count">∞</b>
+    </button>
+  </div>
+
+  <!-- ── 하단 액션 독 ── -->
+  <div id="dock">
+    <div id="power-wrap" class="gauge hidden">
+      <div class="gauge-head"><span>캐스팅 파워</span><b id="power-num">0%</b></div>
+      <div class="gauge-track">
+        <div id="power-fill" class="gauge-fill"></div>
+        <div class="gauge-zone" id="power-good"></div>
+      </div>
+    </div>
+
+    <div id="fight-wrap" class="hidden">
+      <div class="fight-row">
+        <span class="fr-label">물고기</span>
+        <div class="pbar"><div id="fish-fill"></div></div>
+        <span id="progress-num" class="fr-num">0%</span>
+      </div>
+      <div class="fight-row">
+        <span class="fr-label">장력</span>
+        <div class="tbar" id="tbar">
+          <div class="tzone tz-green"></div>
+          <div class="tzone tz-amber"></div>
+          <div class="tzone tz-red"></div>
+          <div id="tension-limit" class="tension-limit"></div>
+          <div id="tension-needle"></div>
+        </div>
+        <span id="tension-num" class="fr-num">0%</span>
+      </div>
+      <div id="fight-hint" class="fight-hint">릴을 감아 물고기를 끌어오세요</div>
+    </div>
+
+    <div id="action-row">
+      <button id="btn-cancel" class="round-btn small hidden" aria-label="취소">↩</button>
+      <button id="btn-action" class="round-btn main" aria-label="캐스팅/릴">
+        <span id="action-icon">🎣</span>
+        <span id="action-label">길게 눌러 캐스팅</span>
+      </button>
+      <button id="btn-help" class="round-btn small" aria-label="도움말">?</button>
+    </div>
+    <div id="dock-hint" class="dock-hint">길게 눌렀다 놓으면 멀리 던집니다</div>
+  </div>
+
+  <!-- ── 포획 카드 ── -->
+  <div id="catch-modal" class="modal hidden">
+    <div class="catch-card" id="catch-card">
+      <div class="catch-glow"></div>
+      <div id="catch-rarity" class="catch-rarity">일반</div>
+      <div id="catch-name" class="catch-name">붕어</div>
+      <div class="catch-dim">
+        <span><b id="catch-cm">24.0</b>cm</span>
+        <span class="dim-dot">·</span>
+        <span><b id="catch-kg">0.42</b><span id="catch-kg-unit">kg</span></span>
+      </div>
+      <div id="catch-record" class="record hidden">🏆 도감 신기록!</div>
+      <div class="catch-price">🪙 <b id="catch-value">0</b></div>
+      <div id="catch-note" class="catch-note hidden"></div>
+      <div class="catch-actions">
+        <button id="btn-keep" class="btn ghost">가방에 넣기</button>
+        <button id="btn-sell-caught" class="btn primary">바로 팔기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── 공용 시트(상점·도감·지도·도움말) ── -->
+  <div id="sheet-modal" class="modal hidden">
+    <div class="sheet">
+      <header class="sheet-head">
+        <b id="sheet-title">상점</b>
+        <button id="sheet-close" class="icon-btn" aria-label="닫기">✕</button>
+      </header>
+      <div id="sheet-body" class="sheet-body"></div>
+    </div>
+  </div>
+
+  <!-- ── 로딩 ── -->
+  <div id="loading" class="loading">
+    <div class="load-mark">🎣</div>
+    <div class="load-title">낚시의 섬</div>
+    <div class="load-bar"><div id="load-fill"></div></div>
+    <div id="load-text" class="load-text">물고기를 부르는 중…</div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+</div>
+<script type="module" src="./src/main.js?v=1"></script>
 </body>
 </html>
