@@ -49,10 +49,12 @@ function makeCanvas(w, h) {
 }
 
 // 몸통 무늬: x = 몸 길이 방향, y = 등(0) → 배(1)
-export function patternTexture(m) {
-  const key = [m.color, m.belly, m.pattern, m.patternColor, m.glow || 0, m.kind || 'fish'].join('|');
+// hi=true 면 손에 든 모습처럼 화면 가까이 볼 때 쓰는 고해상도(1024×512) 텍스처를 만든다.
+export function patternTexture(m, { hi = false } = {}) {
+  const key = [m.color, m.belly, m.pattern, m.patternColor, m.glow || 0, m.kind || 'fish', hi ? 'hi' : ''].join('|');
   if (texCache.has(key)) return texCache.get(key);
-  const W = 512, H = 256;
+  const W = hi ? 1024 : 512, H = hi ? 512 : 256;
+  const K = (W / 512) * (W / 512);
   const cv = makeCanvas(W, H);
   if (!cv) return null;
   const ctx = cv.getContext('2d');
@@ -71,14 +73,14 @@ export function patternTexture(m) {
 
   // 미세한 비늘 윤기
   ctx.globalAlpha = 0.10;
-  for (let i = 0; i < 260; i++) {
+  for (let i = 0; i < 260 * K; i++) {
     const x = Math.random() * W, y = Math.random() * H;
     ctx.fillStyle = i % 2 ? '#ffffff' : '#000000';
     ctx.beginPath(); ctx.ellipse(x, y, 5 + Math.random() * 10, 2 + Math.random() * 3, 0, 0, TAU); ctx.fill();
   }
-  // 고운 비늘 결 (수조 가까이서도 비늘이 살아 보이게)
+  // 고운 비늘 결 (수조·손에 든 모습 가까이서도 비늘이 살아 보이게)
   ctx.globalAlpha = 0.07;
-  for (let i = 0; i < 1500; i++) {
+  for (let i = 0; i < 1500 * K; i++) {
     const x = Math.random() * W, y = Math.random() * H;
     ctx.strokeStyle = i % 3 ? '#ffffff' : '#000000';
     ctx.lineWidth = 0.6;
@@ -165,10 +167,11 @@ export function patternTexture(m) {
 
   const tex = new THREE.CanvasTexture(cv);
   tex.userData.shared = true;
+  if (hi) tex.userData.ephemeral = true;   // 들기 뷰에서 내려놓을 때 정리한다
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   tex.anisotropy = ANISO();
-  texCache.set(key, tex);
+  if (!hi) texCache.set(key, tex);   // 고해상도(들기용)는 캐시하지 않고 내려놓을 때 정리한다
   return tex;
 }
 
@@ -355,14 +358,14 @@ function flukeShape(size = 1) {
 }
 
 /* ────────────────────────────── 물고기 본체 ────────────────────────────── */
-export function buildFish(def, { silhouette = false } = {}) {
+export function buildFish(def, { silhouette = false, hiRes = false } = {}) {
   const m = def.model || {};
   const group = new THREE.Group();
   const anims = [];
   const glow = m.glow || 0;
   let customEyes = false;
 
-  const bodyTex = silhouette ? null : patternTexture(m);
+  const bodyTex = silhouette ? null : patternTexture(m, { hi: hiRes });
   const bodyMat = silhouette
     ? new THREE.MeshBasicMaterial({ color: 0x0b2733, transparent: true, opacity: 0.5, depthWrite: false })
     : new THREE.MeshStandardMaterial({
