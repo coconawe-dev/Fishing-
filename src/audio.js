@@ -4,7 +4,7 @@ export class Sfx {
     this.ctx = null;
     this.enabled = true;
     this.master = null;
-    this.ambient = null;
+    this.ambientNode = null;
     this.reelNode = null;
     this.noise = null;
   }
@@ -183,15 +183,15 @@ export class Sfx {
     lfo.connect(lfoGain); lfoGain.connect(g.gain);
     lfo.start();
     src.start();
-    this.ambient = { src, g, lfo };
+    this.ambientNode = { src, g, lfo };
   }
 
   stopAmbient() {
-    if (!this.ambient) return;
-    const { src, g, lfo } = this.ambient;
+    if (!this.ambientNode) return;
+    const { src, g, lfo } = this.ambientNode;
     try { g.gain.exponentialRampToValueAtTime(0.0001, this.ctx.currentTime + 0.6); } catch (e) { /* noop */ }
     setTimeout(() => { try { src.stop(); lfo.stop(); } catch (e) { /* noop */ } }, 800);
-    this.ambient = null;
+    this.ambientNode = null;
   }
 }
 

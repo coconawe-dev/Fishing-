@@ -241,7 +241,13 @@ button { font: inherit; color: inherit; background: none; border: none; cursor: 
 }
 @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
 
-/* 포획 카드 */
+/* 포획 카드 — 물고기가 보이도록 아래쪽에 붙는다 */
+#catch-modal {
+  align-items: flex-end;
+  background: rgba(2, 8, 14, .22);
+  backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px);
+}
+#catch-modal .catch-card { margin-bottom: calc(var(--safe-b) + 10px); }
 .catch-card {
   position: relative; width: min(360px, 88vw);
   background: linear-gradient(180deg, rgba(16, 33, 50, .97), rgba(8, 18, 30, .98));
@@ -417,7 +423,7 @@ button { font: inherit; color: inherit; background: none; border: none; cursor: 
   background: radial-gradient(circle at 50% 38%, #16334b 0%, #071523 60%, #030a12 100%);
   transition: opacity .5s ease, visibility .5s;
 }
-.loading.done { opacity: 0; visibility: hidden; }
+.loading.done { opacity: 0; visibility: hidden; pointer-events: none; }
 .load-mark { font-size: 58px; animation: bobMark 2.4s ease-in-out infinite; }
 .load-title { font-size: 24px; font-weight: 800; letter-spacing: -0.5px; }
 .load-bar { width: min(240px, 60vw); height: 6px; border-radius: 3px; background: rgba(255,255,255,.12); overflow: hidden; }

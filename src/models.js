@@ -136,18 +136,53 @@ function tailShape(kind, size = 1) {
   }
 }
 
+// 뱀형 몸통 — 매끄러운 하나의 메시 (겹친 구체 대신)
+function serpentGeometry(L, H, W, { rings = 18, radial = 16, head = 0.8 } = {}) {
+  const pos = [], uv = [], idx = [];
+  const prof = (t) => (t < head
+    ? 0.06 + 0.94 * Math.pow(Math.max(0, t) / head, 0.7)
+    : 1 - 0.26 * Math.pow((t - head) / Math.max(1e-4, 1 - head), 1.7));
+  for (let i = 0; i <= rings; i++) {
+    const t = i / rings;
+    const x = (t - 0.5) * L;
+    const f = prof(t);
+    const ry = H * 0.5 * f;
+    const rz = W * 0.5 * f;
+    for (let j = 0; j <= radial; j++) {
+      const a = (j / radial) * TAU;
+      pos.push(x, Math.sin(a) * ry, Math.cos(a) * rz);
+      uv.push(j / radial, (1 - Math.sin(a)) * 0.5);
+    }
+  }
+  for (let i = 0; i < rings; i++) {
+    for (let j = 0; j < radial; j++) {
+      const a = i * (radial + 1) + j;
+      const b = a + radial + 1;
+      idx.push(a, b, a + 1, b, b + 1, a + 1);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
 /* ────────────────────────────── 물고기 본체 ────────────────────────────── */
 export function buildFish(def, { silhouette = false } = {}) {
   const m = def.model || {};
   const group = new THREE.Group();
   const anims = [];
   const glow = m.glow || 0;
+  let customEyes = false;
 
+  const bodyTex = silhouette ? null : patternTexture(m);
   const bodyMat = silhouette
     ? new THREE.MeshBasicMaterial({ color: 0x0b2733, transparent: true, opacity: 0.5, depthWrite: false })
     : new THREE.MeshStandardMaterial({
-      map: patternTexture(m),
-      color: m.map === null ? m.color : 0xffffff,
+      map: bodyTex,
+      color: bodyTex ? 0xffffff : m.color,
       roughness: 0.48,
       metalness: 0.06,
       emissive: new THREE.Color(m.color),
@@ -196,66 +231,68 @@ export function buildFish(def, { silhouette = false } = {}) {
     body.add(tail);
     noseX = L * 0.5;
   } else if (kind === 'eel') {
-    // 장어 — 마디로 이어진 긴 몸통
-    const segs = 7;
-    let prev = null;
-    for (let i = 0; i < segs; i++) {
-      const t = i / (segs - 1);
-      const seg = new THREE.Mesh(sphereLo(), bodyMat);
-      const r = Hh * (1 - t * 0.55) * (i === 0 ? 1.05 : 1);
-      seg.scale.set(L * 0.12, r, Ww * (1 - t * 0.4));
-      seg.position.x = L * 0.42 - i * (L * 0.14);
-      body.add(seg);
-      const amp = 0.06 + t * 0.16;
-      anims.push((tt) => { seg.position.z = Math.sin(tt * 3.4 - i * 0.6) * amp * L * 0.1; });
-      if (i === 0) { seg.scale.set(L * 0.14, r * 1.1, Ww * 1.04); }
-      prev = seg;
-    }
+    // 장어 — 매끄러운 긴 몸통
+    const mesh = new THREE.Mesh(serpentGeometry(L, Hh, Ww, { rings: 20, head: 0.88 }), bodyMat);
+    body.add(mesh);
     const tail = finMesh(tailShape('fan', 0.55), finMat);
     tail.position.set(-L * 0.5, 0, 0);
     body.add(tail);
-    anims.push((t) => { tail.rotation.y = Math.sin(t * 3.4 - 4.4) * 0.5; });
+    anims.push((t) => { tail.rotation.y = Math.sin(t * 3.4 - 1.2) * 0.5; });
+    anims.push((t) => { body.rotation.y = Math.sin(t * 3.4) * 0.07; });
   } else if (kind === 'whale') {
-    // 리바이어던/용왕 — 거대한 뱀형 몸통
-    const segs = 8;
-    for (let i = 0; i < segs; i++) {
-      const t = i / (segs - 1);
-      const seg = new THREE.Mesh(sphereGeo(), bodyMat);
-      const r = Hh * (1 - Math.pow(t, 1.5) * 0.78);
-      seg.scale.set(L * 0.15, r, Ww * (1 - t * 0.62));
-      seg.position.x = L * 0.45 - i * (L * 0.115);
-      seg.position.y = Math.sin(i * 0.55) * 0.03;
-      body.add(seg);
-      const amp = 0.03 + t * 0.13;
-      anims.push((tt) => {
-        seg.position.z = Math.sin(tt * 1.9 - i * 0.75) * amp * L * 0.12;
-        seg.position.y = Math.sin(i * 0.55) * 0.03 + Math.sin(tt * 1.4 - i * 0.5) * 0.01;
-      });
+    // 리바이어던/용왕 — 매끄러운 뱀형 거대 몸통
+    const mesh = new THREE.Mesh(serpentGeometry(L, Hh, Ww, { rings: 22, radial: 18, head: 0.78 }), bodyMat);
+    body.add(mesh);
+    // 턱
+    const jaw = new THREE.Mesh(sphereGeo(), bodyMat);
+    jaw.scale.set(L * 0.11, Hh * 0.24, Ww * 0.42);
+    jaw.position.set(L * 0.36, -Hh * 0.26, 0);
+    body.add(jaw);
+    // 옆면 눈
+    for (const side of [-1, 1]) {
+      const w = new THREE.Mesh(sphereLo(), silhouette ? new THREE.MeshBasicMaterial({ color: 0x0b2733 }) : basicMat(0xfff6d0));
+      w.scale.setScalar(Math.max(0.03, Hh * 0.11));
+      w.position.set(L * 0.4, Hh * 0.16, side * Ww * 0.44);
+      body.add(w);
+      const p = new THREE.Mesh(sphereLo(), silhouette ? new THREE.MeshBasicMaterial({ color: 0x0b2733 }) : basicMat(0x101418));
+      p.scale.setScalar(Math.max(0.016, Hh * 0.06));
+      p.position.set(L * 0.405, Hh * 0.17, side * (Ww * 0.44 + 0.012));
+      body.add(p);
     }
+    customEyes = true;
     const tail = finMesh(tailShape(m.tail || 'sail', tailSize), finMat);
-    tail.position.set(-L * 0.56, 0, 0);
+    tail.position.set(-L * 0.52, 0, 0);
     body.add(tail);
-    anims.push((t) => { tail.rotation.y = Math.sin(t * 1.9 - 5.2) * 0.42; });
-  } else if (kind === 'kraken') {
-    // 크라켄/문어 — 머리 + 8개 다리
+    anims.push((t) => { tail.rotation.y = Math.sin(t * 1.9 - 1.4) * 0.42; });
+    anims.push((t) => { body.rotation.y = Math.sin(t * 1.9) * 0.05; });
+    } else if (kind === 'kraken') {
+    // 크라켄/문어 — 둥근 머리 + 8개 다리
     const head = new THREE.Mesh(sphereGeo(), bodyMat);
-    head.scale.set(L * 0.42, Hh * 0.85, Ww * 0.9);
-    head.position.set(L * 0.12, Hh * 0.18, 0);
+    head.scale.set(L * 0.34, Hh * 0.62, Ww * 0.54);
+    head.position.set(L * 0.06, Hh * 0.55, 0);
     body.add(head);
+    const mantle = new THREE.Mesh(sphereGeo(), bodyMat);
+    mantle.scale.set(L * 0.24, Hh * 0.5, Ww * 0.4);
+    mantle.position.set(L * 0.04, Hh * 1.05, 0);
+    body.add(mantle);
+    const tip = new THREE.Mesh(coneGeo(), finMat);
+    tip.scale.set(Ww * 0.28, Hh * 0.3, Ww * 0.28);
+    tip.position.set(L * 0.03, Hh * 1.5, 0);
+    body.add(tip);
     const legs = m.legs || 8;
     const legScale = m.legScale || 1;
     for (let i = 0; i < legs; i++) {
       const a = (i / legs) * TAU;
       const leg = new THREE.Group();
-      leg.position.set(L * 0.12, -Hh * 0.35, 0);
+      leg.rotation.order = 'YXZ';
+      leg.position.set(L * 0.08, Hh * 0.12, 0);
       let parent = leg;
       let r = 0.075 * L;
-      for (let s = 0; s < 5; s++) {
+      for (let s = 0; s < 6; s++) {
         const joint = new THREE.Group();
-        joint.position.y = -0.16 * L * legScale * (s === 0 ? 1 : 1);
-        if (s > 0) joint.position.y = -0.17 * L * legScale;
+        joint.position.y = -0.115 * L * legScale;
         const piece = new THREE.Mesh(cylGeo(), bodyMat);
-        piece.scale.set(r * (1 - s * 0.13), 0.19 * L * legScale, r * (1 - s * 0.13));
+        piece.scale.set(r * (1 - s * 0.11), 0.21 * L * legScale, r * (1 - s * 0.11));
         joint.add(piece);
         parent.add(joint);
         parent = joint;
@@ -266,16 +303,21 @@ export function buildFish(def, { silhouette = false } = {}) {
         });
       }
       leg.rotation.y = a;
-      leg.rotation.x = 0.25;
+      leg.rotation.x = 0.5 + (i % 3) * 0.12;
       body.add(leg);
     }
-    const eyeMat = basicMat(0xffe08a);
+    const eyeMat = silhouette ? new THREE.MeshBasicMaterial({ color: 0x0b2733 }) : basicMat(0xffe08a);
     for (const side of [-1, 1]) {
       const eye = new THREE.Mesh(sphereLo(), eyeMat);
-      eye.scale.setScalar(0.07 * L);
-      eye.position.set(L * 0.36, Hh * 0.28, side * Ww * 0.72);
+      eye.scale.setScalar(0.085 * L);
+      eye.position.set(L * 0.16, Hh * 0.66, side * Ww * 0.5);
       body.add(eye);
+      const pupil = new THREE.Mesh(sphereLo(), silhouette ? eyeMat : basicMat(0x1a0d18));
+      pupil.scale.setScalar(0.04 * L);
+      pupil.position.set(L * 0.19, Hh * 0.66, side * (Ww * 0.5 + 0.03));
+      body.add(pupil);
     }
+    customEyes = true;
     noseX = L * 0.45;
   } else if (kind === 'horse') {
     // 해마 — S자 몸 + 말린 꼬리 + 주둥이
@@ -322,6 +364,13 @@ export function buildFish(def, { silhouette = false } = {}) {
       jaw.position.set(L * 0.3, -Hh * 0.12, 0);
       body.add(jaw);
     }
+    if (kind === 'shark') {
+      const snout = new THREE.Mesh(coneGeo(), bodyMat);
+      snout.scale.set(Ww * 0.26, L * 0.16, Ww * 0.2);
+      snout.rotation.z = -Math.PI / 2;
+      snout.position.set(L * 0.52, -Hh * 0.06, 0);
+      body.add(snout);
+    }
     if (kind === 'long') {
       const bill = new THREE.Mesh(cylGeo(), mat(shade(m.color, 0.75)));
       bill.scale.set(0.035 * L, L * 0.38, 0.035 * L);
@@ -356,32 +405,35 @@ export function buildFish(def, { silhouette = false } = {}) {
     else if (dorsal === 'large') pts = [[0.16, 0], [-0.02, 0.26], [-0.28, 0.2], [-0.3, 0]];
     else pts = [[0.1, 0], [-0.02, 0.16], [-0.18, 0.12], [-0.2, 0]];
     const d = finMesh(pts, finMat);
-    d.rotation.y = Math.PI / 2;
-    d.position.set(0, Hh * 0.47, 0);
+    d.position.set(0, Hh * 0.44, 0);
     body.add(d);
   }
   /* ── 가슴지느러미 ── */
   for (const side of [-1, 1]) {
-    const p = finMesh([[0, 0.06], [-0.1, -0.06], [0.04, -0.1]], finMat);
-    p.rotation.y = side * 0.9;
-    p.rotation.x = side * 0.35;
-    p.position.set(L * 0.16, -Hh * 0.06, side * Ww * 0.42);
+    const p = finMesh([[0, 0.07], [-0.16, 0.02], [-0.1, -0.07], [0.02, -0.06]], finMat);
+    p.rotation.x = -Math.PI / 2;
+    p.rotation.z = side * 0.55;
+    p.position.set(L * 0.14, -Hh * 0.12, side * Ww * 0.38);
     body.add(p);
-    anims.push((t) => { p.rotation.z = Math.sin(t * 3 + side) * 0.16; });
+    anims.push((t) => { p.rotation.y = Math.sin(t * 3 + side) * 0.16; });
   }
 
   /* ── 눈 ── */
   const eyeWhite = silhouette ? new THREE.MeshBasicMaterial({ color: 0x0b2733 }) : basicMat(0xf7fbff);
   const eyeBlack = silhouette ? new THREE.MeshBasicMaterial({ color: 0x0b2733 }) : basicMat(0x14181c);
-  for (const side of [-1, 1]) {
-    const w = new THREE.Mesh(sphereLo(), eyeWhite);
-    w.scale.setScalar(Math.max(0.028, Hh * 0.075));
-    w.position.set(L * 0.34, Hh * 0.16, side * Ww * 0.42);
-    body.add(w);
-    const p = new THREE.Mesh(sphereLo(), eyeBlack);
-    p.scale.setScalar(Math.max(0.017, Hh * 0.045));
-    p.position.set(L * 0.355, Hh * 0.17, side * (Ww * 0.42 + 0.012));
-    body.add(p);
+  if (!customEyes) {
+    const eyeZ = kind === 'ray' ? Ww * 0.12 : Ww * 0.42;
+    const eyeX = kind === 'ray' ? L * 0.36 : L * 0.34;
+    for (const side of [-1, 1]) {
+      const w = new THREE.Mesh(sphereLo(), eyeWhite);
+      w.scale.setScalar(Math.max(0.028, Hh * 0.075));
+      w.position.set(eyeX, Hh * 0.16, side * eyeZ);
+      body.add(w);
+      const p = new THREE.Mesh(sphereLo(), eyeBlack);
+      p.scale.setScalar(Math.max(0.017, Hh * 0.045));
+      p.position.set(eyeX + L * 0.015, Hh * 0.17, side * (eyeZ + 0.012));
+      body.add(p);
+    }
   }
 
   /* ── 부가 요소 ── */
@@ -408,7 +460,7 @@ export function buildFish(def, { silhouette = false } = {}) {
     for (const side of [-1, 1]) {
       const h = new THREE.Mesh(coneGeo(), finMat);
       h.scale.set(0.05 * L, 0.26 * L, 0.05 * L);
-      h.position.set(L * 0.4, Hh * 0.4, side * Ww * 0.22);
+      h.position.set(L * 0.36, Hh * 0.4, side * Ww * 0.26);
       h.rotation.z = -0.5;
       h.rotation.x = side * 0.45;
       body.add(h);
@@ -480,7 +532,7 @@ export function buildFish(def, { silhouette = false } = {}) {
         color: 0xffe9a0, emissive: 0xffb020, emissiveIntensity: 0.6, roughness: 0.5,
       }));
       mf.scale.set(0.02 * L, 0.2 * L, 0.06 * L);
-      mf.position.set(L * (0.3 - i * 0.09), Hh * 0.72, 0);
+      mf.position.set(L * (0.28 - i * 0.075), Hh * 0.44, 0);
       mf.rotation.z = 0.6 + i * 0.12;
       body.add(mf);
       anims.push((t) => { mf.rotation.z = 0.6 + i * 0.12 + Math.sin(t * 2 - i * 0.4) * 0.12; });
@@ -540,6 +592,13 @@ export function fishDisplayScale(cm, def) {
   return Math.min(cap, base);
 }
 
+// 포획 연출용 — 화면에서 멋지게 보이도록 크기를 정규화한다
+export function fishShowcaseScale(def, cm) {
+  const rar = { common: 1.0, rare: 1.08, epic: 1.2, legendary: 1.38, mythic: 1.6 }[def.rarity] || 1;
+  const t = Math.max(0, Math.min(1, cm / Math.max(1, def.maxCm)));
+  return (1.85 + t * 1.45) * rar;
+}
+
 /* ────────────────────────────── 소품: 부두 ────────────────────────────── */
 export function buildPier() {
   const g = new THREE.Group();
@@ -586,13 +645,13 @@ export function buildPier() {
   // 끝의 등불 기둥
   const pole = new THREE.Mesh(cylGeo(), woodDark);
   pole.scale.set(0.08, 2.4, 0.08);
-  pole.position.set(1.2, 1.2, -2.9);
+  pole.position.set(1.25, 0.95, -2.15);
   g.add(pole);
   const lamp = new THREE.Mesh(sphereLo(), new THREE.MeshStandardMaterial({
     color: 0xffdca0, emissive: 0xffb347, emissiveIntensity: 1.6, roughness: 0.4,
   }));
   lamp.scale.setScalar(0.17);
-  lamp.position.set(1.2, 2.45, -2.9);
+  lamp.position.set(1.25, 2.2, -2.15);
   g.add(lamp);
   const lampLight = new THREE.PointLight(0xffbf70, 6, 9, 2);
   lampLight.position.copy(lamp.position);
@@ -613,82 +672,97 @@ export function buildPier() {
 }
 
 /* ────────────────────────────── 소품: 배 ────────────────────────────── */
+// 플레이어가 뱃머리를 바라보고 서는 작은 낚싯배 (앞 = -Z)
 export function buildBoat(night = false, ghost = false) {
   const g = new THREE.Group();
-  const hullColor = ghost ? '#3b3654' : night ? '#2c3f56' : '#e8f2f7';
-  const trimColor = ghost ? '#6a5fa0' : '#1f6f8f';
-  const hull = new THREE.Mesh(sphereGeo(), mat(hullColor, { roughness: 0.7 }));
-  hull.scale.set(2.2, 0.62, 4.2);
-  hull.position.y = 0.05;
-  g.add(hull);
-  // 뱃머리 뾰족하게
-  const bow = new THREE.Mesh(coneGeo(), mat(hullColor, { roughness: 0.7 }));
-  bow.scale.set(1.35, 1.6, 0.9);
-  bow.rotation.x = -Math.PI / 2;
-  bow.position.set(0, 0.2, -4.2);
-  g.add(bow);
+  const hullColor = ghost ? '#3b3654' : night ? '#24384c' : '#2f6d86';
+  const trimColor = ghost ? '#6a5fa0' : night ? '#1d3a52' : '#1f7f9f';
+  const deckColor = ghost ? '#4a4368' : night ? '#5d4c39' : '#b98a5c';
+
+  // 바닥
+  const floor = new THREE.Mesh(boxGeo(), mat(hullColor, { roughness: 0.7 }));
+  floor.scale.set(3.0, 0.18, 6.2);
+  floor.position.set(0, 0.12, 0.2);
+  g.add(floor);
   // 갑판
-  const deck = new THREE.Mesh(cylGeo(), mat(ghost ? '#4a4368' : '#c8a273', { roughness: 0.9 }));
-  deck.scale.set(2.0, 0.12, 2.0);
-  deck.position.y = 0.5;
+  const deck = new THREE.Mesh(boxGeo(), mat(deckColor, { roughness: 0.92 }));
+  deck.scale.set(2.8, 0.1, 5.9);
+  deck.position.set(0, 0.26, 0.2);
   g.add(deck);
-  const deck2 = deck.clone();
-  deck2.position.z = -2.2; deck2.scale.set(1.7, 0.12, 1.7);
-  g.add(deck2);
-  const deck3 = deck.clone();
-  deck3.position.z = 2.0; deck3.scale.set(1.75, 0.12, 1.75);
-  g.add(deck3);
   // 뱃전
   for (const side of [-1, 1]) {
-    const rail = new THREE.Mesh(boxGeo(), mat(trimColor));
-    rail.scale.set(0.12, 0.5, 6.0);
-    rail.position.set(side * 1.95, 0.75, -0.3);
+    const wall = new THREE.Mesh(boxGeo(), mat(hullColor, { roughness: 0.7 }));
+    wall.scale.set(0.16, 0.62, 6.0);
+    wall.position.set(side * 1.48, 0.52, 0.2);
+    g.add(wall);
+    const rail = new THREE.Mesh(boxGeo(), mat(trimColor, { roughness: 0.6 }));
+    rail.scale.set(0.2, 0.09, 6.1);
+    rail.position.set(side * 1.48, 0.86, 0.2);
     g.add(rail);
-    for (let i = 0; i < 5; i++) {
-      const post = new THREE.Mesh(cylGeo(), mat(trimColor));
-      post.scale.set(0.06, 0.9, 0.06);
-      post.position.set(side * 1.95, 1.0, -3.0 + i * 1.4);
-      g.add(post);
-    }
   }
-  // 조종석/캐빈
-  const cabin = new THREE.Mesh(boxGeo(), mat(ghost ? '#3b3654' : '#f2f7fb'));
-  cabin.scale.set(1.5, 0.9, 1.4);
-  cabin.position.set(0, 1.05, 1.8);
-  g.add(cabin);
-  const win = new THREE.Mesh(boxGeo(), new THREE.MeshStandardMaterial({
-    color: 0x6fd4ff, emissive: night ? 0x1a4a66 : 0x0b2a3a, emissiveIntensity: 0.8, roughness: 0.2, metalness: 0.2,
-  }));
-  win.scale.set(0.9, 0.34, 0.05);
-  win.position.set(0, 1.2, 1.08);
-  g.add(win);
-  const roof = new THREE.Mesh(boxGeo(), mat(trimColor));
-  roof.scale.set(1.7, 0.1, 1.6);
-  roof.position.set(0, 1.55, 1.8);
-  g.add(roof);
-  // 등불
+  // 뱃머리(앞) — V자로 모이는 두 판
   for (const side of [-1, 1]) {
-    const p = new THREE.Mesh(cylGeo(), mat('#6b4f31'));
-    p.scale.set(0.05, 1.4, 0.05);
-    p.position.set(side * 1.75, 1.1, -2.8);
-    g.add(p);
-    if (night || ghost) {
+    const bow = new THREE.Mesh(boxGeo(), mat(hullColor, { roughness: 0.7 }));
+    bow.scale.set(1.32, 0.62, 0.14);
+    bow.position.set(side * 0.72, 0.55, -3.02);
+    bow.rotation.y = side * 0.7;
+    g.add(bow);
+    const bowRail = new THREE.Mesh(boxGeo(), mat(trimColor, { roughness: 0.6 }));
+    bowRail.scale.set(1.36, 0.08, 0.18);
+    bowRail.position.set(side * 0.72, 0.88, -3.02);
+    bowRail.rotation.y = side * 0.7;
+    g.add(bowRail);
+  }
+  // 뒤쪽 트랜섬
+  const stern = new THREE.Mesh(boxGeo(), mat(hullColor, { roughness: 0.7 }));
+  stern.scale.set(3.0, 0.7, 0.16);
+  stern.position.set(0, 0.5, 3.2);
+  g.add(stern);
+  // 조타대 (왼쪽 뒤)
+  const consoleBox = new THREE.Mesh(boxGeo(), mat(ghost ? '#3a3450' : '#224a63'));
+  consoleBox.scale.set(0.62, 0.72, 0.5);
+  consoleBox.position.set(-1.15, 0.7, 2.75);
+  g.add(consoleBox);
+  const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.025, 6, 14), mat('#d8dee6', { metalness: 0.7, roughness: 0.3 }));
+  wheel.position.set(-1.15, 0.92, 2.47);
+  wheel.rotation.y = 0.25;
+  g.add(wheel);
+  // 좌석 (오른쪽 뒤)
+  const seat = new THREE.Mesh(boxGeo(), mat(ghost ? '#4a4368' : '#8a5a3a'));
+  seat.scale.set(0.7, 0.14, 0.6);
+  seat.position.set(1.0, 0.62, 2.55);
+  g.add(seat);
+  const back = new THREE.Mesh(boxGeo(), mat(ghost ? '#4a4368' : '#8a5a3a'));
+  back.scale.set(0.7, 0.5, 0.12);
+  back.position.set(1.0, 0.9, 2.85);
+  g.add(back);
+  // 낚싯대 거치대
+  const holder = new THREE.Mesh(cylGeo(), mat('#4a4f5a', { metalness: 0.4 }));
+  holder.scale.set(0.05, 0.5, 0.05);
+  holder.position.set(1.25, 0.82, 0.6);
+  g.add(holder);
+  // 등불 (밤/심연)
+  if (night || ghost) {
+    for (const side of [-1, 1]) {
+      const p = new THREE.Mesh(cylGeo(), mat('#6b4f31'));
+      p.scale.set(0.05, 1.5, 0.05);
+      p.position.set(side * 1.42, 1.35, -2.5);
+      g.add(p);
       const lamp = new THREE.Mesh(sphereLo(), new THREE.MeshStandardMaterial({
-        color: ghost ? 0xc9b8ff : 0xffd79a, emissive: ghost ? 0x8a63ff : 0xffab4a, emissiveIntensity: 2.2,
+        color: ghost ? 0xc9b8ff : 0xffd79a, emissive: ghost ? 0x8a63ff : 0xffab4a, emissiveIntensity: 2.4, roughness: 0.4,
       }));
-      lamp.scale.setScalar(0.14);
-      lamp.position.set(side * 1.75, 1.85, -2.8);
+      lamp.scale.setScalar(0.15);
+      lamp.position.set(side * 1.42, 2.1, -2.5);
       g.add(lamp);
-      const l = new THREE.PointLight(ghost ? 0x9a7bff : 0xffb066, 8, 12, 2);
+      const l = new THREE.PointLight(ghost ? 0x9a7bff : 0xffb066, 9, 14, 2);
       l.position.copy(lamp.position);
       g.add(l);
     }
   }
-  // 낚싯대 거치대 + 의자
-  const seat = new THREE.Mesh(cylGeo(), mat('#8a5a3a'));
-  seat.scale.set(0.28, 0.5, 0.28);
-  seat.position.set(-0.7, 0.78, -1.2);
-  g.add(seat);
+  // 작은 양동이
+  const bucket = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.15, 0.26, 10, 1, true), mat('#9fb7c4', { side: THREE.DoubleSide }));
+  bucket.position.set(-1.2, 0.42, 1.2);
+  g.add(bucket);
   return g;
 }
 
@@ -764,9 +838,18 @@ export function buildLakeScenery() {
   roof.position.y = 2.0;
   roof.scale.set(3.2, 1.6, 3.2);
   hut.add(roof);
-  hut.position.set(-16, 0.2, -24);
-  hut.rotation.y = 0.4;
+  hut.position.set(-15, 0.9, -22);
+  hut.rotation.y = 0.35;
   g.add(hut);
+  // 물 위 오두막 기둥
+  for (const ox of [-1.5, 1.5]) {
+    for (const oz of [-1.2, 1.2]) {
+      const stilt = new THREE.Mesh(cylGeo(), mat('#4b3722', { roughness: 1 }));
+      stilt.scale.set(0.12, 2.6, 0.12);
+      stilt.position.set(-15 + ox * Math.cos(0.35) + oz * Math.sin(0.35), -0.35, -22 - ox * Math.sin(0.35) + oz * Math.cos(0.35));
+      g.add(stilt);
+    }
+  }
   return g;
 }
 
@@ -831,7 +914,7 @@ export function buildReefScenery() {
     const weed = new THREE.Mesh(cylGeo(), mat(i % 2 ? '#3f8f5f' : '#2f7a52', { roughness: 1 }));
     const h = 1.4 + (i % 4) * 0.5;
     weed.scale.set(0.05, h, 0.05);
-    weed.position.set((i % 2 ? 1 : -1) * (6 + (i * 5) % 20), -2.0 + h / 2, -10 - (i * 7) % 24);
+    weed.position.set((i % 2 ? 1 : -1) * (6 + (i * 5) % 20), -1.55, -10 - (i * 7) % 24);
     weed.rotation.z = ((i % 3) - 1) * 0.18;
     g.add(weed);
   }
@@ -1046,9 +1129,9 @@ export function buildStars(count = 700) {
 export function buildClouds(night = false) {
   const g = new THREE.Group();
   const material = new THREE.MeshStandardMaterial({
-    color: night ? 0x1b2b4a : 0xffffff, roughness: 1, transparent: true, opacity: night ? 0.35 : 0.72, flatShading: true,
+    color: night ? 0x22355a : 0xffffff, roughness: 1, transparent: true, opacity: night ? 0.32 : 0.9, flatShading: true,
   });
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < 8; i++) {
     const cloud = new THREE.Group();
     const puffs = 3 + (i % 3);
     for (let p = 0; p < puffs; p++) {
@@ -1058,7 +1141,7 @@ export function buildClouds(night = false) {
       puff.position.set(p * sc * 0.9 - puffs * 2, ((p * 13) % 5) * 0.9, ((p * 7) % 5) * 1.2);
       cloud.add(puff);
     }
-    cloud.position.set(((i * 6.7) % 90) - 45 + (i % 2 ? 60 : -60), 46 + (i % 4) * 9, -150 - (i % 3) * 40);
+    cloud.position.set(((i * 6.7) % 90) - 45 + (i % 2 ? 60 : -60), 62 + (i % 4) * 12, -170 - (i % 3) * 40);
     cloud.userData.drift = 0.5 + (i % 3) * 0.35;
     g.add(cloud);
   }

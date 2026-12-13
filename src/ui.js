@@ -509,7 +509,7 @@ export class UI {
     const parts = [];
     parts.push(`
       <div class="help-list">
-        <div class="help-item"><div class="help-emoji">1️⃣</div><div><b>캐스팅</b><p>큰 버튼을 <b>길게 눌러</b> 파워를 채우고 놓으세요. 72~88% 구간에서 놓으면 멀리 날아갑니다.</p></div></div>
+        <div class="help-item"><div class="help-emoji">1️⃣</div><div><b>캐스팅</b><p>큰 버튼을 <b>길게 눌러</b> 파워를 채우고 놓으세요. 파워가 클수록 멀리 날아가고 큰 물고기가 걸립니다.</p></div></div>
         <div class="help-item"><div class="help-emoji">2️⃣</div><div><b>입질과 챔질</b><p>찌가 흔들리다가 <b>쑥 잠기면 ❗</b>가 뜹니다. 그 순간 화면을 <b>탭</b>해 챔질하세요. 늦으면 도망가요.</p></div></div>
         <div class="help-item"><div class="help-emoji">3️⃣</div><div><b>파이팅(릴링)</b><p>버튼을 <b>꾹 눌러</b> 감으면 장력이 올라갑니다. 오른쪽 <b>빨간 구간</b>에 닿으면 줄이 끊어지니, 그 전에 손을 놓아 장력을 낮추세요.</p></div></div>
         <div class="help-item"><div class="help-emoji">4️⃣</div><div><b>판매와 업그레이드</b><p>잡은 물고기는 상점에서 팔아 골드를 얻고, 낚싯대·릴·낚싯줄을 업그레이드하거나 새 낚시터를 해금하세요.</p></div></div>
@@ -549,7 +549,13 @@ export class UI {
   }
 
   finishLoading() {
-    if (this.el.loading) this.el.loading.classList.add('done');
+    if (!this.el.loading) return;
+    this.el.loading.classList.add('done');
+    setTimeout(() => {
+      if (this.el.loading && this.el.loading.classList.contains('done')) {
+        this.el.loading.style.display = 'none';
+      }
+    }, 650);
   }
 }
 

@@ -3,7 +3,7 @@ import * as THREE from '../vendor/three.module.js';
 import {
   buildFish, buildPier, buildBoat, buildLakeScenery, buildReefScenery,
   buildNightSeascape, buildAbyssScenery, buildSkyDome, buildSun, buildStars,
-  buildClouds, buildBirds, fishDisplayScale, mat, basicMat,
+  buildClouds, buildBirds, fishDisplayScale, fishShowcaseScale, mat, basicMat,
 } from './models.js';
 import { fishOf, spotOf } from './config.js';
 
@@ -39,7 +39,7 @@ function makeWater(theme) {
         float w1 = sin(p.x * 0.12 + t * 0.9) * 0.16;
         float w2 = sin(p.z * 0.17 - t * 1.15) * 0.12;
         float w3 = sin((p.x + p.z) * 0.062 + t * 0.6) * 0.24;
-        float w4 = sin((p.x - p.z) * 0.31 - t * 1.9) * 0.045;
+        float w4 = sin((p.x - p.z) * 0.31 - t * 1.9) * 0.085;
         float h = w1 + w2 + w3 + w4;
         p.y += h;
         float dx = cos(p.x * 0.12 + t * 0.9) * 0.12 * 0.16
@@ -74,16 +74,16 @@ function makeWater(theme) {
         col = mix(col, uFog, 0.3);
         vec3 sunDir = normalize(vec3(-0.35, 0.55, -0.75));
         vec3 halfV = normalize(viewDir + sunDir);
-        float spec = pow(max(dot(nrm, halfV), 0.0), 120.0);
+        float spec = pow(max(dot(nrm, halfV), 0.0), 220.0);
         float glint = pow(max(dot(nrm, sunDir), 0.0), 5.0);
-        col += uSun * spec * 1.1;
-        col += uSun * glint * (0.1 + uNight * 0.05);
+        col += uSun * spec * 0.55;
+        col += uSun * glint * (0.05 + uNight * 0.04);
         float foam = smoothstep(0.62, 0.98, vWave) * 0.18;
         col = mix(col, uFoam, foam);
         col = mix(col, uFog, fres * 0.42);
         float far = smoothstep(140.0, 330.0, dist);
         col = mix(col, uFog, far);
-        gl_FragColor = vec4(col, 0.9);
+        gl_FragColor = vec4(col, 0.84);
       }
     `,
   });
@@ -225,36 +225,36 @@ class Drift {
 function buildRodRig() {
   const g = new THREE.Group();
   const blank = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.022, 0.05, 3.6, 8),
-    mat('#2c2f3a', { roughness: 0.35, metalness: 0.35 }),
+    new THREE.CylinderGeometry(0.009, 0.026, 3.6, 8),
+    mat('#2a2d38', { roughness: 0.32, metalness: 0.4 }),
   );
   blank.rotation.x = Math.PI / 2;
   blank.position.set(0, 0, -1.8);
   g.add(blank);
   // 손잡이
-  const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.75, 10), mat('#8a5a3a', { roughness: 0.9 }));
+  const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.72, 10), mat('#8a5a3a', { roughness: 0.9 }));
   grip.rotation.x = Math.PI / 2;
   grip.position.set(0, 0, 0.1);
   g.add(grip);
   // 릴
-  const reelBody = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.12, 16), mat('#c9d4dd', { metalness: 0.7, roughness: 0.25 }));
+  const reelBody = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.07, 16), mat('#c9d4dd', { metalness: 0.7, roughness: 0.25 }));
   reelBody.rotation.z = Math.PI / 2;
-  reelBody.position.set(0.06, -0.15, -0.35);
+  reelBody.position.set(0.03, -0.1, -0.32);
   g.add(reelBody);
-  const spool = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.16, 14), mat('#3f4a58', { metalness: 0.6, roughness: 0.3 }));
+  const spool = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.09, 14), mat('#3f4a58', { metalness: 0.6, roughness: 0.3 }));
   spool.rotation.z = Math.PI / 2;
-  spool.position.set(-0.02, -0.15, -0.35);
+  spool.position.set(-0.01, -0.1, -0.32);
   g.add(spool);
-  const handle = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.018, 6, 12), mat('#d8dee6', { metalness: 0.8 }));
-  handle.position.set(0.16, -0.15, -0.35);
+  const handle = new THREE.Mesh(new THREE.TorusGeometry(0.05, 0.011, 6, 12), mat('#d8dee6', { metalness: 0.8 }));
+  handle.position.set(0.09, -0.1, -0.32);
   handle.rotation.y = Math.PI / 2;
   g.add(handle);
   // 가이드 링
   const tip = new THREE.Vector3();
   for (let i = 0; i < 5; i++) {
     const t = i / 4;
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.055 - t * 0.03, 0.008, 6, 10), mat('#e8eef5', { metalness: 0.7, roughness: 0.3 }));
-    ring.position.set(0, -0.03 - t * 0.02, -0.7 - t * 2.9);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.032 - t * 0.017, 0.005, 6, 10), mat('#e8eef5', { metalness: 0.7, roughness: 0.3 }));
+    ring.position.set(0, -0.02 - t * 0.015, -0.7 - t * 2.9);
     g.add(ring);
     if (i === 4) ring.getWorldPosition(tip);
   }
@@ -302,7 +302,7 @@ export class FishingScene {
     this.catchModel = null;
     this.catchT = 0;
     this.lookTarget = new THREE.Vector3(0, 0.4, -16);
-    this.camBase = new THREE.Vector3(0, 2.15, 3.4);
+    this.camBase = new THREE.Vector3(0, 2.05, 3.2);
     this.camFight = new THREE.Vector3(0, 1.55, 0.6);
     this.camT = 0;
     this.fovBase = this.isPhone() ? 62 : this.isTablet() ? 56 : 50;
@@ -313,7 +313,7 @@ export class FishingScene {
     this.renderer.setClearColor(0x0a1826, 1);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.06;
+    this.renderer.toneMappingExposure = 1.0;
     this.maxDpr = this.isPhone() ? 2 : 2;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.maxDpr));
 
@@ -343,8 +343,12 @@ export class FishingScene {
 
     // 낚싯대 + 찌 + 줄
     this.rod = buildRodRig();
-    this.rod.position.set(0.46, -0.5, -0.42);
-    this.rod.rotation.set(0.12, -0.16, -0.1);
+    this.rod.position.set(0.5, -0.5, -0.4);
+    this.rod.rotation.set(0.1, -0.2, -0.1);
+    this.rod.scale.setScalar(0.6);
+    this.rodTip = new THREE.Object3D();
+    this.rodTip.position.set(0, 0, -3.62);
+    this.rod.add(this.rodTip);
     this.camera.add(this.rod);
 
     this.bobber = buildBobber();
@@ -405,8 +409,16 @@ export class FishingScene {
     else if (spotId === 'reef') env.add(buildReefScenery());
     else if (spotId === 'deep') env.add(buildNightSeascape());
     else env.add(buildAbyssScenery());
-    if (theme.platform === 'pier') env.add(buildPier());
-    else env.add(buildBoat(theme.night, spotId === 'abyss'));
+    if (theme.platform === 'pier') {
+      env.add(buildPier());
+      this.camBase.set(0, 2.05, 3.2);
+    } else {
+      const boat = buildBoat(theme.night, spotId === 'abyss');
+      boat.scale.setScalar(0.55);
+      boat.position.set(0, 0, 1.95);
+      env.add(boat);
+      this.camBase.set(0, 2.1, 3.2);
+    }
     this.envGroup = env;
     this.scene.add(env);
 
@@ -458,7 +470,7 @@ export class FishingScene {
     for (let i = 0; i < n; i++) {
       const def = fishOf(ids[i % ids.length]);
       if (!def) continue;
-      const model = buildFish(def, { silhouette: spot.id !== 'reef' });
+      const model = buildFish(def, { silhouette: true });
       const s = spot.id === 'reef' ? 0.16 + (i % 3) * 0.03 : 0.14 + (i % 3) * 0.04;
       model.scale.setScalar(s);
       this.scene.add(model);
@@ -466,7 +478,7 @@ export class FishingScene {
         group: model,
         def,
         r: 4 + (i * 3.1) % 14,
-        y: -0.9 - (i % 4) * 0.55,
+        y: -0.9 - (i % 4) * 0.5,
         speed: 0.13 + (i % 3) * 0.05,
         phase: i * 1.7,
         dir: i % 2 ? 1 : -1,
@@ -530,7 +542,8 @@ export class FishingScene {
   /* ── 찌 ── */
   cast(distance) {
     this.camera.updateMatrixWorld(true);
-    const from = new THREE.Vector3(0.5, -0.4, -3.7).applyMatrix4(this.camera.matrixWorld);
+    const from = new THREE.Vector3();
+    this.rodTip.getWorldPosition(from);
     const to = new THREE.Vector3((Math.random() - 0.5) * 1.6, 0.0, -distance);
     this.flyFrom.copy(from);
     this.flyTo.copy(to);
@@ -561,9 +574,12 @@ export class FishingScene {
   showCatch(def, cm, rarity) {
     this.hideCatch();
     const model = buildFish(def);
-    const s = fishDisplayScale(cm, def);
+    const s = fishShowcaseScale(def, cm);
     model.scale.setScalar(s);
-    model.position.set(0, 1.2, -(this.bobberPos.z ? Math.abs(this.bobberPos.z) * 0.55 + 4 : 9));
+    const dist = this.bobberPos.z ? Math.abs(this.bobberPos.z) * 0.26 + 2.8 : 6;
+    model.position.set(0, 1.0, -dist);
+    this.catchBaseY = 1.0;
+    this.catchTopY = 2.2 + s * 0.28;
     this.scene.add(model);
     this.catchModel = model;
     this.catchT = 0;
@@ -666,7 +682,7 @@ export class FishingScene {
       this.catchT += dt;
       const k = Math.min(1, this.catchT / 0.8);
       const ease = 1 - Math.pow(1 - k, 3);
-      this.catchModel.position.y = lerp(0.2, 3.2, ease) + Math.sin(this.catchT * 2.4) * 0.16;
+      this.catchModel.position.y = lerp(0.3, this.catchTopY, ease) + Math.sin(this.catchT * 2.4) * 0.16;
       this.catchModel.rotation.y = this.catchT * 0.9;
       this.catchModel.rotation.z = Math.sin(this.catchT * 1.6) * 0.14;
       if (this.catchModel.userData.update) this.catchModel.userData.update(this.catchT * 2.2);
@@ -676,9 +692,8 @@ export class FishingScene {
   }
 
   updateLine(phase) {
-    if (!this._lineStart) this._lineStart = new THREE.Vector3();
-    const start = this._lineStart.set(0.46, -0.5, -3.9);
-    this.camera.localToWorld(start);
+    const start = new THREE.Vector3();
+    if (this.rodTip) this.rodTip.getWorldPosition(start);
     const end = this.bobberPos;
     const sagBase = phase === 'fight' ? 0.5 - this.tension * 0.42 : 1.1;
     const n = 24;
