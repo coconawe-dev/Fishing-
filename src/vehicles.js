@@ -49,7 +49,8 @@ export class Vehicle {
       }
       this.speed = Math.max(-max * 0.35, Math.min(max, this.speed));
       const grip = Math.min(1, Math.abs(this.speed) / 3);
-      this.yaw += steer * 1.55 * grip * dt * Math.sign(this.speed || 1);
+      // 추적 카메라 기준: +steer(오른쪽)는 화면 오른쪽, 즉 월드 -X 쪽으로 회전해야 한다
+      this.yaw -= steer * 1.55 * grip * dt * Math.sign(this.speed || 1);
     } else {
       // 보트는 관성이 크다
       if (throttle > 0.02) this.speed += accel * throttle * dt;
@@ -57,7 +58,8 @@ export class Vehicle {
       else this.speed -= this.speed * Math.min(1, 0.55 * dt);
       this.speed = Math.max(-max * 0.3, Math.min(max, this.speed));
       const grip = Math.min(1, Math.abs(this.speed) / 4.5);
-      this.yaw += steer * 0.95 * grip * dt * Math.sign(this.speed || 1);
+      // 차와 같은 부호 규칙(오른쪽 조향 = 화면 오른쪽 회전)
+      this.yaw -= steer * 0.95 * grip * dt * Math.sign(this.speed || 1);
     }
 
     if (Math.abs(this.speed) > 0.01) {
@@ -93,7 +95,7 @@ export class Vehicle {
     this.model.rotation.y = this.yaw;
     if (this.kind === 'boat') {
       const sp = Math.abs(this.speed);
-      this.model.rotation.z = Math.sin(this.t * 0.9) * (0.025 + Math.min(0.03, sp * 0.002)) - this.steer * Math.min(0.10, sp * 0.01);
+      this.model.rotation.z = Math.sin(this.t * 0.9) * (0.025 + Math.min(0.03, sp * 0.002)) + this.steer * Math.min(0.10, sp * 0.01);
       this.model.rotation.x = Math.sin(this.t * 1.2 + 1) * 0.012 - Math.min(0.05, sp * 0.004);
       const flag = this.model.userData.flag;
       if (flag) flag.rotation.y = Math.sin(this.t * 3) * 0.25;
@@ -101,7 +103,7 @@ export class Vehicle {
       const wheels = this.model.userData.wheels || [];
       for (const w of wheels) w.rotation.x += this.speed * 0.035;
       const front = this.model.userData.frontWheels || [];
-      for (const w of front) w.rotation.y = this.steer * 0.48;
+      for (const w of front) w.rotation.y = -this.steer * 0.48;
     }
   }
 

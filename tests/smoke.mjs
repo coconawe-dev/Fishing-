@@ -485,6 +485,38 @@ check(boatV.pos.y > 0.1 && boatV.pos.y < 0.6, '보트 물 위 부양');
 check(!boatV.canMoveTo(166, 330), '보트는 육지에 못 올라감');
 check(boatV.canMoveTo(172, 380), '보트는 바다에서 이동 가능');
 
+// 조향 부호: 추적 카메라가 차·보트 뒤에 있으므로 오른쪽 조향은 화면 오른쪽(월드 -X 쪽)으로 돌아야 한다
+const freeVeh = (kind, def, id = kind) => {
+  const v = new Vehicle({ kind, id, def, model: dummy(), x: 0, z: 0, yaw: 0 });
+  v.canMoveTo = () => true;   // 물리 부호만 본다
+  return v;
+};
+for (const [kind, def, id, minSpeed] of [['car', CARS[0], 'pickup', 3], ['boat', BOAT_BY_ID.rowboat, 'rowboat', 2]]) {
+  const v = freeVeh(kind, def, id);
+  for (let i = 0; i < 120; i++) v.update(1 / 60, { throttle: 1, steer: 0 }, []);
+  const nose = new THREE.Vector3(Math.sin(v.yaw), 0, Math.cos(v.yaw));
+  const p0 = v.pos.clone();
+  for (let i = 0; i < 30; i++) v.update(1 / 60, { throttle: 1, steer: 0 }, []);
+  const fwd = v.pos.clone().sub(p0).setY(0);
+  check(v.speed > minSpeed && fwd.length() > 1, `${kind}: 앞으로 밀면 전진`);
+  check(fwd.clone().normalize().dot(nose) > 0.9, `${kind}: 전진 방향 = 앞머리 방향`);
+
+  const right0 = new THREE.Vector3(-Math.cos(v.yaw), 0, Math.sin(v.yaw));   // 카메라 기준 화면 오른쪽
+  const before = new THREE.Vector3(Math.sin(v.yaw), 0, Math.cos(v.yaw)).dot(right0);
+  for (let i = 0; i < 30; i++) v.update(1 / 60, { throttle: 1, steer: 1 }, []);
+  const afterRight = new THREE.Vector3(Math.sin(v.yaw), 0, Math.cos(v.yaw)).dot(right0);
+  check(afterRight > before + 0.05, `${kind}: 오른쪽 조향은 화면 오른쪽 회전`);
+  for (let i = 0; i < 30; i++) v.update(1 / 60, { throttle: 1, steer: -1 }, []);
+  const afterLeft = new THREE.Vector3(Math.sin(v.yaw), 0, Math.cos(v.yaw)).dot(right0);
+  check(afterLeft < afterRight - 0.05, `${kind}: 왼쪽 조향은 화면 왼쪽 회전`);
+
+  const v2 = freeVeh(kind, def, id);
+  for (let i = 0; i < 120; i++) v2.update(1 / 60, { throttle: -1, steer: 0 }, []);
+  const b0v = v2.pos.clone();
+  for (let i = 0; i < 30; i++) v2.update(1 / 60, { throttle: -1, steer: 0 }, []);
+  check(v2.speed < -0.5 && v2.pos.clone().sub(b0v).setY(0).length() > 0.5, `${kind}: 뒤로 당기면 후진`);
+}
+
 /* ────────────────── 13. 멀티플레이 루프백 ────────────────── */
 const hub = new MemoryHub();
 hub.delay = 0;

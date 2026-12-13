@@ -80,8 +80,8 @@ vendor/three.module.js  Three.js r169
 ## 테스트
 
 ```bash
-PATH=/workspace/.node/bin:$PATH node tests/smoke.mjs   # 1,087 checks
-PATH=/workspace/.node/bin:$PATH node tests/ui.mjs      # 101 checks (npm i --no-save jsdom)
+PATH=/workspace/.node/bin:$PATH node tests/smoke.mjs   # 1,109 checks
+PATH=/workspace/.node/bin:$PATH node tests/ui.mjs      # 104 checks (npm i --no-save jsdom)
 ```
 
 실제 Chromium(WebGL2)에서 1인칭 이동, 자동차·보트 운전, 배 위 낚시, 상점·아쿠아리움, 악어/대형어 낚싯대 힘 경고, 멀티 루프백, 아이패드·스마트폰 레이아웃까지 62개 항목을 검증했습니다.
