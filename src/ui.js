@@ -3,7 +3,7 @@
 import {
   RARITIES, RARITY_ORDER, BIOMES, BIOME_IDS, FISH, PART_SLOTS, PARTS, partsOfSlot,
   BAITS, FEEDS, BOATS, CARS, POIS, AQUARIUM, fishOfBiome, partOf, partAffinity,
-  affinityScore, formatGold,
+  affinityScore, formatGold, equippedParts, rodCapacity,
 } from './config.js';
 import {
   bagValue, codexProgress, aquariumRate, aquariumValue, aquariumCapacity,
@@ -373,6 +373,9 @@ export class UI {
     const slot = this.partTab;
     const tabs = PART_SLOTS.map((s) => `<button class="tab ${s.id === slot ? 'on' : ''}" data-act="part-tab" data-slot="${s.id}">${s.icon} ${s.name}</button>`).join('');
     const score = affinityScore(save.equipped, biome);
+    const eq = equippedParts(save);
+    const cap = rodCapacity(eq.rod, eq.line);
+    const capLabel = cap >= 1000 ? `${(cap / 1000).toFixed(cap >= 10000 ? 0 : 1)}톤` : `${Math.round(cap)}kg`;
     const list = partsOfSlot(slot).map((p) => {
       const owned = ownsPart(save, p.id);
       const equipped = save.equipped[p.slot] === p.id;
@@ -398,7 +401,7 @@ export class UI {
     }).join('');
     this.openSheet('parts', `🎣 낚싯대 상점`, `
       <div class="tabs">${tabs}</div>
-      <div class="note">지역 상성 합계 <b style="color:#fff">${score > 0 ? '+' : ''}${score}</b> · ${SCORE_LABEL(score)} — 지금 서 있는 지역(${BIOMES[biome].name}) 기준이에요. 부품을 지역에 맞추면 입질이 빨라지고 장력이 안정됩니다.<br>큰 물고기일수록 <b style="color:#fff">로드의 '버팀(kg)'</b>과 낚싯줄이 중요합니다. 힘이 부족하면 줄이 끊어져요.</div>
+      <div class="note">지역 상성 합계 <b style="color:#fff">${score > 0 ? '+' : ''}${score}</b> · ${SCORE_LABEL(score)} — 지금 서 있는 지역(${BIOMES[biome].name}) 기준이에요. 부품을 지역에 맞추면 입질이 빨라지고 장력이 안정됩니다.<br>현재 로드+줄 버팀: <b style="color:#fff">${capLabel}</b> · 큰 물고기일수록 로드의 '버팀(kg)'과 낚싯줄이 중요합니다. 힘이 부족하면 줄이 끊어져요.</div>
       <div class="grid">${list}</div>
     `);
   }

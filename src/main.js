@@ -238,7 +238,7 @@ function onPointerDown(e) {
   initAudio();
   const w = window.innerWidth, h = window.innerHeight;
   const leftZone = e.pointerType === 'touch' && e.clientX < Math.min(w * 0.46, 260) && e.clientY > h * 0.38;
-  if (leftZone && mode !== 'car' && mode !== 'boat') {
+  if (leftZone && mode !== 'fishing') {
     joy.active = true; joy.id = e.pointerId;
     const rect = ui.el.joystick.getBoundingClientRect();
     joy.cx = rect.left + rect.width / 2;
@@ -406,7 +406,12 @@ function actionUp() {
 function enterFishing() {
   const fromBoat = mode === 'boat' && riding && riding.kind === 'boat';
   if (!fromBoat) riding = null;
-  else { player.pos.x = riding.pos.x; player.pos.z = riding.pos.z; player.pos.y = riding.pos.y + 0.2; player.camY = riding.pos.y + 1.6; }
+  else {
+    player.pos.x = riding.pos.x; player.pos.z = riding.pos.z; player.pos.y = riding.pos.y + 0.2;
+    player.camY = riding.pos.y + 1.6;
+    player.yaw = riding.yaw + Math.PI;
+    player.pitch = -0.05;
+  }
   mode = 'fishing';
   session = new FishingSession({ save, biome: currentBiome() ? currentBiome().id : 'lake', now: nowMs });
   lastPhase = null;
