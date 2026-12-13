@@ -355,7 +355,10 @@ function buildHeightField(size) {
 }
 
 /* ────────────────────────────── 빌드 ────────────────────────────── */
+const wbMark = (s) => { if (typeof window !== 'undefined') window.__wb = s; };
+
 export function buildWorld(scene, { quality = 'auto' } = {}) {
+  wbMark('start');
   const root = new THREE.Group();
   root.name = 'world';
   const isTouchLike = typeof window !== 'undefined'
@@ -375,6 +378,7 @@ export function buildWorld(scene, { quality = 'auto' } = {}) {
     skyTop: startAtmo.skyTop, skyMid: startAtmo.skyMid, skyBottom: startAtmo.skyBottom,
     sun: startAtmo.sun, sunPos: [-230, 118, -430], sunDir: SUN_DIR.toArray(), night: false,
   };
+  wbMark('sky');
   const sky = buildSkyDome(theme);
   root.add(sky);
   const sun = buildSun(theme);
@@ -389,6 +393,7 @@ export function buildWorld(scene, { quality = 'auto' } = {}) {
   root.add(birds);
 
   /* 조명 */
+  wbMark('lights');
   const hemi = new THREE.HemisphereLight(startAtmo.hemiSky, startAtmo.hemiGround, startAtmo.hemiI);
   scene.add(hemi);
   const dir = new THREE.DirectionalLight(startAtmo.sun, startAtmo.sunI);
@@ -412,6 +417,7 @@ export function buildWorld(scene, { quality = 'auto' } = {}) {
   fill.position.set(90, 60, 120);
   scene.add(fill);
 
+  wbMark('terrain');
   /* 지형 */
   const SEG = isTouchLike ? 224 : 256;
   const terrainGeo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, SEG, SEG);
@@ -446,6 +452,7 @@ export function buildWorld(scene, { quality = 'auto' } = {}) {
   terrain.receiveShadow = shadows;
   root.add(terrain);
 
+  wbMark('water');
   /* 물 */
   const fieldSize = 1024;
   const heightField = buildHeightField(fieldSize);
@@ -455,6 +462,7 @@ export function buildWorld(scene, { quality = 'auto' } = {}) {
   water.frustumCulled = false;
   root.add(water);
 
+  wbMark('road');
   /* 도로 */
   const road = buildRoadMesh();
   root.add(road);
@@ -477,10 +485,12 @@ export function buildWorld(scene, { quality = 'auto' } = {}) {
     root.add(g);
   }
 
+  wbMark('vegetation');
   /* 식생 */
   const vegetation = buildVegetation({ shadows, isMobile, isTouchLike });
   root.add(vegetation.group);
 
+  wbMark('shops');
   /* 마을·시설 */
   const shopGroups = [];
   const shopPoints = [];
@@ -493,6 +503,7 @@ export function buildWorld(scene, { quality = 'auto' } = {}) {
     shopPoints.push({ x: shop.x, z: shop.z, r: 7.5 });
   }
 
+  wbMark('tank');
   /* 아쿠아리움 수조 */
   const tank = buildAquariumTank();
   const tankPos = { x: 112, z: 40 };
@@ -500,10 +511,12 @@ export function buildWorld(scene, { quality = 'auto' } = {}) {
   tank.group.rotation.y = -Math.PI / 2;
   root.add(tank.group);
 
+  wbMark('villageProps');
   /* 마을 소품·광장 */
   const villageProps = buildVillageProps(heightAt(44, 32), { isMobile });
   root.add(villageProps);
 
+  wbMark('docks');
   /* 부두 */
   const docks = [];
   for (const d of DOCK_DEFS) {
@@ -522,6 +535,7 @@ export function buildWorld(scene, { quality = 'auto' } = {}) {
     root.add(g);
   }
 
+  wbMark('car');
   /* 자동차 */
   const carGroup = buildCar('pickup');
   const carPos = { x: 34, z: 62 };
@@ -545,11 +559,13 @@ export function buildWorld(scene, { quality = 'auto' } = {}) {
     boatGroups[b.id] = g;
   }
 
+  wbMark('schools');
   /* 물속 물고기 실루엣 (부두 주변) */
   const schools = buildFishSchools(DOCK_DEFS);
   root.add(schools.mesh);
 
   scene.add(root);
+  wbMark('root-added');
 
   /* 충돌체 */
   const colliders = [];
@@ -558,6 +574,7 @@ export function buildWorld(scene, { quality = 'auto' } = {}) {
   colliders.push({ x: 42, z: 30, r: 4 });
   colliders.push({ x: 34, z: 62, r: 2.6 });
 
+  wbMark('minimap');
   /* 미니맵 */
   const minimap = buildMinimapCanvas(220);
 
