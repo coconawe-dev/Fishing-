@@ -478,6 +478,7 @@ function enterFishing() {
 
 function exitFishing() {
   if (mode !== 'fishing') return;
+  if (hold && hold.holding) putAwayHeldFish();
   if (session && (session.phase === PHASE.WAIT || session.phase === PHASE.BITE)) session.retrieve();
   session = null;
   const backToBoat = riding && riding.kind === 'boat';
@@ -864,6 +865,7 @@ function openBoatDock() {
 /* ────────────────────────────── 탑승 ────────────────────────────── */
 function boardVehicle(v) {
   if (!v) return;
+  if (hold && hold.holding) putAwayHeldFish();
   if (v.kind === 'boat' && !ownsBoat(save, v.id)) { ui.toast('아직 보유하지 않은 보트예요', 'warn'); return; }
   riding = v;
   mode = v.kind;

@@ -24,6 +24,7 @@ import {
   bagValue, codexProgress, nextGoal, formatKg,
 } from '../src/sim.js';
 import { buildFish, fishDisplayScale } from '../src/models.js';
+import { FishHoldView } from '../src/hold.js';
 import { buildShop, buildAquariumTank, buildCar, buildBoatModel, buildDock, buildVillageProps } from '../src/props.js';
 import {
   heightAt, groundHeightAt, waterDepth, fishingBiomeAt, isWater, isOnRoad,
@@ -419,6 +420,21 @@ for (const f of FISH) {
 }
 check(!modelBad.length, `물고기 3D 모델 ${modelBad.slice(0, 4).join(',')}`);
 check(fishDisplayScale(100, FISH[0]) > 0, '물고기 표시 크기');
+
+// 1인칭 물고기 들기 연출
+{
+  const cam = new THREE.PerspectiveCamera();
+  const hv = new FishHoldView(cam);
+  hv.show(FISH[0], FISH[0].maxCm);
+  check(hv.holding && !!hv.fish, '물고기 들기 모델');
+  check(cam.children.includes(hv.group), '들기 뷰는 카메라에 붙는다');
+  check(hv.hands.children.length === 2, '장갑 낀 두 손');
+  const before = hv.fish.rotation.z;
+  hv.update(0.2, 1.3);
+  check(hv.fish.rotation.z !== before, '들고 있는 물고기 파닥임');
+  hv.hide();
+  check(!hv.holding && !hv.group.visible, '물고기 내려놓기');
+}
 
 const kinds = new Set(FISH.map((f) => f.model.kind));
 for (const k of ['crab', 'shrimp', 'squid', 'blob', 'croc', 'hammer', 'saw', 'orca', 'ray', 'whale', 'kraken']) {
