@@ -113,12 +113,19 @@ export class UI {
     el.sheetClose.addEventListener('click', () => this.closeSheet(true));
 
     // 잡기/낚시 버튼: 누르고 있기
-    const down = (e) => { e.preventDefault(); this.h.onActionDown && this.h.onActionDown(); };
-    const up = (e) => { e.preventDefault(); this.h.onActionUp && this.h.onActionUp(); };
+    const down = (e) => {
+      e.preventDefault();
+      try { el.btnCast.setPointerCapture(e.pointerId); } catch (err) { /* noop */ }
+      this.h.onActionDown && this.h.onActionDown();
+    };
+    const up = (e) => {
+      e.preventDefault();
+      try { el.btnCast.releasePointerCapture(e.pointerId); } catch (err) { /* noop */ }
+      this.h.onActionUp && this.h.onActionUp();
+    };
     el.btnCast.addEventListener('pointerdown', down);
     el.btnCast.addEventListener('pointerup', up);
     el.btnCast.addEventListener('pointercancel', up);
-    el.btnCast.addEventListener('pointerleave', up);
     el.btnCast.addEventListener('contextmenu', (e) => e.preventDefault());
     el.btnInteract.addEventListener('click', () => this.h.onInteract && this.h.onInteract());
     el.btnVehicle.addEventListener('click', () => this.h.onVehicle && this.h.onVehicle());
@@ -238,6 +245,7 @@ export class UI {
     this.el.crosshair.classList.toggle('hidden', mode !== 'fishing');
     if (mode === 'car') { this.el.btnVehicle.textContent = '🚪'; this.el.btnVehicle.title = '내리기'; }
     else if (mode === 'boat') { this.el.btnVehicle.textContent = '⚓'; this.el.btnVehicle.title = '내리기'; }
+    else if (mode === 'fishing') { this.el.btnVehicle.textContent = '🚶'; this.el.btnVehicle.title = '낚시 그만두기'; }
     else { this.el.btnVehicle.textContent = '🚗'; this.el.btnVehicle.title = '타기'; }
     this.el.vehiclePanel.classList.toggle('hidden', !(mode === 'car' || mode === 'boat'));
   }
