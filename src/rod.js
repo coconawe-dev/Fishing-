@@ -1,0 +1,282 @@
+// 🎣 1인칭 낚싯대·손·낚싯줄 연출
+import * as THREE from '../vendor/three.module.js';
+import { mat, basicMat } from './models.js';
+
+const ROD_COLORS = ['#8a6a44', '#2f6d86', '#8a5a2f', '#2f8fab', '#3b5a6b', '#c9a227'];
+const REEL_COLORS = ['#7a8288', '#8fa0a8', '#9a7f4a', '#8a4a6a', '#3f5a6b', '#d4b12a'];
+const LINE_COLORS = ['#e8f6ff', '#dff0ff', '#cfe8ff', '#bfe0ff', '#a8d4ff', '#ffe9a0'];
+export const FLOAT_COLORS = ['#ff5a4a', '#ff8a3c', '#4fd6c0', '#4f9fff', '#b06bff', '#ffd34d'];
+
+function tierOf(id, fallback = 1) {
+  const m = /(\d+)$/.exec(id || '');
+  return m ? Math.max(1, Math.min(6, Number(m[1]))) : fallback;
+}
+
+export class RodView {
+  constructor(camera, { isMobile = false } = {}) {
+    this.camera = camera;
+    this.isMobile = isMobile;
+    this.group = new THREE.Group();
+    this.group.visible = false;
+    // 화면 오른쪽 아래에서 물고기 쪽으로 뻗는 각도
+    this.group.position.set(0.28, -0.42, -0.62);
+    this.group.rotation.set(0.62, 0.02, -0.08);
+    this.group.scale.setScalar(0.86);
+    camera.add(this.group);
+
+    this.pivot = new THREE.Group();
+    this.group.add(this.pivot);
+
+    this.rodMat = new THREE.MeshStandardMaterial({ color: ROD_COLORS[0], roughness: 0.45, metalness: 0.25 });
+    this.reelMat = new THREE.MeshStandardMaterial({ color: REEL_COLORS[0], roughness: 0.3, metalness: 0.7 });
+    this.lineMat = new THREE.MeshStandardMaterial({ color: LINE_COLORS[0], roughness: 0.4, metalness: 0.1 });
+    const cork = new THREE.MeshStandardMaterial({ color: 0xb08a5c, roughness: 0.95 });
+    const dark = new THREE.MeshStandardMaterial({ color: 0x2b3036, roughness: 0.6, metalness: 0.3 });
+    const skin = new THREE.MeshStandardMaterial({ color: 0xc79a6b, roughness: 0.8 });
+    const glove = new THREE.MeshStandardMaterial({ color: 0x2c4a55, roughness: 0.75 });
+
+    // 손잡이
+    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.026, 0.26, 10), cork);
+    grip.rotation.x = Math.PI / 2;
+    grip.position.set(0, 0, -0.10);
+    this.pivot.add(grip);
+    // 릴 시트
+    const seat = new THREE.Mesh(new THREE.CylinderGeometry(0.020, 0.020, 0.09, 8), dark);
+    seat.rotation.x = Math.PI / 2;
+    seat.position.set(0, 0, -0.27);
+    this.pivot.add(seat);
+
+    // 릴
+    this.reel = new THREE.Group();
+    this.reel.position.set(0, -0.055, -0.26);
+    const reelBody = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.032, 14), this.reelMat);
+    reelBody.rotation.z = Math.PI / 2;
+    this.reel.add(reelBody);
+    const spool = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.05, 14), new THREE.MeshStandardMaterial({ color: 0xdfe6ea, metalness: 0.8, roughness: 0.25 }));
+    spool.rotation.z = Math.PI / 2;
+    spool.position.x = 0.002;
+    this.reel.add(spool);
+    this.reelHandle = new THREE.Group();
+    this.reelHandle.position.set(0.024, 0, 0);
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.075, 0.012), dark);
+    arm.position.y = 0.03;
+    this.reelHandle.add(arm);
+    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.012, 6, 5), dark);
+    knob.position.set(0, 0.062, 0.012);
+    this.reelHandle.add(knob);
+    this.reel.add(this.reelHandle);
+    this.pivot.add(this.reel);
+
+    // 로드 1~3단 (휘어짐을 위해 피벗으로 연결)
+    const sec1 = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.018, 0.62, 8), this.rodMat);
+    sec1.rotation.x = Math.PI / 2;
+    sec1.position.set(0, 0.012, -0.62);
+    this.pivot.add(sec1);
+    this.sec2 = new THREE.Group();
+    this.sec2.position.set(0, 0.012, -0.93);
+    this.pivot.add(this.sec2);
+    const s2 = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.014, 0.58, 8), this.rodMat);
+    s2.rotation.x = Math.PI / 2;
+    s2.position.set(0, 0, -0.29);
+    this.sec2.add(s2);
+    this.sec3 = new THREE.Group();
+    this.sec3.position.set(0, 0, -0.58);
+    this.sec2.add(this.sec3);
+    const s3 = new THREE.Mesh(new THREE.CylinderGeometry(0.0035, 0.008, 0.62, 6), this.rodMat);
+    s3.rotation.x = Math.PI / 2;
+    s3.position.set(0, 0, -0.31);
+    this.sec3.add(s3);
+    // 가이드 링
+    const guideMat = new THREE.MeshStandardMaterial({ color: 0xcfd6dc, metalness: 0.85, roughness: 0.2 });
+    for (const [sec, zs] of [[this.sec2, [-0.12, -0.4]], [this.sec3, [-0.1, -0.32, -0.52]]]) {
+      for (const z of zs) {
+        const g = new THREE.Mesh(new THREE.TorusGeometry(0.016, 0.0035, 5, 10), guideMat);
+        g.position.set(0, 0.014, z);
+        g.rotation.y = Math.PI / 2;
+        sec.add(g);
+      }
+    }
+    this.tip = new THREE.Object3D();
+    this.tip.position.set(0, 0, -0.64);
+    this.sec3.add(this.tip);
+
+    // 손 (그립을 쥔 오른손 · 장갑)
+    this.hand = new THREE.Group();
+    const palm = new THREE.Mesh(new THREE.SphereGeometry(0.040, 10, 8), glove);
+    palm.scale.set(1.1, 0.95, 1.35);
+    palm.position.set(0.004, -0.022, -0.10);
+    this.hand.add(palm);
+    for (let i = 0; i < 4; i++) {
+      const f = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.008, 0.052, 5), glove);
+      f.rotation.x = Math.PI / 2;
+      f.position.set(0.026, -0.006, -0.075 - i * 0.020);
+      this.hand.add(f);
+      const tip = new THREE.Mesh(new THREE.SphereGeometry(0.009, 5, 4), skin);
+      tip.position.set(0.026, -0.006, -0.101 - i * 0.020);
+      this.hand.add(tip);
+    }
+    const thumb = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.010, 0.05, 5), glove);
+    thumb.rotation.set(0.3, 0, 1.1);
+    thumb.position.set(-0.028, 0.006, -0.10);
+    this.hand.add(thumb);
+    // 팔뚝 (화면 아래로 빠지게)
+    const armMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.030, 0.042, 0.28, 8), glove);
+    armMesh.rotation.set(Math.PI / 2 - 0.30, 0, 0.26);
+    armMesh.position.set(0.05, -0.13, 0.08);
+    this.hand.add(armMesh);
+    const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.056, 0.18, 8), new THREE.MeshStandardMaterial({ color: 0x2f6d86, roughness: 0.9 }));
+    sleeve.rotation.set(Math.PI / 2 - 0.22, 0, 0.20);
+    sleeve.position.set(0.075, -0.25, 0.14);
+    this.hand.add(sleeve);
+    this.pivot.add(this.hand);
+
+    this.basePos = this.group.position.clone();
+    this.baseRot = this.group.rotation.clone();
+    this.castAnim = 0;
+    this.prevPhase = null;
+    this.reelSpin = 0;
+    this.bend = 0;
+    this.setEquipped({ rod: 'rod1', reel: 'reel1', line: 'line1', float: 'float1' });
+  }
+
+  setEquipped(eq = {}) {
+    const rt = tierOf(eq.rod);
+    const lt = tierOf(eq.reel);
+    this.rodMat.color.set(ROD_COLORS[rt - 1]);
+    this.reelMat.color.set(REEL_COLORS[lt - 1]);
+    this.lineMat.color.set(LINE_COLORS[tierOf(eq.line) - 1]);
+    this.rodMat.metalness = rt >= 5 ? 0.55 : 0.25;
+    this.rodMat.roughness = rt >= 5 ? 0.28 : 0.45;
+    this.floatTier = tierOf(eq.float);
+  }
+
+  setVisible(on) {
+    this.group.visible = !!on;
+    if (on && this.camera && this.camera.parent === null) {
+      // 카메라가 씬에 붙지 않으면 자식이 렌더되지 않는다
+    }
+  }
+
+  tipWorld(out = new THREE.Vector3()) {
+    this.tip.getWorldPosition(out);
+    return out;
+  }
+
+  update(dt, t, state = {}) {
+    const { phase = null, power = 0, tension = 0, reelOn = false, mode = 'foot', moving = false } = state;
+    const visible = mode === 'fishing';
+    this.group.visible = visible;
+    if (!visible) return;
+
+    // 캐스팅 스윙
+    if (phase !== this.prevPhase) {
+      if (phase === 'cast') this.castAnim = 1;
+      this.prevPhase = phase;
+    }
+    this.castAnim = Math.max(0, this.castAnim - dt * 2.4);
+    const castEase = this.castAnim * this.castAnim;
+
+    // 기본 자세 + 숨쉬기 + 걸음 흔들림
+    const breathe = Math.sin(t * 1.6) * 0.008;
+    const sway = Math.sin(t * 0.9) * 0.012;
+    let rx = this.baseRot.x + breathe + sway;
+    let ry = this.baseRot.y + Math.sin(t * 0.7) * 0.01;
+    let rz = this.baseRot.z + Math.cos(t * 1.1) * 0.008;
+    let px = this.basePos.x;
+    let py = this.basePos.y + Math.sin(t * 1.3) * 0.006;
+    let pz = this.basePos.z;
+    if (moving) {
+      px += Math.sin(t * 8) * 0.006;
+      py += Math.cos(t * 16) * 0.008;
+    }
+
+    if (phase === 'charge') {
+      // 뒤로 젖히며 힘 모으기
+      rx += -0.10 - power * 0.30;
+      rz += power * 0.05;
+      pz += power * 0.06;
+    } else if (phase === 'cast') {
+      // 앞으로 채찍처럼
+      rx += 0.34 * castEase - 0.12;
+      pz -= 0.16 * castEase;
+      py -= 0.02 * castEase;
+    } else if (phase === 'fight') {
+      // 장력에 따른 휘어짐 + 릴 손잡이 회전
+      this.bend += ((reelOn ? 0.6 + tension * 0.9 : 0.25 + tension * 0.5) - this.bend) * Math.min(1, dt * 6);
+      rx += 0.02 + this.bend * 0.05;
+      if (reelOn) this.reelSpin += dt * 9;
+    } else {
+      this.bend += (0 - this.bend) * Math.min(1, dt * 5);
+    }
+
+    this.group.position.set(px, py, pz);
+    this.group.rotation.set(rx, ry, rz);
+    this.sec2.rotation.x = -this.bend * 0.16;
+    this.sec3.rotation.x = -this.bend * 0.30;
+    this.sec2.rotation.z = Math.sin(t * 2.1) * 0.006;
+    this.reelHandle.rotation.x = this.reelSpin;
+    // 캐스팅 중 릴 스풀 살짝 회전
+    if (phase === 'wait' || phase === 'bite') this.reelSpin += dt * 0.4;
+
+    // 손가락 미세 움직임
+    this.hand.position.y = Math.sin(t * 1.4) * 0.002;
+  }
+}
+
+/* 낚싯줄: 베지어(처짐) 곡선으로 24개 점 갱신 */
+export function makeLine(segments = 26, color = 0xeaf8ff) {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array((segments + 1) * 3), 3));
+  const line = new THREE.Line(geo, new THREE.LineBasicMaterial({
+    color, transparent: true, opacity: 0.85, depthWrite: false,
+  }));
+  line.frustumCulled = false;
+  line.userData.segments = segments;
+  return line;
+}
+
+export function updateLine(line, from, to, { sag = 1, wobble = 0, tension = 0 } = {}) {
+  if (!line) return;
+  const seg = line.userData.segments || 26;
+  const arr = line.geometry.attributes.position.array;
+  const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
+  const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+  const sagAmt = Math.max(0.05, sag * Math.min(2.2, dist * 0.10)) * (1 - Math.min(0.85, tension));
+  const sideX = -dz / (dist || 1), sideZ = dx / (dist || 1);
+  for (let i = 0; i <= seg; i++) {
+    const u = i / seg;
+    const k = Math.sin(Math.PI * u);
+    const wob = Math.sin(u * 9 - performance.now() * 0.004) * wobble * k * 0.25;
+    arr[i * 3] = from.x + dx * u + sideX * wob;
+    arr[i * 3 + 1] = from.y + dy * u - sagAmt * k;
+    arr[i * 3 + 2] = from.z + dz * u + sideZ * wob;
+  }
+  line.geometry.attributes.position.needsUpdate = true;
+  line.geometry.computeBoundingSphere();
+}
+
+/* 찌 (장착한 찌 색 반영) */
+export function buildBobberView(floatId = 'float1') {
+  const tier = tierOf(floatId);
+  const color = FLOAT_COLORS[tier - 1];
+  const g = new THREE.Group();
+  const top = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 10), new THREE.MeshStandardMaterial({
+    color, roughness: 0.35, metalness: 0.15, emissive: color, emissiveIntensity: tier >= 5 ? 0.9 : 0.25,
+  }));
+  top.scale.y = 0.85;
+  g.add(top);
+  const bottom = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 10), new THREE.MeshStandardMaterial({ color: 0xf7f2e0, roughness: 0.5 }));
+  bottom.scale.y = 0.85;
+  bottom.position.y = -0.10;
+  g.add(bottom);
+  const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.28, 5), new THREE.MeshStandardMaterial({
+    color: tier >= 5 ? 0xfff2a0 : 0xffd34d, emissive: 0xffd34d, emissiveIntensity: tier >= 5 ? 1.6 : 0.5,
+  }));
+  stick.position.y = 0.20;
+  g.add(stick);
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.132, 0.132, 0.03, 12), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4 }));
+  band.position.y = 0.05;
+  g.add(band);
+  g.userData.tier = tier;
+  return g;
+}

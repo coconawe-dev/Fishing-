@@ -1,4 +1,4 @@
-// 🏝️ 낚시의 섬 — 오픈월드 지형·바이옴·도로·식생
+// 🏝️ 낚시의 섬 — 오픈월드 지형·바이옴·도로·식생·물·하늘·대기
 // heightAt / fishingBiomeAt / roadInfoAt 은 THREE 없이도 동작한다 (테스트용).
 import * as THREE from '../vendor/three.module.js';
 import { SHOPS, POIS, BIOMES, FISH, FISH_BY_ID, AQUARIUM } from './config.js';
@@ -7,9 +7,13 @@ import {
   buildShop, buildAquariumTank, buildCar, buildBoatModel, buildDock,
   buildSignpost, buildLamp, buildVillageProps,
 } from './props.js';
+import {
+  groundDetail, sandDetail, asphaltTexture, woodTexture, stoneTexture,
+  shingleTexture, plasterTexture, grassBladeTexture, reedTexture, glowTexture,
+} from './textures.js';
 
 export const SEA_LEVEL = 0;
-export const WORLD_SIZE = 1700;      // 지형 한 변(m)
+export const WORLD_SIZE = 1700;
 export const HALF = WORLD_SIZE / 2;
 const TAU = Math.PI * 2;
 
@@ -71,7 +75,7 @@ function distToPolyline(x, z, pts) {
 export function lakeInside(x, z) {
   const ang = Math.atan2(z - LAKE.z, x - LAKE.x);
   const r = LAKE.r + 20 * Math.sin(ang * 3 + 1.2) + 10 * Math.sin(ang * 7 + 0.4);
-  return r - Math.hypot(x - LAKE.x, z - LAKE.z);   // + 이면 호수 안
+  return r - Math.hypot(x - LAKE.x, z - LAKE.z);
 }
 export function riverDist(x, z) { return distToPolyline(x, z, RIVER); }
 export function swampDepth(x, z) { return SWAMP.r - Math.hypot(x - SWAMP.x, z - SWAMP.z); }
@@ -88,28 +92,23 @@ export function baseHeight(x, z) {
     const n = fbm(x * 0.0042 + 3.1, z * 0.0042 + 7.7, 4);
     h = 0.25 + Math.pow(t, 0.9) * (6 + 11 * n);
     h += (fbm(x * 0.021 + 1.3, z * 0.021 + 4.2, 3) - 0.5) * 2.0 * Math.min(1, d / 45);
-    // 북쪽 산맥
     const mx = x + 150, mz = z + 270;
     h += 13 * Math.exp(-((mx * mx) / (2 * 150 * 150) + (mz * mz) / (2 * 115 * 115))) * Math.min(1, d / 90);
   } else {
     h = Math.max(-70, d * 0.15);
   }
-
-  // 호수 분지
   const ld = lakeInside(x, z);
   if (ld > -70) {
     const k = smoothstep((ld + 70) / 70);
     const depth = -2.4 - 5.5 * smoothstep(ld / 50);
     h = Math.min(h, lerp(h, depth, k));
   }
-  // 강
   const rd = riverDist(x, z);
   if (rd < 58) {
     const k = smoothstep((58 - rd) / 58);
     const target = -1.1 - 2.0 * (1 - Math.min(1, rd / 20));
     h = Math.min(h, lerp(h, target, k));
   }
-  // 늪
   const sd = swampDepth(x, z);
   if (sd > -45) {
     const k = smoothstep((sd + 45) / 45) * 0.95;
@@ -123,7 +122,7 @@ export function baseHeight(x, z) {
 const VILLAGE_H = baseHeight(42, 44);
 const HARBOR_H = 1.0;
 const PAD_DEFS = [
-  { x: 42, z: 44, r: 64, h: VILLAGE_H },                     // 섬 마을 (평평한 광장)
+  { x: 42, z: 44, r: 64, h: VILLAGE_H },
   ...SHOPS.map((s) => ({
     x: s.x, z: s.z, r: s.id === 'aquarium' ? 20 : 14,
     h: s.id === 'boatshop' ? HARBOR_H : VILLAGE_H,
@@ -156,7 +155,7 @@ export function fishingBiomeAt(x, z) {
   if (swampDepth(x, z) > -12) return 'swamp';
   const r = Math.hypot(x, z);
   const coast = coastRadius(Math.atan2(z, x));
-  if (r < coast - 22) return 'lake';      // 섬 안쪽의 못
+  if (r < coast - 22) return 'lake';
   const depth = -h;
   if (depth > 30) return 'deep';
   if (depth > 13) return 'offshore';
@@ -164,45 +163,47 @@ export function fishingBiomeAt(x, z) {
 }
 
 export function landTint(x, z, h) {
-  if (h < 0) return [0.36, 0.34, 0.24];
-  if (swampDepth(x, z) > -20) return [0.22, 0.29, 0.18];
-  if (h < 1.6) return [0.78, 0.71, 0.53];                    // 모래
-  if (h > 30) return [0.45, 0.44, 0.42];                     // 바위
+  if (swampDepth(x, z) > -14) return h < 0 ? [0.16, 0.18, 0.11] : [0.22, 0.27, 0.16];
+  if (h < -0.05) {
+    // 물밑 바닥: 얕은 곳은 밝은 모래, 깊은 곳은 어두운 청록
+    const d = -h;
+    if (d < 4) return [0.62, 0.56, 0.40];
+    if (d < 12) return [0.36, 0.40, 0.34];
+    return [0.18, 0.24, 0.26];
+  }
+  if (h < 0.55) return [0.72, 0.66, 0.49];                    // 젖은 모래
+  if (h < 1.7) return [0.82, 0.75, 0.56];                     // 모래사장
+  if (swampDepth(x, z) > -20) return [0.23, 0.30, 0.19];
+  if (h > 30) return [0.44, 0.43, 0.41];                      // 바위
   const n = fbm(x * 0.013 + 11, z * 0.013 + 2, 3);
-  if (h > 22) return [0.36, 0.42, 0.3];
-  if (n > 0.58) return [0.20, 0.36, 0.20];                   // 짙은 숲
-  return [0.31, 0.46, 0.26];                                 // 풀
+  const n2 = fbm(x * 0.06 + 4, z * 0.06 + 8, 2);
+  if (h > 22) return [0.35, 0.41, 0.29];
+  if (n > 0.60) return [0.18, 0.33, 0.19];
+  if (n < 0.36) return [0.38, 0.49, 0.26];
+  return [0.29 + n2 * 0.06, 0.45 + n2 * 0.05, 0.24];
 }
 
 export const BIOME_WATER_COLOR = {
-  lake: [0.16, 0.42, 0.4],
-  river: [0.15, 0.42, 0.5],
-  swamp: [0.2, 0.27, 0.18],
-  coral: [0.13, 0.6, 0.57],
-  offshore: [0.05, 0.3, 0.48],
-  deep: [0.02, 0.09, 0.22],
+  lake: [0.07, 0.34, 0.33],
+  river: [0.06, 0.34, 0.44],
+  swamp: [0.12, 0.17, 0.11],
+  coral: [0.03, 0.52, 0.50],
+  offshore: [0.02, 0.20, 0.40],
+  deep: [0.01, 0.05, 0.16],
 };
 
 /* ────────────────────────────── 도로 ────────────────────────────── */
 export const ROADS = [
-  // 섬 순환로
   [[-40, -240], [150, -235], [290, -150], [330, 0], [310, 130], [230, 240], [90, 290], [-80, 285], [-200, 220], [-285, 90], [-295, -60], [-235, -180], [-140, -265], [-40, -240]],
-  // 마을 → 순환로 동쪽
   [[30, 46], [120, 10], [220, -60], [290, -150]],
-  // 마을 → 호수 부두
   [[30, 46], [2, 24], [-14, 4], [-28, -11]],
-  // 마을 → 강나루
   [[-4, 86], [-38, 118], [-62, 145]],
-  // 마을 → 늪지
   [[-16, 50], [-100, 105], [-180, 158], [-228, 234]],
-  // 마을 → 선착장
   [[40, 66], [82, 160], [128, 250], [166, 332]],
-  // 선착장 → 산호초
   [[166, 332], [300, 300], [372, 220], [408, 146]],
 ];
 export const ROAD_WIDTH = 7.2;
 
-// 도로 샘플(위치·높이)을 미리 만들어 두면 바닥 높이/근접 판정이 빠르다.
 export const ROAD_POINTS = [];
 for (const line of ROADS) {
   for (let i = 0; i < line.length - 1; i++) {
@@ -217,9 +218,35 @@ for (const line of ROADS) {
   }
 }
 
+// 도로 근접 판정을 빠르게: 16m 격자에 도로 점을 담아 둔다.
+const ROAD_GRID = new Map();
+const ROAD_CELL = 16;
+const cellKey = (cx, cz) => cx + ',' + cz;
+for (const p of ROAD_POINTS) {
+  const cx = Math.floor(p.x / ROAD_CELL), cz = Math.floor(p.z / ROAD_CELL);
+  for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+    const k = cellKey(cx + dx, cz + dz);
+    if (!ROAD_GRID.has(k)) ROAD_GRID.set(k, []);
+    ROAD_GRID.get(k).push(p);
+  }
+}
+function roadDistFast(x, z) {
+  const list = ROAD_GRID.get(cellKey(Math.floor(x / ROAD_CELL), Math.floor(z / ROAD_CELL)));
+  if (!list) return Infinity;
+  let best = Infinity;
+  for (const p of list) {
+    const dx = x - p.x, dz = z - p.z;
+    const d = dx * dx + dz * dz;
+    if (d < best) best = d;
+  }
+  return Math.sqrt(best);
+}
+
 export function roadInfoAt(x, z) {
   let best = Infinity, y = 0;
-  for (const p of ROAD_POINTS) {
+  const list = ROAD_GRID.get(cellKey(Math.floor(x / ROAD_CELL), Math.floor(z / ROAD_CELL)));
+  const scan = list && list.length ? list : ROAD_POINTS;
+  for (const p of scan) {
     const dx = x - p.x, dz = z - p.z;
     const d = dx * dx + dz * dz;
     if (d < best) { best = d; y = p.y; }
@@ -244,7 +271,6 @@ export const PLATFORMS = DOCK_DEFS.map((d) => ({
   y: Math.max(heightAt(d.x, d.z), 0.1) + 0.25,
 }));
 
-// 걷는 바닥: 지형 위, 도로/다리·부두 위면 그 높이
 export function groundHeightAt(x, z) {
   let h = heightAt(x, z);
   const r = roadInfoAt(x, z);
@@ -261,6 +287,73 @@ export function groundHeightAt(x, z) {
   return h;
 }
 
+/* ────────────────────────────── 대기 프리셋 ────────────────────────────── */
+const SUN_DIR = new THREE.Vector3(-0.44, 0.30, -0.85).normalize();
+export const ATMOSPHERES = {
+  land: {
+    skyTop: '#2f78c4', skyMid: '#a9d6ea', skyBottom: '#d2e8f0', fog: '#c4dfea', fogDensity: 0.00120,
+    sun: '#fff0cf', sunI: 1.55, hemiSky: '#dff2ff', hemiGround: '#5d6b46', hemiI: 1.05,
+    waterTint: '#bfe6ff', glitter: 1.0,
+  },
+  lake: {
+    skyTop: '#3b6cae', skyMid: '#ffd0a4', skyBottom: '#eed7b8', fog: '#e8cdae', fogDensity: 0.0015,
+    sun: '#ffcf97', sunI: 1.7, hemiSky: '#ffe1c4', hemiGround: '#4f5a3a', hemiI: 0.95,
+    waterTint: '#ffd9b0', glitter: 1.25,
+  },
+  river: {
+    skyTop: '#2f7fbf', skyMid: '#b6dcea', skyBottom: '#e4f6ff', fog: '#c8e4ea', fogDensity: 0.0012,
+    sun: '#fff4d8', sunI: 1.5, hemiSky: '#dff4ff', hemiGround: '#4c5c40', hemiI: 1.0,
+    waterTint: '#cdefff', glitter: 1.0,
+  },
+  swamp: {
+    skyTop: '#5d7d78', skyMid: '#a7b7a0', skyBottom: '#c2c0a2', fog: '#93a898', fogDensity: 0.0032,
+    sun: '#dfe8c8', sunI: 0.85, hemiSky: '#cfdcc4', hemiGround: '#39412c', hemiI: 1.15,
+    waterTint: '#b9c8a8', glitter: 0.35,
+  },
+  coral: {
+    skyTop: '#1f7fc4', skyMid: '#8fe6ee', skyBottom: '#c8f2f7', fog: '#a8e4ea', fogDensity: 0.0009,
+    sun: '#fff6df', sunI: 1.65, hemiSky: '#d8fbff', hemiGround: '#7a7250', hemiI: 1.1,
+    waterTint: '#b8f4ff', glitter: 1.15,
+  },
+  offshore: {
+    skyTop: '#1f5f9f', skyMid: '#7fb8d8', skyBottom: '#bcdef0', fog: '#9cc6de', fogDensity: 0.0010,
+    sun: '#fff2d8', sunI: 1.5, hemiSky: '#d0ecff', hemiGround: '#3a4a55', hemiI: 1.0,
+    waterTint: '#cfefff', glitter: 1.1,
+  },
+  deep: {
+    skyTop: '#0a1e38', skyMid: '#123a5c', skyBottom: '#1f4f6f', fog: '#12263a', fogDensity: 0.0026,
+    sun: '#9fc4e0', sunI: 0.55, hemiSky: '#5f8fb0', hemiGround: '#101b22', hemiI: 0.6,
+    waterTint: '#9fd8ff', glitter: 0.6,
+  },
+};
+
+function atmosphereKeyAt(x, z) {
+  const b = fishingBiomeAt(x, z);
+  if (b) return b;
+  if (swampDepth(x, z) > -26) return 'swamp';
+  return 'land';
+}
+
+/* ────────────────────────────── 높이 텍스처 ────────────────────────────── */
+const FIELD_SPAN = WORLD_SIZE + 300;
+function buildHeightField(size) {
+  const data = new Uint16Array(size * size);
+  for (let iz = 0; iz < size; iz++) {
+    for (let ix = 0; ix < size; ix++) {
+      const x = -FIELD_SPAN / 2 + (ix + 0.5) / size * FIELD_SPAN;
+      const z = -FIELD_SPAN / 2 + (iz + 0.5) / size * FIELD_SPAN;
+      data[iz * size + ix] = THREE.DataUtils.toHalfFloat(heightAt(x, z));
+    }
+  }
+  const tex = new THREE.DataTexture(data, size, size, THREE.RedFormat, THREE.HalfFloatType);
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.needsUpdate = true;
+  tex.userData.shared = true;
+  return tex;
+}
+
 /* ────────────────────────────── 빌드 ────────────────────────────── */
 export function buildWorld(scene, { quality = 'auto' } = {}) {
   const root = new THREE.Group();
@@ -270,49 +363,55 @@ export function buildWorld(scene, { quality = 'auto' } = {}) {
   const isMobile = isTouchLike || (typeof window !== 'undefined' && Math.min(window.innerWidth, window.innerHeight) < 760);
   const shadows = quality === 'high' || (quality === 'auto' && !isMobile);
 
-  const fogColor = new THREE.Color('#cfe4ee');
-  scene.fog = new THREE.FogExp2(fogColor, 0.0017);
+  const startAtmo = ATMOSPHERES.land;
+  const fogColor = new THREE.Color(startAtmo.fog);
+  scene.fog = new THREE.FogExp2(fogColor, startAtmo.fogDensity);
   scene.background = fogColor;
 
   /* 하늘·해·구름·새 */
   const theme = {
-    skyTop: '#2f74bd', skyBottom: '#ffe1b3', sun: '#fff3c9', sunPos: [-230, 120, -420],
-    night: false,
+    skyTop: startAtmo.skyTop, skyMid: startAtmo.skyMid, skyBottom: startAtmo.skyBottom,
+    sun: startAtmo.sun, sunPos: [-230, 118, -430], sunDir: SUN_DIR.toArray(), night: false,
   };
-  const sky = buildSkyDome({ ...theme, skyTop: '#3c82c8' });
+  const sky = buildSkyDome(theme);
   root.add(sky);
   const sun = buildSun(theme);
-  sun.scale.setScalar(0.5);
+  sun.scale.setScalar(0.6);
   root.add(sun);
   const clouds = buildClouds(false);
-  clouds.scale.setScalar(4.5);
+  clouds.scale.setScalar(2.6);
   clouds.position.set(0, 30, 0);
   root.add(clouds);
-  const birds = buildBirds(7);
+  const birds = buildBirds(8);
   birds.scale.setScalar(5);
   root.add(birds);
 
   /* 조명 */
-  const hemi = new THREE.HemisphereLight(0xdff2ff, 0x445533, 1.05);
+  const hemi = new THREE.HemisphereLight(startAtmo.hemiSky, startAtmo.hemiGround, startAtmo.hemiI);
   scene.add(hemi);
-  const dir = new THREE.DirectionalLight(0xfff0cf, 1.25);
-  dir.position.set(-80, 130, -70);
+  const dir = new THREE.DirectionalLight(startAtmo.sun, startAtmo.sunI);
+  dir.position.set(-110, 118, -140);
   if (shadows) {
     dir.castShadow = true;
-    dir.shadow.mapSize.set(1024, 1024);
+    dir.shadow.mapSize.set(2048, 2048);
     dir.shadow.camera.near = 1;
-    dir.shadow.camera.far = 320;
-    dir.shadow.camera.left = -70;
-    dir.shadow.camera.right = 70;
-    dir.shadow.camera.top = 70;
-    dir.shadow.camera.bottom = -70;
-    dir.shadow.bias = -0.0006;
+    dir.shadow.camera.far = 360;
+    dir.shadow.camera.left = -78;
+    dir.shadow.camera.right = 78;
+    dir.shadow.camera.top = 78;
+    dir.shadow.camera.bottom = -78;
+    dir.shadow.bias = -0.0004;
+    dir.shadow.normalBias = 0.03;
   }
   scene.add(dir);
   scene.add(dir.target);
+  // 그림자 쪽을 살짝 들어 올리는 필 라이트
+  const fill = new THREE.DirectionalLight(0xbfd8ea, 0.35);
+  fill.position.set(90, 60, 120);
+  scene.add(fill);
 
   /* 지형 */
-  const SEG = isMobile ? 120 : 180;
+  const SEG = isMobile ? 128 : 208;
   const terrainGeo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, SEG, SEG);
   terrainGeo.rotateX(-Math.PI / 2);
   const pos = terrainGeo.attributes.position;
@@ -321,21 +420,37 @@ export function buildWorld(scene, { quality = 'auto' } = {}) {
     const x = pos.getX(i), z = pos.getZ(i);
     const h = heightAt(x, z);
     pos.setY(i, h);
-    const [r, g, b] = landTint(x, z, h);
-    colors[i * 3] = srgbToLinear(r); colors[i * 3 + 1] = srgbToLinear(g); colors[i * 3 + 2] = srgbToLinear(b);
+    // 경사면은 바위색
+    const hx = heightAt(x + 3, z), hz = heightAt(x, z + 3);
+    const slope = Math.min(1, Math.hypot(h - hx, h - hz) / 4.2);
+    let [r, g, b] = landTint(x, z, h);
+    if (h > 2 && slope > 0.42) {
+      const t = Math.min(1, (slope - 0.42) * 2.4) * 0.7;
+      r = lerp(r, 0.40, t); g = lerp(g, 0.40, t); b = lerp(b, 0.38, t);
+    }
+    // 지형 디테일 얼룩
+    const m = 0.86 + fbm(x * 0.045 + 7, z * 0.045 + 3, 3) * 0.28;
+    colors[i * 3] = srgbToLinear(clamp01(r * m));
+    colors[i * 3 + 1] = srgbToLinear(clamp01(g * m));
+    colors[i * 3 + 2] = srgbToLinear(clamp01(b * m));
   }
   terrainGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   terrainGeo.computeVertexNormals();
+  const terrainMap = groundDetail();
   const terrain = new THREE.Mesh(terrainGeo, new THREE.MeshStandardMaterial({
-    vertexColors: true, roughness: 1, metalness: 0, flatShading: false,
+    vertexColors: true, map: terrainMap, roughness: 0.94, metalness: 0.0,
+    envMapIntensity: 0.25,
   }));
   terrain.receiveShadow = shadows;
   root.add(terrain);
 
   /* 물 */
-  const waterGeo = buildWaterGeometry(180, isMobile ? 72 : 110);
-  const water = new THREE.Mesh(waterGeo, makeWaterMaterial(fogColor, 0.0017));
-  water.renderOrder = 1;
+  const fieldSize = isMobile ? 448 : 704;
+  const heightField = buildHeightField(fieldSize);
+  const waterGeo = buildWaterGeometry(isMobile ? 96 : 150);
+  const water = new THREE.Mesh(waterGeo, makeWaterMaterial(fogColor, startAtmo.fogDensity, heightField));
+  water.renderOrder = 2;
+  water.frustumCulled = false;
   root.add(water);
 
   /* 도로 */
@@ -343,6 +458,22 @@ export function buildWorld(scene, { quality = 'auto' } = {}) {
   root.add(road);
   const bridgeGroup = buildBridgeRails();
   root.add(bridgeGroup);
+
+  /* 도로 가로등 */
+  root.add(buildRoadLamps());
+  /* 도로 이정표 */
+  const signDefs = [
+    { x: 18, z: 34, rot: -0.5, text: '호수 부두', sub: '← 400m · 잔잔한 호수', icon: '🌅' },
+    { x: 50, z: 38, rot: 1.2, text: '산호초 부두', sub: '→ 600m · 산호초 바다', icon: '🐠' },
+    { x: 6, z: 62, rot: 2.2, text: '늪지 부두', sub: '← 500m · 안개 늪', icon: '🌫️' },
+    { x: 60, z: 60, rot: 0.2, text: '보트 선착장', sub: '→ 450m · 바다로', icon: '⛵' },
+  ];
+  for (const s of signDefs) {
+    const g = buildSignpost(s.text, s.sub, s.icon);
+    g.position.set(s.x, heightAt(s.x, s.z) + 0.02, s.z);
+    g.rotation.y = s.rot;
+    root.add(g);
+  }
 
   /* 식생 */
   const vegetation = buildVegetation({ shadows, isMobile });
@@ -367,31 +498,18 @@ export function buildWorld(scene, { quality = 'auto' } = {}) {
   tank.group.rotation.y = -Math.PI / 2;
   root.add(tank.group);
 
-  /* 마을 소품 */
-  root.add(buildVillageProps(heightAt(44, 32)));
+  /* 마을 소품·광장 */
+  const villageProps = buildVillageProps(heightAt(44, 32), { isMobile });
+  root.add(villageProps);
 
   /* 부두 */
   const docks = [];
   for (const d of DOCK_DEFS) {
-    const g = buildDock(d.len, d.w);
+    const g = buildDock(d.len, d.w, d.id);
     g.position.set(d.x, Math.max(heightAt(d.x, d.z), 0.1) + 0.05, d.z);
     g.rotation.y = d.rot;
     root.add(g);
     docks.push(d);
-  }
-
-  /* 표지판 */
-  const signDefs = [
-    { x: 18, z: 34, rot: -0.5, text: '호수 부두', sub: '← 400m · 잔잔한 호수' },
-    { x: 50, z: 38, rot: 1.2, text: '산호초 부두', sub: '→ 600m · 산호초 바다' },
-    { x: 6, z: 62, rot: 2.2, text: '늪지 부두', sub: '← 500m · 안개 늪' },
-    { x: 60, z: 60, rot: 0.2, text: '보트 선착장', sub: '→ 450m · 바다로' },
-  ];
-  for (const s of signDefs) {
-    const g = buildSignpost(s.text, s.sub);
-    g.position.set(s.x, heightAt(s.x, s.z) + 0.02, s.z);
-    g.rotation.y = s.rot;
-    root.add(g);
   }
 
   /* 가로등 */
@@ -425,40 +543,114 @@ export function buildWorld(scene, { quality = 'auto' } = {}) {
     boatGroups[b.id] = g;
   }
 
+  /* 물속 물고기 실루엣 (부두 주변) */
+  const schools = buildFishSchools(DOCK_DEFS);
+  root.add(schools.mesh);
+
   scene.add(root);
 
   /* 충돌체 */
   const colliders = [];
   for (const shop of SHOPS) colliders.push({ x: shop.x, z: shop.z, r: shop.id === 'aquarium' ? 8 : 5.5 });
   colliders.push({ x: tankPos.x, z: tankPos.z, r: 6 });
-  colliders.push({ x: 42, z: 30, r: 4 });   // 분수/광장 소품
-  colliders.push({ x: 34, z: 62, r: 2.6 }); // 주차된 차
+  colliders.push({ x: 42, z: 30, r: 4 });
+  colliders.push({ x: 34, z: 62, r: 2.6 });
 
   /* 미니맵 */
-  const minimap = buildMinimapCanvas(200);
+  const minimap = buildMinimapCanvas(220);
+
+  /* 대기 상태 */
+  const atmo = {
+    key: 'land',
+    cur: {
+      skyTop: new THREE.Color(startAtmo.skyTop),
+      skyMid: new THREE.Color(startAtmo.skyMid),
+      skyBottom: new THREE.Color(startAtmo.skyBottom),
+      fog: new THREE.Color(startAtmo.fog),
+      fogDensity: startAtmo.fogDensity,
+      sun: new THREE.Color(startAtmo.sun),
+      sunI: startAtmo.sunI,
+      hemiSky: new THREE.Color(startAtmo.hemiSky),
+      hemiGround: new THREE.Color(startAtmo.hemiGround),
+      hemiI: startAtmo.hemiI,
+      glitter: startAtmo.glitter,
+      waterTint: new THREE.Color(startAtmo.waterTint),
+    },
+  };
+  const tmpC = new THREE.Color();
+  const applyAtmosphere = (key, k) => {
+    const p = ATMOSPHERES[key] || ATMOSPHERES.land;
+    const c = atmo.cur;
+    c.skyTop.lerp(tmpC.set(p.skyTop), k);
+    c.skyMid.lerp(tmpC.set(p.skyMid), k);
+    c.skyBottom.lerp(tmpC.set(p.skyBottom), k);
+    c.fog.lerp(tmpC.set(p.fog), k);
+    c.sun.lerp(tmpC.set(p.sun), k);
+    c.hemiSky.lerp(tmpC.set(p.hemiSky), k);
+    c.hemiGround.lerp(tmpC.set(p.hemiGround), k);
+    c.waterTint.lerp(tmpC.set(p.waterTint), k);
+    c.fogDensity = lerp(c.fogDensity, p.fogDensity, k);
+    c.sunI = lerp(c.sunI, p.sunI, k);
+    c.hemiI = lerp(c.hemiI, p.hemiI, k);
+    c.glitter = lerp(c.glitter, p.glitter, k);
+
+    scene.fog.color.copy(c.fog);
+    scene.fog.density = c.fogDensity;
+    scene.background.copy(c.fog);
+    dir.color.copy(c.sun);
+    dir.intensity = c.sunI;
+    hemi.color.copy(c.hemiSky);
+    hemi.groundColor.copy(c.hemiGround);
+    hemi.intensity = c.hemiI;
+    const su = sky.userData.uniforms;
+    if (su) {
+      su.uTop.value.copy(c.skyTop);
+      su.uMid.value.copy(c.skyMid);
+      su.uBottom.value.copy(c.skyBottom);
+      su.uSunColor.value.copy(c.sun);
+    }
+    const wu = water.material.uniforms;
+    wu.uSkyTop.value.copy(c.skyTop);
+    wu.uSkyHorizon.value.copy(c.skyMid).lerp(c.skyBottom, 0.55);
+    wu.uSunColor.value.copy(c.sun);
+    wu.uFog.value.copy(c.fog);
+    wu.uFogDensity.value = c.fogDensity;
+    wu.uGlitter.value = c.glitter;
+    wu.uWaterTint.value.copy(c.waterTint);
+  };
+  applyAtmosphere('land', 1);
 
   const api = {
     root, scene, sky, sun, clouds, birds, terrain, water, vegetation: vegetation.group, vegInfo: vegetation.info,
     shops: shopGroups, tank, docks, carGroup, boatGroups, colliders, minimap,
-    shadows,
+    shadows, atmo,
     update(dt, t, playerPos, camPos) {
-      // 하늘 돔·구름은 카메라를 따라간다
       if (camPos) {
-        sky.position.set(camPos.x, camPos.y - 20, camPos.z);
+        sky.position.set(camPos.x, camPos.y - 30, camPos.z);
         sun.position.set(camPos.x + theme.sunPos[0], theme.sunPos[1], camPos.z + theme.sunPos[2]);
       }
       clouds.children.forEach((c, i) => {
-        c.position.x += Math.sin(t * 0.02 + i) * dt * 0.6;
-        if (c.position.x > 260) c.position.x = -260;
+        c.position.x += Math.sin(t * 0.02 + i) * dt * 1.4;
+        if (c.position.x > 380) c.position.x = -380;
       });
+      if (camPos) clouds.position.set(camPos.x, 0, camPos.z);
       if (birds.userData.update) birds.userData.update(t);
       water.material.uniforms.uTime.value = t;
-      if (vegetation.update) vegetation.update(t, dt);
+
+      // 대기 전환 (바이옴)
+      if (playerPos) {
+        const key = atmosphereKeyAt(playerPos.x, playerPos.z);
+        if (key !== atmo.key) atmo.key = key;
+        applyAtmosphere(atmo.key, Math.min(1, dt * 2.2));
+      }
+      if (vegetation.update) vegetation.update(t, dt, playerPos);
       if (playerPos && dir.shadow) {
-        dir.position.set(playerPos.x - 60, 120, playerPos.z - 40);
+        dir.position.set(playerPos.x - 75, 128, playerPos.z - 95);
         dir.target.position.set(playerPos.x, 0, playerPos.z);
         dir.target.updateMatrixWorld();
       }
+      if (playerPos) schools.update(t, playerPos);
+      if (villageProps.userData.update) villageProps.userData.update(t);
       tank.update(dt, t);
     },
     showBoat(id, on) { if (boatGroups[id]) boatGroups[id].visible = on; },
@@ -467,15 +659,13 @@ export function buildWorld(scene, { quality = 'auto' } = {}) {
 }
 
 /* ────────────────────────────── 물 지오메트리·셰이더 ────────────────────────────── */
-function waterVertexColor(x, z) {
-  const depth = -heightAt(x, z);
-  if (depth <= 0) return [0.5, 0.72, 0.7];
+function waterVertexColorRaw(x, z, h) {
+  const depth = Math.max(0, -h);
   const biome = fishingBiomeAt(x, z) || 'coral';
   let base;
   if (biome === 'lake' || biome === 'river' || biome === 'swamp') {
     base = BIOME_WATER_COLOR[biome];
   } else {
-    // 바다는 수심에 따라 산호초 → 먼바다 → 심해로 부드럽게 변한다
     const a = smoothstep((depth - 6) / 14);
     const b = smoothstep((depth - 20) / 18);
     const c1 = BIOME_WATER_COLOR.coral, c2 = BIOME_WATER_COLOR.offshore, c3 = BIOME_WATER_COLOR.deep;
@@ -485,11 +675,12 @@ function waterVertexColor(x, z) {
       lerp(lerp(c1[2], c2[2], a), c3[2], b),
     ];
   }
-  const t = Math.min(1, depth / 20);
-  let r = lerp(base[0] * 1.4, base[0], t);
-  let g = lerp(base[1] * 1.3, base[1], t);
-  let b = lerp(base[2] * 1.15, base[2], t);
-  if (depth < 1.2) { r = lerp(r, 0.55, 0.22); g = lerp(g, 0.68, 0.22); b = lerp(b, 0.62, 0.22); }
+  // 얕은 물은 모래빛이 살짝 비친다
+  const shallow = 1 - Math.min(1, depth / 2.2);
+  const sandR = 0.20, sandG = 0.30, sandB = 0.27;
+  let r = lerp(base[0], sandR, shallow * 0.30);
+  let g = lerp(base[1], sandG, shallow * 0.30);
+  let b = lerp(base[2], sandB, shallow * 0.26);
   return [r, g, b];
 }
 function waterType(x, z) {
@@ -497,14 +688,14 @@ function waterType(x, z) {
   return b === 'swamp' ? 2 : (b === 'lake' || b === 'river') ? 1 : 0;
 }
 
-function buildWaterGeometry(seg, segCount) {
+function buildWaterGeometry(segCount) {
   const g = new THREE.BufferGeometry();
   const n = segCount + 1;
   const positions = new Float32Array(n * n * 3);
   const colors = new Float32Array(n * n * 3);
   const types = new Float32Array(n * n);
-  const step = (WORLD_SIZE + 300) / segCount;
-  const half = (WORLD_SIZE + 300) / 2;
+  const step = FIELD_SPAN / segCount;
+  const half = FIELD_SPAN / 2;
   for (let iz = 0; iz < n; iz++) {
     for (let ix = 0; ix < n; ix++) {
       const i = iz * n + ix;
@@ -512,8 +703,10 @@ function buildWaterGeometry(seg, segCount) {
       positions[i * 3] = x;
       positions[i * 3 + 1] = SEA_LEVEL;
       positions[i * 3 + 2] = z;
-      const c = waterVertexColor(x, z);
-      colors[i * 3] = c[0]; colors[i * 3 + 1] = c[1]; colors[i * 3 + 2] = c[2];
+      const c = waterVertexColorRaw(x, z, heightAt(x, z));
+      colors[i * 3] = srgbToLinear(c[0]);
+      colors[i * 3 + 1] = srgbToLinear(c[1]);
+      colors[i * 3 + 2] = srgbToLinear(c[2]);
       types[i] = waterType(x, z);
     }
   }
@@ -532,14 +725,23 @@ function buildWaterGeometry(seg, segCount) {
   return g;
 }
 
-function makeWaterMaterial(fogColor, fogDensity) {
+function makeWaterMaterial(fogColor, fogDensity, heightField) {
   return new THREE.ShaderMaterial({
     transparent: true,
+    depthWrite: false,
     uniforms: {
       uTime: { value: 0 },
-      uSun: { value: new THREE.Vector3(-0.5, 0.75, -0.4).normalize() },
+      uSunDir: { value: SUN_DIR.clone() },
+      uSunColor: { value: new THREE.Color('#fff3c9') },
+      uSkyTop: { value: new THREE.Color('#2f78c4') },
+      uSkyHorizon: { value: new THREE.Color('#cfe4ee') },
       uFog: { value: fogColor.clone() },
       uFogDensity: { value: fogDensity },
+      uWaterTint: { value: new THREE.Color('#bfe6ff') },
+      uGlitter: { value: 1.0 },
+      uHeight: { value: heightField },
+      uHalf: { value: FIELD_SPAN / 2 },
+      uWorldSize: { value: FIELD_SPAN },
     },
     vertexShader: `
       attribute vec3 color;
@@ -552,10 +754,12 @@ function makeWaterMaterial(fogColor, fogDensity) {
         vColor = color;
         vType = aType;
         vec3 p = position;
-        float w = sin(p.x * 0.14 + uTime * 1.05) * 0.07
-                + sin(p.z * 0.19 - uTime * 0.85) * 0.05
-                + sin((p.x + p.z) * 0.07 + uTime * 0.55) * 0.06;
-        vec4 wp = modelMatrix * vec4(p.x, p.y + w, p.z, 1.0);
+        float h = sin(p.x * 0.105 + uTime * 0.9) * 0.085
+                + sin(p.z * 0.148 - uTime * 0.78) * 0.065
+                + sin((p.x + p.z) * 0.052 + uTime * 0.55) * 0.07
+                + sin((p.x - p.z) * 0.24 + uTime * 1.55) * 0.03;
+        p.y += h;
+        vec4 wp = modelMatrix * vec4(p, 1.0);
         vWorld = wp.xyz;
         gl_Position = projectionMatrix * viewMatrix * wp;
       }
@@ -565,27 +769,100 @@ function makeWaterMaterial(fogColor, fogDensity) {
       varying vec3 vWorld;
       varying float vType;
       uniform float uTime;
-      uniform vec3 uSun;
+      uniform vec3 uSunDir;
+      uniform vec3 uSunColor;
+      uniform vec3 uSkyTop;
+      uniform vec3 uSkyHorizon;
       uniform vec3 uFog;
+      uniform vec3 uWaterTint;
       uniform float uFogDensity;
+      uniform float uGlitter;
+      uniform sampler2D uHeight;
+      uniform float uHalf;
+      uniform float uWorldSize;
+
+      float hash21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float vnoise(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
+                   mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x), f.y);
+      }
+      float waveH(vec2 q, float t) {
+        return sin(q.x * 0.105 + t * 0.9) * 0.085
+             + sin(q.y * 0.148 - t * 0.78) * 0.065
+             + sin((q.x + q.y) * 0.052 + t * 0.55) * 0.07
+             + sin((q.x - q.y) * 0.24 + t * 1.55) * 0.03;
+      }
       void main() {
+        vec2 huv = (vWorld.xz + uHalf) / uWorldSize;
+        float terrainH = texture2D(uHeight, huv).r;
+        float depth = max(0.0, -terrainH);
+
         vec3 viewDir = normalize(cameraPosition - vWorld);
-        vec3 n = normalize(vec3(
-          sin(vWorld.x * 0.09 + uTime * 0.8) * 0.09,
-          1.0,
-          cos(vWorld.z * 0.085 - uTime * 0.7) * 0.09
-        ));
-        float fres = pow(1.0 - max(dot(n, viewDir), 0.0), 3.0);
-        float reflectAmt = vType > 1.5 ? 0.12 : (vType > 0.5 ? 0.32 : 0.5);
-        vec3 col = mix(vColor, vec3(0.72, 0.88, 0.98), fres * reflectAmt);
-        col = pow(max(col, vec3(0.0)), vec3(2.2));
-        vec3 h = normalize(uSun + viewDir);
-        float spec = pow(max(dot(n, h), 0.0), 90.0);
-        col += vec3(1.0, 0.95, 0.82) * spec * (vType > 1.5 ? 0.12 : 0.5);
         float dist = length(cameraPosition - vWorld);
+        float detail = clamp(1.0 - dist / 240.0, 0.10, 1.0);
+        float amp = mix(0.35, 1.0, clamp(depth / 2.5, 0.0, 1.0));
+
+        // 파도 노멀 (해석적 미분)
+        float e = 0.7;
+        float h0 = waveH(vWorld.xz, uTime);
+        float hx = waveH(vWorld.xz + vec2(e, 0.0), uTime);
+        float hz = waveH(vWorld.xz + vec2(0.0, e), uTime);
+        vec3 n = normalize(vec3(-(hx - h0) / e * 2.2 * amp * detail, 1.0, -(hz - h0) / e * 2.2 * amp * detail));
+        // 잔물결
+        float rx = sin(vWorld.x * 1.9 + uTime * 2.4) * 0.05 + sin(vWorld.x * 0.7 - vWorld.z * 1.3 + uTime * 1.7) * 0.05;
+        float rz = cos(vWorld.z * 2.2 - uTime * 2.0) * 0.05 + cos(vWorld.x * 1.1 + vWorld.z * 0.9 + uTime * 1.4) * 0.05;
+        n = normalize(n + vec3(rx, 0.0, rz) * detail * 0.8);
+        // 아주 먼 곳은 평평하게 (반짝임 폭주 방지)
+        n = normalize(mix(vec3(0.0, 1.0, 0.0), n, clamp(detail + 0.15, 0.0, 1.0)));
+
+        vec3 refl = reflect(-viewDir, n);
+        float skyT = pow(clamp(refl.y * 0.5 + 0.5, 0.0, 1.0), 1.7);
+        vec3 skyCol = mix(uSkyHorizon, uSkyTop, skyT);
+        // 물 고유 색을 반사에도 섞어 하얗게 뜨지 않게 한다
+        skyCol = mix(skyCol, vColor * 2.4, 0.34);
+
+        float fres = pow(1.0 - clamp(dot(n, viewDir), 0.0, 1.0), 5.0);
+        float reflAmt = vType > 1.5 ? 0.10 : (vType > 0.5 ? 0.26 : 0.36);
+
+        // 물빛
+        float shallow = clamp(depth / 2.4, 0.0, 1.0);
+        vec3 body = mix(vColor * 1.15, vColor, shallow);
+        float sat = 1.0 + (1.0 - shallow) * 0.25;
+        body = mix(vec3(dot(body, vec3(0.2126, 0.7152, 0.0722))), body, sat);
+        float deep = smoothstep(10.0, 52.0, depth);
+        body = mix(body, body * 0.42 + vec3(0.02, 0.07, 0.13), deep * 0.85);
+
+        vec3 col = mix(body, skyCol, clamp(fres * reflAmt + 0.03, 0.0, 0.80));
+
+        // 햇빛 반짝임
+        vec3 sr = reflect(-normalize(uSunDir), n);
+        float sd = max(dot(sr, viewDir), 0.0);
+        float glint = pow(sd, 220.0) * 3.2 + pow(sd, 30.0) * 0.22 + pow(sd, 6.0) * 0.018;
+        float sparkle = 0.45 + 0.55 * vnoise(vWorld.xz * 1.35 + vec2(uTime * 0.7, -uTime * 0.5));
+        col += uSunColor * glint * sparkle * uGlitter * (vType > 1.5 ? 0.22 : 1.0);
+
+        // 해안선 바로 앞의 포말 (깊이 1m 이내에만)
+        float wob = vnoise(vWorld.xz * 0.55) * 0.5 + vnoise(vWorld.xz * 1.7) * 0.3;
+        float shore = 1.0 - smoothstep(0.0, 1.15, depth + (wob - 0.6) * 0.45);
+        float wash = sin(uTime * 1.3 - depth * 5.0 + wob * 6.0) * 0.5 + 0.5;
+        float foam = smoothstep(0.62, 0.98, shore * (0.62 + wash * 0.55));
+        foam = max(foam, smoothstep(0.94, 1.0, shore) * 0.7);
+        if (vType > 1.5) foam *= 0.16;   // 늪은 잔잔한 물거품만
+        // 잔잔한 물의 작은 거품 점
+        foam = max(foam, smoothstep(0.90, 0.995, vnoise(vWorld.xz * 0.75 + uTime * 0.2)) * 0.06 * (1.0 - shore));
+        col = mix(col, vec3(0.93, 0.98, 1.0), clamp(foam, 0.0, 0.88));
+
+        float alpha = mix(0.42, 0.96, smoothstep(0.0, 2.2, depth));
+        if (vType > 1.5) alpha = max(alpha, 0.82);
+        alpha = max(alpha, foam * 0.92);
+
         float fog = 1.0 - exp(-uFogDensity * uFogDensity * dist * dist);
-        col = mix(col, uFog, clamp(fog, 0.0, 0.92));
-        gl_FragColor = vec4(col, 0.86);
+        col = mix(col, uFog, clamp(fog, 0.0, 0.96));
+        gl_FragColor = vec4(col, alpha);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }
     `,
   });
@@ -620,7 +897,7 @@ function buildRoadMesh() {
       const y = Math.max(heightAt(p[0], p[1]) + 0.12, 0.34);
       const hw = ROAD_WIDTH / 2;
       positions.push(p[0] + nx * hw, y, p[1] + nz * hw, p[0] - nx * hw, y, p[1] - nz * hw);
-      const vv = i * 0.5;
+      const vv = i * 0.34;
       uvs.push(0, vv, 1, vv);
       if (i > 0) {
         const a = v - 2, b = v - 1, c = v, d = v + 1;
@@ -634,7 +911,11 @@ function buildRoadMesh() {
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   g.setIndex(idx);
   g.computeVertexNormals();
-  const material = new THREE.MeshStandardMaterial({ color: 0x4c4f55, roughness: 0.95, metalness: 0 });
+  const map = asphaltTexture();
+  if (map) { map.repeat.set(1, 1); }
+  const material = new THREE.MeshStandardMaterial({
+    color: map ? 0xffffff : 0x4c4f55, map, roughness: 0.92, metalness: 0.0, envMapIntensity: 0.2,
+  });
   const mesh = new THREE.Mesh(g, material);
   mesh.receiveShadow = true;
   return mesh;
@@ -642,250 +923,633 @@ function buildRoadMesh() {
 
 function buildBridgeRails() {
   const g = new THREE.Group();
-  const railMat = mat('#8a6a44', { roughness: 0.9 });
-  // 물 위로 지나가는 도로 샘플에 난간을 세운다
-  for (let i = 0; i < ROAD_POINTS.length; i += 3) {
+  const railMat = mat('#7a5a38', { roughness: 0.9, map: woodTexture({ base: '#8a6a44', planks: 2 }) });
+  const postGeo = new THREE.BoxGeometry(0.16, 1.1, 0.16);
+  const beamGeo = new THREE.BoxGeometry(0.1, 0.12, 3.6);
+  const posts = [];
+  const beams = [];
+  for (let i = 0; i < ROAD_POINTS.length; i += 2) {
     const p = ROAD_POINTS[i];
     if (heightAt(p.x, p.z) > -0.25) continue;
-    if (i % 6 !== 0) continue;
     const next = ROAD_POINTS[Math.min(ROAD_POINTS.length - 1, i + 1)];
     const ang = Math.atan2(next.x - p.x, next.z - p.z);
+    const absAng = ang;
     for (const side of [-1, 1]) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.0, 0.14), railMat);
-      post.position.set(p.x + Math.cos(ang) * side * 3.7, p.y + 0.5, p.z - Math.sin(ang) * side * 3.7);
-      g.add(post);
-      const top = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 3.2), railMat);
-      top.position.set(p.x + Math.cos(ang) * side * 3.7, p.y + 0.95, p.z - Math.sin(ang) * side * 3.7);
-      top.rotation.y = ang;
-      g.add(top);
+      const ox = Math.cos(absAng) * side * 3.8, oz = -Math.sin(absAng) * side * 3.8;
+      posts.push({ x: p.x + ox, y: p.y + 0.55, z: p.z + oz, rot: absAng });
+      beams.push({ x: p.x + ox, y: p.y + 1.02, z: p.z + oz, rot: absAng });
+      beams.push({ x: p.x + ox, y: p.y + 0.55, z: p.z + oz, rot: absAng });
+      // 물속 교각
+      const depth = -heightAt(p.x + ox, p.z + oz);
+      if (depth > 0.3) {
+        const pile = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.24, depth + 1.0, 7), railMat);
+        pile.position.set(p.x + ox, p.y - (depth + 1.0) / 2 + 0.3, p.z + oz);
+        g.add(pile);
+      }
     }
+  }
+  const dummy = new THREE.Object3D();
+  if (posts.length) {
+    const pm = new THREE.InstancedMesh(postGeo, railMat, posts.length);
+    posts.forEach((it, i) => { dummy.position.set(it.x, it.y, it.z); dummy.rotation.set(0, it.rot, 0); dummy.updateMatrix(); pm.setMatrixAt(i, dummy.matrix); });
+    pm.instanceMatrix.needsUpdate = true;
+    pm.castShadow = true;
+    g.add(pm);
+  }
+  if (beams.length) {
+    const bm = new THREE.InstancedMesh(beamGeo, railMat, beams.length);
+    beams.forEach((it, i) => { dummy.position.set(it.x, it.y, it.z); dummy.rotation.set(0, it.rot, 0); dummy.updateMatrix(); bm.setMatrixAt(i, dummy.matrix); });
+    bm.instanceMatrix.needsUpdate = true;
+    g.add(bm);
   }
   return g;
 }
 
+/* 가로등 (도로변) */
+function buildRoadLamps() {
+  const g = new THREE.Group();
+  const poleMat = mat('#3b4a52', { roughness: 0.55, metalness: 0.35 });
+  const lampMat = new THREE.MeshStandardMaterial({
+    color: 0xffe8b0, emissive: 0xffc060, emissiveIntensity: 1.4, roughness: 0.35,
+  });
+  const poleGeo = new THREE.CylinderGeometry(0.08, 0.12, 4.0, 6);
+  poleGeo.translate(0, 2.0, 0);
+  const headGeo = new THREE.ConeGeometry(0.30, 0.24, 6);
+  headGeo.translate(0, 4.16, 0);
+  const lanternGeo = new THREE.SphereGeometry(0.15, 8, 6);
+  lanternGeo.scale(1, 1.3, 1);
+  lanternGeo.translate(0, 3.86, 0);
+  const spots = [];
+  for (let i = 0; i < ROAD_POINTS.length; i += 9) {
+    const p = ROAD_POINTS[i];
+    const next = ROAD_POINTS[Math.min(ROAD_POINTS.length - 1, i + 1)];
+    const ang = Math.atan2(next.x - p.x, next.z - p.z);
+    const side = (i / 9) % 2 ? 1 : -1;
+    spots.push({ x: p.x + Math.cos(ang) * side * (ROAD_WIDTH / 2 + 1.0), y: Math.max(p.y, 0.3), z: p.z - Math.sin(ang) * side * (ROAD_WIDTH / 2 + 1.0), rot: ang });
+  }
+  const dummy = new THREE.Object3D();
+  const poles = new THREE.InstancedMesh(poleGeo, poleMat, spots.length);
+  spots.forEach((s, i) => { dummy.position.set(s.x, s.y, s.z); dummy.rotation.set(0, s.rot, 0); dummy.updateMatrix(); poles.setMatrixAt(i, dummy.matrix); });
+  poles.instanceMatrix.needsUpdate = true;
+  poles.castShadow = true;
+  poles.frustumCulled = false;
+  g.add(poles);
+  const heads = new THREE.InstancedMesh(headGeo, poleMat, spots.length);
+  const lanterns = new THREE.InstancedMesh(lanternGeo, lampMat, spots.length);
+  spots.forEach((s, i) => {
+    dummy.position.set(s.x, s.y, s.z); dummy.rotation.set(0, s.rot, 0); dummy.updateMatrix();
+    heads.setMatrixAt(i, dummy.matrix);
+    lanterns.setMatrixAt(i, dummy.matrix);
+  });
+  heads.instanceMatrix.needsUpdate = true;
+  lanterns.instanceMatrix.needsUpdate = true;
+  heads.frustumCulled = false;
+  lanterns.frustumCulled = false;
+  g.add(heads);
+  g.add(lanterns);
+  return g;
+}
+
+/* ────────────────────────────── 지오메트리 병합 ────────────────────────────── */
+function mergeGeos(items) {
+  // items: [{geo, color:[r,g,b]}...] — 정점 색을 넣어 하나의 메시로
+  const pos = [], nor = [], uv = [], col = [];
+  for (const it of items) {
+    let g = it.geo.index ? it.geo.toNonIndexed() : it.geo;
+    const p = g.attributes.position, n = g.attributes.normal, u = g.attributes.uv;
+    const c = it.color || [0.5, 0.5, 0.5];
+    for (let i = 0; i < p.count; i++) {
+      pos.push(p.getX(i), p.getY(i), p.getZ(i));
+      nor.push(n ? n.getX(i) : 0, n ? n.getY(i) : 1, n ? n.getZ(i) : 0);
+      uv.push(u ? u.getX(i) : 0, u ? u.getY(i) : 0);
+      col.push(c[0], c[1], c[2]);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  return g;
+}
+
+function colored(geo, color) {
+  return { geo, color };
+}
+
 /* ────────────────────────────── 식생 ────────────────────────────── */
+function pineGeometry(seed = 1) {
+  const items = [];
+  const trunk = new THREE.CylinderGeometry(0.15, 0.26, 2.6, 6);
+  trunk.translate(0, 1.3, 0);
+  items.push(colored(trunk, [0.34, 0.23, 0.14]));
+  const layers = [
+    { r: 2.2, h: 3.2, y: 3.1, c: [0.10, 0.24, 0.13] },
+    { r: 1.75, h: 2.8, y: 4.2, c: [0.12, 0.28, 0.15] },
+    { r: 1.25, h: 2.4, y: 5.2, c: [0.14, 0.31, 0.17] },
+    { r: 0.72, h: 1.7, y: 6.1, c: [0.17, 0.35, 0.19] },
+  ];
+  for (const l of layers) {
+    const cone = new THREE.ConeGeometry(l.r, l.h, 8, 1);
+    cone.translate(0, l.y, 0);
+    items.push(colored(cone, l.c));
+  }
+  return mergeGeos(items);
+}function broadGeometry() {
+  const items = [];
+  const trunk = new THREE.CylinderGeometry(0.20, 0.32, 3.2, 6);
+  trunk.translate(0, 1.6, 0);
+  items.push(colored(trunk, [0.33, 0.23, 0.15]));
+    const blobs = [
+    { x: 0, y: 4.2, z: 0, r: 2.0, c: [0.14, 0.31, 0.15] },
+    { x: -1.0, y: 4.5, z: 0.4, r: 1.5, c: [0.17, 0.35, 0.17] },
+    { x: 0.9, y: 4.7, z: -0.3, r: 1.6, c: [0.16, 0.33, 0.16] },
+    { x: 0.1, y: 5.4, z: 0.2, r: 1.3, c: [0.19, 0.38, 0.19] },
+  ];
+  for (const b of blobs) {
+    const s = new THREE.SphereGeometry(b.r, 9, 7);
+    s.translate(b.x, b.y, b.z);
+    items.push(colored(s, b.c));
+  }
+  return mergeGeos(items);
+}
+function palmGeometry() {
+  const items = [];
+  // 휘어진 줄기
+  let x = 0, y = 0;
+  for (let i = 0; i < 5; i++) {
+    const seg = new THREE.CylinderGeometry(0.14 - i * 0.008, 0.18 - i * 0.008, 1.1, 6);
+    seg.rotateZ(-0.06 - i * 0.02);
+    seg.translate(x + i * 0.10, y + i * 1.0 + 0.5, 0);
+    items.push(colored(seg, [0.44, 0.34, 0.22]));
+  }
+  const topX = 0.46, topY = 5.1;
+  for (let k = 0; k < 9; k++) {
+    const a = (k / 9) * TAU;
+    const leaf = new THREE.ConeGeometry(0.42, 3.0, 4, 1, true);
+    leaf.translate(0, 0, 0);
+    leaf.rotateZ(Math.PI / 2 - 0.28);
+    leaf.rotateY(a);
+    leaf.translate(topX + Math.cos(a) * 0.1, topY - 0.1, Math.sin(a) * 0.1);
+    items.push(colored(leaf, k % 2 ? [0.20, 0.44, 0.24] : [0.24, 0.50, 0.27]));
+  }
+  return mergeGeos(items);
+}
+
+function bushGeometry() {
+  const items = [];
+  for (const b of [
+    { x: 0, y: 0.45, z: 0, r: 0.75 }, { x: -0.5, y: 0.35, z: 0.2, r: 0.55 },
+    { x: 0.45, y: 0.38, z: -0.15, r: 0.6 }, { x: 0.1, y: 0.72, z: 0.1, r: 0.48 },
+  ]) {
+    const s = new THREE.SphereGeometry(b.r, 8, 6);
+    s.translate(b.x, b.y, b.z);
+    items.push(colored(s, [0.20, 0.38, 0.20]));
+  }
+  return mergeGeos(items);
+}
+
+function makeInstanced(geo, material, list, transform, { shadows = false, colorFn = null, phase = 0 } = {}) {
+  const mesh = new THREE.InstancedMesh(geo, material, Math.max(1, list.length));
+  const dummy = new THREE.Object3D();
+  const c = new THREE.Color();
+  list.forEach((it, i) => {
+    transform(it, dummy);
+    dummy.updateMatrix();
+    mesh.setMatrixAt(i, dummy.matrix);
+    if (colorFn) { colorFn(it, c); if (mesh.setColorAt) mesh.setColorAt(i, c); }
+  });
+  mesh.instanceMatrix.needsUpdate = true;
+  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  mesh.count = list.length;
+  mesh.castShadow = shadows;
+  mesh.receiveShadow = false;
+  mesh.frustumCulled = false;
+  return mesh;
+}
+
 function buildVegetation({ shadows, isMobile }) {
   const group = new THREE.Group();
   let seed = 20261213;
   const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
 
-  const trunkGeo = new THREE.CylinderGeometry(0.22, 0.42, 1, 6);
-  trunkGeo.translate(0, 0.5, 0);
-  const pineGeo = new THREE.ConeGeometry(1, 1, 7);
-  pineGeo.translate(0, 0.5, 0);
-  const palmGeo = new THREE.SphereGeometry(1, 7, 4);
-  palmGeo.scale(1, 0.32, 1);
+  const pineGeo = pineGeometry();
+  const broadGeo = broadGeometry();
+  const palmGeo = palmGeometry();
+  const bushGeo = bushGeometry();
   const rockGeo = new THREE.DodecahedronGeometry(1, 0);
-  const bushGeo = new THREE.SphereGeometry(1, 6, 4);
-  bushGeo.scale(1, 0.7, 1);
+  const treeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0.0, flatShading: false });
 
-  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x6d4f32, roughness: 1, flatShading: true });
-  const pineMat = new THREE.MeshStandardMaterial({ color: 0x2f6b3c, roughness: 1, flatShading: true });
-  const pineMat2 = new THREE.MeshStandardMaterial({ color: 0x3f7f46, roughness: 1, flatShading: true });
-  const palmMat = new THREE.MeshStandardMaterial({ color: 0x4f8f3f, roughness: 1, flatShading: true });
-  const rockMat = new THREE.MeshStandardMaterial({ color: 0x7d8078, roughness: 1, flatShading: true });
-  const bushMat = new THREE.MeshStandardMaterial({ color: 0x3a6b34, roughness: 1, flatShading: true });
-
-  const maxTrees = isMobile ? 420 : 760;
+  const maxTrees = isMobile ? 460 : 820;
   const trees = [];
-  const palms = [];
-  const rocks = [];
-  const bushes = [];
-  const reeds = [];
-  const lilies = [];
-  const corals = [];
-  const snags = [];
   const nearBlocked = (x, z) => {
-    for (const s of SHOPS) if (Math.hypot(x - s.x, z - s.z) < 16) return true;
-    for (const p of POIS) if (Math.hypot(x - p.x, z - p.z) < 14) return true;
-    if (Math.hypot(x - 42, z - 44) < 62) return true;          // 마을 광장
-    if (Math.hypot(x - 112, z - 40) < 17) return true;         // 아쿠아리움 수조
-    if (isOnRoad(x, z, 5)) return true;
+    for (const s of SHOPS) if (Math.hypot(x - s.x, z - s.z) < 15) return true;
+    for (const p of POIS) if (Math.hypot(x - p.x, z - p.z) < 12) return true;
+    if (Math.hypot(x - 42, z - 44) < 58) return true;
+    if (Math.hypot(x - 112, z - 40) < 16) return true;
+    if (roadDistFast(x, z) < ROAD_WIDTH / 2 + 4) return true;
     return false;
   };
-  for (let i = 0; i < maxTrees * 4 && trees.length < maxTrees; i++) {
-    const x = (rand() * 2 - 1) * 520, z = (rand() * 2 - 1) * 520;
+  for (let i = 0; i < maxTrees * 5 && trees.length < maxTrees; i++) {
+    const x = (rand() * 2 - 1) * 560, z = (rand() * 2 - 1) * 560;
     const h = heightAt(x, z);
-    if (h < 0.9 || h > 32) continue;
+    if (h < 1.0 || h > 34) continue;
     if (nearBlocked(x, z)) continue;
     const r = Math.hypot(x, z);
     const R = coastRadius(Math.atan2(z, x));
-    if (r > R - 6) continue;
-    const isPalm = h < 5.2 && r > R - 110 && rand() > 0.15;
-    const s = (isPalm ? 0.8 : 0.7) + rand() * (isPalm ? 0.7 : 1.3);
-    if (isPalm) palms.push({ x, z, h, s, rot: rand() * TAU });
-    else trees.push({ x, z, h, s, rot: rand() * TAU, alt: rand() > 0.5 });
-    if (rand() > 0.7) {
-      const bx = x + (rand() - 0.5) * 14, bz = z + (rand() - 0.5) * 14;
-      if (heightAt(bx, bz) > 0.9 && !isOnRoad(bx, bz, 3)) bushes.push({ x: bx, z: bz, h: heightAt(bx, bz), s: 0.5 + rand() * 1.4 });
-    }
+    if (r > R - 5) continue;
+    const isPalm = h < 5.6 && r > R - 120 && rand() > 0.12;
+    const s = (isPalm ? 0.72 : 0.68) + rand() * (isPalm ? 0.6 : 1.15);
+    let type = 'pine';
+    if (isPalm) type = 'palm';
+    else if (h < 16 && rand() > 0.62) type = 'broad';
+    trees.push({ x, z, h, s, rot: rand() * TAU, type, tint: 0.68 + rand() * 0.24 });
   }
-  // 늪 갈대·수련잎
-  for (let i = 0; i < 700 && reeds.length < 180; i++) {
-    const x = -235 + (rand() * 2 - 1) * 170, z = 205 + (rand() * 2 - 1) * 150;
+  const pines = trees.filter((t) => t.type === 'pine');
+  const broad = trees.filter((t) => t.type === 'broad');
+  const palms = trees.filter((t) => t.type === 'palm');
+  const scaleTree = (it, d) => {
+    d.position.set(it.x, it.h - 0.2, it.z);
+    d.rotation.set(0, it.rot, 0);
+    d.scale.setScalar(it.s);
+  };  group.add(makeInstanced(pineGeo, treeMat, pines, scaleTree, { shadows, colorFn: (it, c) => c.setScalar(it.tint) }));
+  group.add(makeInstanced(broadGeo, treeMat, broad, scaleTree, { shadows, colorFn: (it, c) => c.setScalar(it.tint) }));
+  group.add(makeInstanced(palmGeo, treeMat, palms, scaleTree, { shadows, colorFn: (it, c) => c.setScalar(it.tint) }));
+
+  // 덤불
+  const bushes = [];
+  for (let i = 0; i < 1200 && bushes.length < (isMobile ? 220 : 340); i++) {
+    const x = (rand() * 2 - 1) * 540, z = (rand() * 2 - 1) * 540;
     const h = heightAt(x, z);
-    if (swampDepth(x, z) < -10) continue;
-    if (h > 0.6 || h < -1.0) continue;
-    reeds.push({ x, z, h: Math.max(h, 0.0), s: 0.6 + rand() * 1.2, rot: rand() * TAU });
-    if (rand() > 0.45 && h < 0.05 && lilies.length < 90) lilies.push({ x: x + (rand() - 0.5) * 6, z: z + (rand() - 0.5) * 6, h: 0.04, s: 0.5 + rand() * 0.9, rot: rand() * TAU });
-  }
-  // 늪 부두 근처는 갈대를 촘촘히
-  for (let i = 0; i < 140; i++) {
-    const a = rand() * TAU, d = 6 + rand() * 70;
-    const x = -228 + Math.cos(a) * d, z = 231 + Math.sin(a) * d;
-    const h = heightAt(x, z);
-    if (h > 0.4 || h < -1.4) continue;
-    for (let k = 0; k < 3; k++) {
-      reeds.push({ x: x + (rand() - 0.5) * 3, z: z + (rand() - 0.5) * 3, h: Math.max(h, 0), s: 0.7 + rand() * 1.1, rot: rand() * TAU });
-    }
-  }
-  // 늪 고목
-  for (let i = 0; i < 260 && snags.length < 34; i++) {
-    const x = -235 + (rand() * 2 - 1) * 130, z = 205 + (rand() * 2 - 1) * 120;
-    const h = heightAt(x, z);
-    if (h < -0.8 || h > 0.9) continue;
-    if (swampDepth(x, z) < 0) continue;
-    snags.push({ x, z, h: Math.max(h, 0), s: 0.7 + rand() * 0.7, rot: rand() * TAU });
-  }
-  // 산호초 (얕은 바다 바닥) — 부두 근처 보강
-  for (let i = 0; i < 240; i++) {
-    const a = rand() * TAU, d = 10 + rand() * 90;
-    const x = 408 + Math.cos(a) * d, z = 143 + Math.sin(a) * d;
-    const h = heightAt(x, z);
-    if (h > -0.8 || h < -7) continue;
-    if (fishingBiomeAt(x, z) !== 'coral') continue;
-    corals.push({ x, z, h: h + 0.15, s: 0.6 + rand() * 1.4, rot: rand() * TAU, c: Math.floor(rand() * 4) });
-  }
-  for (let i = 0; i < 900 && corals.length < 260; i++) {
-    const x = (rand() * 2 - 1) * 620, z = (rand() * 2 - 1) * 620;
-    const h = heightAt(x, z);
-    if (h > -0.8 || h < -7) continue;
-    if (fishingBiomeAt(x, z) !== 'coral') continue;
-    corals.push({ x, z, h: h + 0.15, s: 0.5 + rand() * 1.5, rot: rand() * TAU, c: Math.floor(rand() * 4) });
-  }
-  for (let i = 0; i < 900 && rocks.length < 240; i++) {
-    const x = (rand() * 2 - 1) * 500, z = (rand() * 2 - 1) * 500;
-    const h = heightAt(x, z);
-    if (h < -0.4 || h > 34) continue;
+    if (h < 1.1 || h > 28) continue;
     if (nearBlocked(x, z)) continue;
-    rocks.push({ x, z, h, s: 0.6 + rand() * 2.4, rot: rand() * TAU });
+    bushes.push({ x, z, h, s: 0.5 + rand() * 1.5, rot: rand() * TAU, tint: 0.85 + rand() * 0.35 });
   }
+  group.add(makeInstanced(bushGeo, treeMat, bushes, (it, d) => {
+    d.position.set(it.x, it.h - 0.1, it.z); d.rotation.set(0, it.rot, 0); d.scale.setScalar(it.s);
+  }, { shadows, colorFn: (it, c) => c.setScalar(it.tint) }));
 
-  const dummy = new THREE.Object3D();
-  const makeInstanced = (geo, material, list, scaleFn, yOff = 0) => {
-    const mesh = new THREE.InstancedMesh(geo, material, list.length);
-    list.forEach((it, i) => {
-      dummy.position.set(it.x, it.h + yOff, it.z);
-      const s = scaleFn(it);
-      dummy.scale.set(s.x, s.y, s.z);
-      dummy.rotation.set(0, it.rot || 0, 0);
-      dummy.updateMatrix();
-      mesh.setMatrixAt(i, dummy.matrix);
-    });
-    mesh.instanceMatrix.needsUpdate = true;
-    mesh.castShadow = shadows;
-    mesh.receiveShadow = false;
-    mesh.frustumCulled = false;
-    return mesh;
+  // 바위
+  const rocks = [];
+  for (let i = 0; i < 1600 && rocks.length < (isMobile ? 220 : 360); i++) {
+    const x = (rand() * 2 - 1) * 540, z = (rand() * 2 - 1) * 540;
+    const h = heightAt(x, z);
+    if (h < -0.6 || h > 36) continue;
+    if (nearBlocked(x, z)) continue;
+    rocks.push({ x, z, h, s: 0.5 + rand() * 2.6, rot: rand() * TAU, tint: 0.75 + rand() * 0.5 });
+  }
+  const rockMat = new THREE.MeshStandardMaterial({ color: 0x8a8b83, roughness: 0.98, metalness: 0.0, flatShading: true });
+  group.add(makeInstanced(rockGeo, rockMat, rocks, (it, d) => {
+    d.position.set(it.x, it.h + (it.s * 0.25), it.z); d.rotation.set(rand() * 0.3, it.rot, rand() * 0.3);
+    d.scale.set(it.s * 1.5, it.s * 1.0, it.s * 1.4);
+  }, { shadows, colorFn: (it, c) => c.setScalar(it.tint) }));
+
+  // 갈대 — 작고 촘촘하게 (늪·강가)
+  const reeds = [];
+  const addReed = (x, z, h) => {
+    if (reeds.length >= (isMobile ? 900 : 1500)) return;
+    reeds.push({ x, z, h: Math.max(h, 0.02), s: 0.55 + rand() * 0.65, rot: rand() * TAU });
   };
-
-  group.add(makeInstanced(trunkGeo, trunkMat, [...trees, ...palms], (it) => ({ x: 0.8 * it.s, y: it.s * (it.alt ? 5 : 4), z: 0.8 * it.s })));
-  group.add(makeInstanced(pineGeo, pineMat, trees.filter((t) => !t.alt), (t) => ({ x: 2.5 * t.s, y: 6.5 * t.s, z: 2.5 * t.s }), 3.4));
-  group.add(makeInstanced(pineGeo, pineMat2, trees.filter((t) => t.alt), (t) => ({ x: 2.1 * t.s, y: 5.2 * t.s, z: 2.1 * t.s }), 3.0));
-  group.add(makeInstanced(palmGeo, palmMat, palms, (p) => ({ x: 3.4 * p.s, y: 1.5 * p.s, z: 3.4 * p.s }), 4.4));
-  group.add(makeInstanced(rockGeo, rockMat, rocks, (r) => ({ x: 1.6 * r.s, y: 1.0 * r.s, z: 1.5 * r.s })));
-  group.add(makeInstanced(bushGeo, bushMat, bushes, (b) => ({ x: 1.1 * b.s, y: 0.8 * b.s, z: 1.1 * b.s }), 0.3));
-
-  // 갈대 (가는 원뿔)
-  const reedGeo = new THREE.ConeGeometry(0.34, 1, 5);
-  reedGeo.translate(0, 0.5, 0);
-  const reedMat = new THREE.MeshStandardMaterial({ color: 0xc9c07a, roughness: 1, flatShading: true, side: THREE.DoubleSide });
-  group.add(makeInstanced(reedGeo, reedMat, reeds, (r) => ({ x: r.s * 1.2, y: 2.2 * r.s, z: r.s * 1.2 })));
-  // 갈대 이삭
-  if (reeds.length) {
-    const seedGeo = new THREE.SphereGeometry(0.16, 6, 5);
-    const seedMat = new THREE.MeshStandardMaterial({ color: 0x8a5a3a, roughness: 1, flatShading: true });
-    const seedMesh = new THREE.InstancedMesh(seedGeo, seedMat, reeds.length);
-    reeds.forEach((r, i) => {
-      dummy.position.set(r.x, r.h + 2.2 * r.s + 0.1, r.z);
-      const sc = 0.6 + r.s * 0.5;
-      dummy.scale.set(sc, sc * 1.8, sc);
-      dummy.rotation.set(0, r.rot, 0);
-      dummy.updateMatrix();
-      seedMesh.setMatrixAt(i, dummy.matrix);
-    });
-    seedMesh.instanceMatrix.needsUpdate = true;
-    seedMesh.frustumCulled = false;
-    group.add(seedMesh);
+  for (let i = 0; i < 900; i++) {
+    const a = rand() * TAU, d = 6 + rand() * 132;
+    const x = -235 + Math.cos(a) * d, z = 205 + Math.sin(a) * d;
+    const h = heightAt(x, z);
+    if (h > 0.9 || h < -1.6) continue;
+    if (swampDepth(x, z) < -8) continue;
+    for (let k = 0; k < 3; k++) addReed(x + (rand() - 0.5) * 2.6, z + (rand() - 0.5) * 2.6, h);
   }
-  // 늪 고목
-  const snagGeo = new THREE.CylinderGeometry(0.16, 0.34, 1, 6);
-  snagGeo.translate(0, 0.5, 0);
-  const snagMat = new THREE.MeshStandardMaterial({ color: 0x6b5f50, roughness: 1, flatShading: true });
-  group.add(makeInstanced(snagGeo, snagMat, snags, (t) => ({ x: t.s, y: 3.6 * t.s, z: t.s })));
+  for (let i = 0; i < 500; i++) {
+    const t = rand();
+    const seg = Math.min(RIVER.length - 2, Math.floor(t * (RIVER.length - 1)));
+    const [x1, z1] = RIVER[seg], [x2, z2] = RIVER[seg + 1];
+    const k = rand();
+    const x = x1 + (x2 - x1) * k + (rand() - 0.5) * 16;
+    const z = z1 + (z2 - z1) * k + (rand() - 0.5) * 16;
+    const h = heightAt(x, z);
+    if (h > 0.7 || h < -1.4) continue;
+    addReed(x, z, h);
+  }
+  const reedGeo = mergeGeos([
+    colored(new THREE.PlaneGeometry(0.7, 1.0).translate(0, 0.5, 0), [1, 1, 1]),
+    colored(new THREE.PlaneGeometry(0.7, 1.0).rotateY(Math.PI / 2).translate(0, 0.5, 0), [1, 1, 1]),
+  ]);
+  const reedTex = reedTexture();
+  const reedMat = new THREE.MeshStandardMaterial({
+    map: reedTex, color: 0xffffff, alphaTest: 0.35, side: THREE.DoubleSide,
+    roughness: 0.92, metalness: 0, transparent: false, vertexColors: true,
+  });
+  const reedWind = addWind(reedMat, 0.12);
+  group.add(makeInstanced(reedGeo, reedMat, reeds, (it, d) => {
+    d.position.set(it.x, it.h, it.z); d.rotation.set(0, it.rot, 0); d.scale.set(it.s, it.s * 1.35, it.s);
+  }));
+
   // 수련잎
-  const lilyGeo = new THREE.CylinderGeometry(1, 1, 0.04, 9);
-  const lilyMat = new THREE.MeshStandardMaterial({ color: 0x3f6b3a, roughness: 0.9, side: THREE.DoubleSide });
-  group.add(makeInstanced(lilyGeo, lilyMat, lilies, (l) => ({ x: 1.1 * l.s, y: 0.02, z: 1.1 * l.s }), 0.02));
-  // 산호 군락
-  const coralGeo = new THREE.ConeGeometry(0.5, 1, 6);
-  coralGeo.translate(0, 0.5, 0);
-  const coralMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7, flatShading: true });
-  const coralMesh = makeInstanced(coralGeo, coralMat, corals, (c) => ({ x: c.s * 0.8, y: c.s * 2.2, z: c.s * 0.8 }));
-  const coralColors = [new THREE.Color('#ff7a6a'), new THREE.Color('#ffb347'), new THREE.Color('#c78aff'), new THREE.Color('#4fd6c0')];
-  corals.forEach((c, i) => { if (coralMesh.setColorAt) coralMesh.setColorAt(i, coralColors[c.c]); });
-  if (coralMesh.instanceColor) coralMesh.instanceColor.needsUpdate = true;
-  group.add(coralMesh);
+  const lilies = [];
+  for (let i = 0; i < 500 && lilies.length < 90; i++) {
+    const x = -235 + (rand() * 2 - 1) * 120, z = 205 + (rand() * 2 - 1) * 110;
+    const h = heightAt(x, z);
+    if (h > -0.15 || h < -1.6) continue;
+    lilies.push({ x, z, s: 0.5 + rand() * 0.9, rot: rand() * TAU });
+  }
+  const lilyGeo = new THREE.CylinderGeometry(1, 1, 0.03, 12, 1, false, 0.35, TAU - 0.7);
+  const lilyMat = new THREE.MeshStandardMaterial({ color: 0x2f6b36, roughness: 0.8, side: THREE.DoubleSide });
+  group.add(makeInstanced(lilyGeo, lilyMat, lilies, (it, d) => {
+    d.position.set(it.x, 0.04, it.z); d.rotation.set(0, it.rot, 0); d.scale.set(0.55 * it.s, 1, 0.55 * it.s);
+  }));
+  // 수련꽃
+  const lotus = lilies.filter((_, i) => i % 6 === 0).map((l) => ({ ...l, s: l.s * 0.7 }));
+  const lotusGeo = new THREE.SphereGeometry(0.22, 8, 6);
+  const lotusMat = new THREE.MeshStandardMaterial({ color: 0xffb8d0, emissive: 0x552233, emissiveIntensity: 0.2, roughness: 0.6 });
+  group.add(makeInstanced(lotusGeo, lotusMat, lotus, (it, d) => {
+    d.position.set(it.x, 0.16, it.z); d.scale.set(it.s, it.s * 0.7, it.s);
+  }));
+
+  // 산호 군락 (얕은 바다 바닥)
+  const corals = [];
+  for (let i = 0; i < 1500 && corals.length < (isMobile ? 130 : 220); i++) {
+    const x = (rand() * 2 - 1) * 640, z = (rand() * 2 - 1) * 640;
+    const h = heightAt(x, z);
+    if (h > -0.9 || h < -8.5) continue;
+    if (fishingBiomeAt(x, z) !== 'coral') continue;
+    corals.push({ x, z, h: h + 0.1, s: 0.45 + rand() * 0.95, rot: rand() * TAU, c: Math.floor(rand() * 5) });
+  }
+  const coralBranch = mergeGeos([
+    colored(new THREE.CylinderGeometry(0.10, 0.16, 1.1, 5).translate(0, 0.55, 0), [1, 1, 1]),
+    colored(new THREE.CylinderGeometry(0.06, 0.10, 0.9, 5).rotateZ(0.5).translate(0.28, 0.45, 0), [1, 1, 1]),
+    colored(new THREE.CylinderGeometry(0.06, 0.10, 0.9, 5).rotateZ(-0.55).translate(-0.26, 0.42, 0), [1, 1, 1]),
+    colored(new THREE.CylinderGeometry(0.05, 0.08, 0.7, 5).rotateZ(0.2).translate(0.05, 0.85, 0.14), [1, 1, 1]),
+  ]);
+  const coralFan = mergeGeos([
+    colored(new THREE.CircleGeometry(0.9, 14, 0, Math.PI).translate(0, 0.15, 0), [1, 1, 1]),
+    colored(new THREE.CylinderGeometry(0.06, 0.08, 0.4, 5).translate(0, 0.1, 0), [1, 1, 1]),
+  ]);
+  const coralBrain = mergeGeos([
+    colored(new THREE.SphereGeometry(0.7, 10, 7).scale(1, 0.62, 0.9).translate(0, 0.35, 0), [1, 1, 1]),
+  ]);
+  const coralMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.0 });
+  const coralColors = ['#ff7a6a', '#ffb347', '#c78aff', '#4fd6c0', '#ff5f9e'].map((c) => new THREE.Color(c));
+  const cList = [
+    { geo: coralBranch, set: corals.filter((c) => c.c === 0) },
+    { geo: coralFan, set: corals.filter((c) => c.c === 1 || c.c === 2) },
+    { geo: coralBrain, set: corals.filter((c) => c.c >= 3) },
+  ];
+  for (const { geo: cg, set } of cList) {
+    group.add(makeInstanced(cg, coralMat, set, (it, d) => {
+      d.position.set(it.x, it.h, it.z); d.rotation.set(0, it.rot, 0);
+      d.scale.set(it.s * 1.1, it.s * 1.5, it.s * 1.1);
+    }, { colorFn: (it, c) => c.copy(coralColors[it.c]) }));
+  }
+
+  // 해초 (얕은 바다·호수 바닥)
+  const weeds = [];
+  for (let i = 0; i < 700 && weeds.length < 160; i++) {
+    const x = (rand() * 2 - 1) * 560, z = (rand() * 2 - 1) * 560;
+    const h = heightAt(x, z);
+    if (h > -1.0 || h < -6.0) continue;
+    weeds.push({ x, z, h, s: 0.6 + rand() * 1.0, rot: rand() * TAU });
+  }
+  const weedGeo = new THREE.PlaneGeometry(0.24, 1.5).translate(0, 0.75, 0);
+  const weedMat = new THREE.MeshStandardMaterial({
+    color: 0x2f7f5a, roughness: 0.9, side: THREE.DoubleSide, transparent: true, opacity: 0.85,
+  });
+  addWind(weedMat, 0.09);
+  group.add(makeInstanced(weedGeo, weedMat, weeds, (it, d) => {
+    d.position.set(it.x, it.h, it.z); d.rotation.set(0, it.rot, 0); d.scale.set(it.s, it.s * 1.6, it.s);
+  }));
+
+  // 해변 조개·자갈
+  const shells = [];
+  for (let i = 0; i < 900 && shells.length < 140; i++) {
+    const x = (rand() * 2 - 1) * 460, z = (rand() * 2 - 1) * 460;
+    const h = heightAt(x, z);
+    if (h < 0.25 || h > 1.5) continue;
+    shells.push({ x, z, h, s: 0.08 + rand() * 0.14, rot: rand() * TAU, tint: 0.8 + rand() * 0.4 });
+  }
+  const shellGeo = new THREE.SphereGeometry(1, 7, 5).scale(1, 0.35, 1);
+  const shellMat = new THREE.MeshStandardMaterial({ color: 0xf0e6d4, roughness: 0.6 });
+  group.add(makeInstanced(shellGeo, shellMat, shells, (it, d) => {
+    d.position.set(it.x, it.h + 0.02, it.z); d.rotation.set(0, it.rot, 0); d.scale.set(it.s, it.s, it.s * 1.3);
+  }, { colorFn: (it, c) => c.setScalar(it.tint) }));
+
+  // 잔디·꽃 (플레이어 주변을 따라가는 디테일 링)
+  const grass = createGrassField({ isMobile });
+  group.add(grass.mesh, grass.flowers);
 
   return {
     group,
-    info: { trees: trees.length, palms: palms.length, rocks: rocks.length, bushes: bushes.length, reeds: reeds.length, lilies: lilies.length, corals: corals.length, snags: snags.length },
-    count: trees.length + palms.length,
+    grass,
+    info: {
+      trees: trees.length, palms: palms.length, broad: broad.length, rocks: rocks.length,
+      bushes: bushes.length, reeds: reeds.length, lilies: lilies.length, corals: corals.length, weeds: weeds.length,
+    },
+    count: trees.length,
+    update(t, dt, playerPos) {
+      if (grassWind.shader) grassWind.shader.uniforms.uTime.value = t;
+      if (reedWind.shader) reedWind.shader.uniforms.uTime.value = t;
+      grass.update(playerPos, t);
+    },
   };
 }
 
-/* ────────────────────────────── 미니맵 ────────────────────────────── */
-export function buildMinimapCanvas(size = 200) {
-  if (typeof document === 'undefined') return null;
-  const cv = document.createElement('canvas');
-  cv.width = size; cv.height = size;
-  const ctx = cv.getContext('2d');
-  const img = ctx.createImageData(size, size);
-  const scale = WORLD_SIZE / size;
-  for (let py = 0; py < size; py++) {
-    for (let px = 0; px < size; px++) {
-      const x = -HALF + (px + 0.5) * scale;
-      const z = -HALF + (py + 0.5) * scale;
-      const h = heightAt(x, z);
-      let c;
-      if (h < 0) {
-        const b = fishingBiomeAt(x, z) || 'coral';
-        const base = BIOME_WATER_COLOR[b];
-        const t = Math.min(1, -h / 18);
-        c = [255 * lerp(base[0] * 1.6, base[0] * 0.9, t), 255 * lerp(base[1] * 1.4, base[1] * 0.9, t), 255 * lerp(base[2] * 1.2, base[2] * 0.95, t)];
-      } else {
-        const t = landTint(x, z, h);
-        const shade = 0.75 + 0.25 * Math.min(1, h / 20);
-        c = [255 * t[0] * shade + 30, 255 * t[1] * shade + 30, 255 * t[2] * shade + 20];
-      }
-      const i = (py * size + px) * 4;
-      img.data[i] = c[0]; img.data[i + 1] = c[1]; img.data[i + 2] = c[2]; img.data[i + 3] = 255;
+// 바람 흔들림 셰이더 패치
+function addWind(material, strength = 0.13) {
+  const rec = { shader: null };
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = { value: 0 };
+    shader.vertexShader = 'uniform float uTime;\n' + shader.vertexShader.replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>
+       vec3 iw = vec3(0.0);
+       #ifdef USE_INSTANCING
+         iw = instanceMatrix[3].xyz;
+       #endif
+       float wnd = sin(uTime * 1.7 + iw.x * 0.42 + iw.z * 0.33) * 0.6
+                 + sin(uTime * 2.9 + iw.z * 0.71 + iw.x * 0.11) * 0.4;
+       float up = max(0.0, transformed.y);
+       transformed.x += wnd * ${strength.toFixed(3)} * up;
+       transformed.z += wnd * ${(strength * 0.6).toFixed(3)} * up;`,
+    );
+    rec.shader = shader;
+  };
+  material.customProgramCacheKey = () => 'wind' + strength;
+  return rec;
+}
+
+/* ────────────────────────────── 잔디·꽃 링 ────────────────────────────── */
+let grassWind = { shader: null };
+function createGrassField({ isMobile = false } = {}) {
+  const R = isMobile ? 17 : 23;
+  const MAX = isMobile ? 1700 : 3400;
+  const CELL = 0.78;
+
+  const blade = (rot) => {
+    const p = new THREE.PlaneGeometry(0.44, 0.64, 1, 2);
+    p.translate(0, 0.32, 0);
+    if (rot) p.rotateY(rot);
+    return colored(p, [1, 1, 1]);
+  };
+  const geo = mergeGeos([blade(0), blade(Math.PI / 4), blade(Math.PI / 2), blade((Math.PI * 3) / 4)]);
+  const tex = grassBladeTexture();
+  const mat = new THREE.MeshStandardMaterial({
+    map: tex, color: 0xffffff, vertexColors: true, alphaTest: 0.34,
+    side: THREE.DoubleSide, roughness: 0.88, metalness: 0.0,
+  });
+  const wind = addWind(mat, 0.16);
+  grassWind = wind;
+  const mesh = new THREE.InstancedMesh(geo, mat, MAX);
+  mesh.frustumCulled = false;
+  mesh.receiveShadow = false;
+  mesh.castShadow = false;
+
+  const flowerGeo = mergeGeos([
+    colored(new THREE.CircleGeometry(0.10, 5).rotateX(-Math.PI / 2).translate(0, 0.30, 0), [1, 1, 1]),
+    colored(new THREE.CylinderGeometry(0.012, 0.016, 0.30, 3).translate(0, 0.15, 0), [0.3, 0.42, 0.2]),
+  ]);
+  const flowerMat = new THREE.MeshStandardMaterial({
+    vertexColors: true, roughness: 0.7, side: THREE.DoubleSide, emissive: 0x000000,
+  });
+  const flowers = new THREE.InstancedMesh(flowerGeo, flowerMat, Math.round(MAX * 0.16));
+  flowers.frustumCulled = false;
+
+  const dummy = new THREE.Object3D();
+  const col = new THREE.Color();
+  let lastX = 1e9, lastZ = 1e9, lastT = -1;
+
+  const blocked = (x, z, h) => {
+    if (h < 1.55 || h > 27) return true;
+    if (roadDistFast(x, z) < ROAD_WIDTH / 2 + 1.2) return true;
+    if (Math.hypot(x - 42, z - 34) < 27.5) return true;   // 광장 돌바닥
+    if (swampDepth(x, z) > -10 && h < 1.9) return true;
+    for (const s of SHOPS) if (Math.hypot(x - s.x, z - s.z) < 11) return true;
+    for (const p of PLATFORMS) {
+      if (Math.hypot(x - p.x, z - p.z) < p.w) return true;
     }
+    return false;
+  };
+
+  function rebuild(px, pz) {
+    const cells = Math.ceil((R * 2) / CELL);
+    const baseI = Math.floor((px - R) / CELL);
+    const baseJ = Math.floor((pz - R) / CELL);
+    const list = [];
+    for (let j = 0; j < cells; j++) {
+      for (let i = 0; i < cells; i++) {
+        const ci = baseI + i, cj = baseJ + j;
+        const hsh = hash2(ci * 7 + 13, cj * 11 + 5);
+        if (hsh > 0.90) continue;
+        const jx = hash2(ci * 3 + 1, cj * 5 + 2);
+        const jz = hash2(ci * 5 + 7, cj * 3 + 4);
+        const x = (ci + jx) * CELL;
+        const z = (cj + jz) * CELL;
+        const dx = x - px, dz = z - pz;
+        const d2 = dx * dx + dz * dz;
+        if (d2 > R * R) continue;
+        const h = heightAt(x, z);
+        if (blocked(x, z, h)) continue;
+        list.push({ x, z, h, s: 0.55 + hsh * 0.55, rot: hash2(ci * 2 + 9, cj * 2 + 3) * TAU, f: hash2(ci + 31, cj + 17) });
+      }
+    }
+    // 너무 많으면 균등 간격으로 솎아 낸다
+    const step = Math.max(1, Math.ceil(list.length / MAX));
+    let n = 0;
+    let fn = 0;
+    const FLOWER_MAX = flowers.count;
+    for (let k = 0; k < list.length && n < MAX; k += step) {
+      const it = list[k];
+      dummy.position.set(it.x, it.h - 0.04, it.z);
+      dummy.rotation.set(0, it.rot, 0);
+      const sc = it.s;
+      dummy.scale.set(sc, sc * (0.72 + it.f * 0.36), sc);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(n, dummy.matrix);
+      col.setHSL(0.25 + it.f * 0.05, 0.30 + it.f * 0.10, 0.26 + it.f * 0.10);
+      if (mesh.setColorAt) mesh.setColorAt(n, col);
+      n++;
+      if (it.f > 0.94 && fn < FLOWER_MAX) {
+        dummy.position.set(it.x + 0.1, it.h + 0.02, it.z);
+        dummy.rotation.set(0, it.rot * 2, 0);
+        dummy.scale.setScalar(0.8 + it.f * 0.6);
+        dummy.updateMatrix();
+        flowers.setMatrixAt(fn, dummy.matrix);
+        col.setHSL(it.f > 0.97 ? 0.92 : 0.13, 0.75, 0.66);
+        if (flowers.setColorAt) flowers.setColorAt(fn, col);
+        fn++;
+      }
+    }
+    mesh.count = n;
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    flowers.count = fn;
+    flowers.instanceMatrix.needsUpdate = true;
+    if (flowers.instanceColor) flowers.instanceColor.needsUpdate = true;
   }
-  ctx.putImageData(img, 0, 0);
-  // 도로
-  ctx.strokeStyle = 'rgba(240,236,220,0.75)';
-  ctx.lineWidth = Math.max(1, size / 140);
-  for (const line of ROADS) {
-    ctx.beginPath();
-    line.forEach(([x, z], i) => {
-      const px = ((x + HALF) / WORLD_SIZE) * size;
-      const py = ((z + HALF) / WORLD_SIZE) * size;
-      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-    });
-    ctx.stroke();
-  }
-  return cv;
+
+  return {
+    mesh, flowers,
+    update(playerPos, t) {
+      const px = playerPos ? playerPos.x : 0, pz = playerPos ? playerPos.z : 0;
+      if (Math.abs(px - lastX) + Math.abs(pz - lastZ) > 3.5 || lastT < 0) {
+        lastX = px; lastZ = pz;
+        rebuild(px, pz);
+      }
+      lastT = t;
+    },
+  };
+}
+
+/* ────────────────────────────── 물속 물고기 실루엣 ────────────────────────────── */
+function buildFishSchools(docks) {
+  const outline = new THREE.Shape();
+  outline.moveTo(0.62, 0);
+  outline.quadraticCurveTo(0.1, 0.22, -0.22, 0.16);
+  outline.lineTo(-0.30, 0.34);
+  outline.lineTo(-0.52, 0.02);
+  outline.lineTo(-0.30, -0.34);
+  outline.lineTo(-0.22, -0.16);
+  outline.quadraticCurveTo(0.1, -0.22, 0.62, 0);
+  const flat = new THREE.ShapeGeometry(outline, 8);
+  flat.rotateX(-Math.PI / 2);
+  const side = new THREE.ShapeGeometry(outline, 8);
+  const geo = mergeGeos([colored(flat, [1, 1, 1]), colored(side, [1, 1, 1])]);
+  const mat = new THREE.MeshBasicMaterial({
+    color: 0x0a3a3c, transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false,
+  });
+  const PER = 9;
+  const mesh = new THREE.InstancedMesh(geo, mat, docks.length * PER);
+  mesh.frustumCulled = false;
+  const schools = docks.map((d, si) => {
+    const fx = -Math.sin(d.rot), fz = -Math.cos(d.rot);
+    return {
+      cx: d.x + fx * d.len * 0.55,
+      cz: d.z + fz * d.len * 0.55,
+      items: Array.from({ length: PER }, (_, i) => ({
+        phase: (i / PER) * TAU + si * 1.7,
+        r: 1.5 + (i % 4) * 0.9,
+        y: -0.55 - (i % 3) * 0.25,
+        sp: 0.22 + (i % 3) * 0.05,
+        s: 0.5 + (i % 5) * 0.12,
+      })),
+    };
+  });
+  const dummy = new THREE.Object3D();
+  let idx = 0;
+  return {
+    mesh,
+    update(t, playerPos) {
+      idx = 0;
+      for (const s of schools) {
+        for (const it of s.items) {
+          const a = t * it.sp + it.phase;
+          dummy.position.set(s.cx + Math.cos(a) * it.r, it.y + Math.sin(t * 0.7 + it.phase) * 0.1, s.cz + Math.sin(a) * it.r * 0.7);
+          dummy.rotation.set(0, -a + Math.PI, 0);
+          dummy.scale.setScalar(it.s);
+          dummy.updateMatrix();
+          mesh.setMatrixAt(idx++, dummy.matrix);
+        }
+      }
+      mesh.instanceMatrix.needsUpdate = true;
+    },
+  };
 }
 
 /* ────────────────────────────── 위치 이름 ────────────────────────────── */
@@ -898,36 +1562,125 @@ export function placeNameAt(x, z) {
   if (best) return best.name;
   const b = fishingBiomeAt(x, z);
   if (b) return BIOMES[b].name;
+  if (swampDepth(x, z) > -30) return '안개 늪';
+  if (-lakeInside(x, z) < 60) return '호숫가';
   return '섬 안';
 }
 
-/* 아쿠아리움 수조 물고기 관리 (world 쪽 표현) */
+/* ────────────────────────────── 미니맵 ────────────────────────────── */
+export function buildMinimapCanvas(size = 200) {
+  if (typeof document === 'undefined') return null;
+  const cv = document.createElement('canvas');
+  cv.width = size; cv.height = size;
+  const ctx = cv.getContext('2d');
+  const img = ctx.createImageData(size, size);
+  const scale = WORLD_SIZE / size;
+  const heights = new Float32Array(size * size);
+  for (let py = 0; py < size; py++) {
+    for (let px = 0; px < size; px++) {
+      const x = -HALF + (px + 0.5) * scale;
+      const z = -HALF + (py + 0.5) * scale;
+      heights[py * size + px] = heightAt(x, z);
+    }
+  }
+  for (let py = 0; py < size; py++) {
+    for (let px = 0; px < size; px++) {
+      const x = -HALF + (px + 0.5) * scale;
+      const z = -HALF + (py + 0.5) * scale;
+      const h = heights[py * size + px];
+      let c;
+      if (h < 0) {
+        const b = fishingBiomeAt(x, z) || 'coral';
+        const base = BIOME_WATER_COLOR[b];
+        const t = Math.min(1, -h / 16);
+        c = [
+          255 * lerp(base[0] * 2.0, base[0] * 0.75, t),
+          255 * lerp(base[1] * 1.75, base[1] * 0.8, t),
+          255 * lerp(base[2] * 1.5, base[2] * 0.9, t),
+        ];
+      } else {
+        const t = landTint(x, z, h);
+        // 경사 음영
+        const hx = heights[py * size + Math.min(size - 1, px + 1)] - heights[py * size + Math.max(0, px - 1)];
+        const hz = heights[Math.min(size - 1, py + 1) * size + px] - heights[Math.max(0, py - 1) * size + px];
+        const shade = 1 + (-hx * 0.06 - hz * 0.06) * 1.4;
+        c = [255 * t[0] * shade + 18, 255 * t[1] * shade + 22, 255 * t[2] * shade + 14];
+      }
+      const i = (py * size + px) * 4;
+      img.data[i] = Math.max(0, Math.min(255, c[0]));
+      img.data[i + 1] = Math.max(0, Math.min(255, c[1]));
+      img.data[i + 2] = Math.max(0, Math.min(255, c[2]));
+      img.data[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  // 해안선
+  const toPx = (x, z) => [((x + HALF) / WORLD_SIZE) * size, ((z + HALF) / WORLD_SIZE) * size];
+  ctx.strokeStyle = 'rgba(240,252,255,0.35)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let i = 0; i <= 360; i++) {
+    const th = (i / 360) * TAU;
+    const r = coastRadius(th);
+    const [px, py] = toPx(Math.cos(th) * r, Math.sin(th) * r);
+    if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  }
+  ctx.stroke();
+  // 도로 (외곽선 + 본선)
+  for (const pass of [0, 1]) {
+    ctx.strokeStyle = pass ? 'rgba(246,240,220,0.82)' : 'rgba(20,26,28,0.55)';
+    ctx.lineWidth = pass ? Math.max(1, size / 150) : Math.max(2.2, size / 75);
+    ctx.lineJoin = 'round';
+    for (const line of ROADS) {
+      ctx.beginPath();
+      line.forEach(([x, z], i) => {
+        const [px, py] = toPx(x, z);
+        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      });
+      ctx.stroke();
+    }
+  }
+  return cv;
+}
+
+/* ────────────────────────────── 수조 물고기 ────────────────────────────── */
 export function createTankFishManager(tank) {
   const items = [];
   return {
     sync(list) {
-      // 수조 물고기 모델을 저장 상태와 맞춘다
+      // 수조 물고기 모델을 저장 상태와 맞춘다 (장식용 기본 물고기는 없다)
       while (items.length > list.length) {
         const it = items.pop();
         tank.inner.remove(it.group);
       }
       list.forEach((f, i) => {
         if (items[i] && items[i].id === f.id) {
-          items[i].def = FISH_BY_ID[f.id];
-          const s = 0.32 + Math.min(1, f.cm / FISH_BY_ID[f.id].maxCm) * 0.5;
-          items[i].group.scale.setScalar(s);
+          items[i].data = f;
+          const def = FISH_BY_ID[f.id];
+          if (def) {
+            items[i].def = def;
+            const s = 0.55 + Math.min(1, f.cm / def.maxCm) * 0.75;
+            items[i].group.scale.setScalar(s);
+          }
           return;
         }
         if (items[i]) { tank.inner.remove(items[i].group); items[i] = null; }
         const def = FISH_BY_ID[f.id];
         if (!def) return;
         const group = buildFish(def);
-        const s = 0.32 + Math.min(1, f.cm / def.maxCm) * 0.5;
+        const s = 0.55 + Math.min(1, f.cm / def.maxCm) * 0.75;
         group.scale.setScalar(s);
-        const r = 1.2 + (i % 4) * 0.6;
-        group.userData.swim = { r, y: -0.6 + (i % 3) * 0.55, phase: i * 1.7, speed: 0.35 + (i % 3) * 0.12 };
+        const swim = {
+          r: 1.4 + (i % 4) * 1.2,
+          y: -0.85 + (i % 4) * 0.62,
+          phase: i * 1.7,
+          speed: 0.22 + (i % 4) * 0.06,
+          bob: 0.22 + (i % 3) * 0.1,
+          dir: i % 2 ? 1 : -1,
+        };
+        group.userData.swim = swim;
         tank.inner.add(group);
-        items[i] = { id: f.id, group, def };
+        items[i] = { id: f.id, group, def, data: f };
       });
       items.length = list.length;
     },
@@ -935,8 +1688,19 @@ export function createTankFishManager(tank) {
       for (const it of items) {
         if (!it) continue;
         const s = it.group.userData.swim;
-        it.group.position.set(Math.cos(t * s.speed + s.phase) * s.r, s.y + Math.sin(t * 0.9 + s.phase) * 0.15, Math.sin(t * s.speed + s.phase) * (s.r * 0.55));
-        it.group.rotation.y = -t * s.speed + s.phase + Math.PI / 2;
+        const a = t * s.speed * s.dir + s.phase;
+        const r = s.r * (1 + Math.sin(t * 0.4 + s.phase) * 0.12);
+        const x = Math.cos(a) * r;
+        const z = Math.sin(a) * (r * 0.42);
+        const y = s.y + Math.sin(t * 0.8 + s.phase) * s.bob * 0.4;
+        it.group.position.set(x, y, z);
+        // 진행 방향(탄젠트)으로 부드럽게 회전 + 살짝 기울임
+        const dx = -Math.sin(a) * r * s.dir;
+        const dz = Math.cos(a) * (r * 0.42) * s.dir;
+        const heading = Math.atan2(-dz, dx);
+        it.group.rotation.y = heading;
+        it.group.rotation.z = Math.sin(t * 0.7 + s.phase) * 0.06;
+        if (it.group.userData.update) it.group.userData.update(t + s.phase);
       }
     },
     count() { return items.length; },

@@ -444,7 +444,7 @@ export const SHOPS = [
   { id: 'rodshop', name: '낚싯대 상점', icon: '🎣', kind: 'parts', x: 66, z: 26, rot: -0.93, desc: '로드·릴·줄·찌를 부품별로' },
   { id: 'baitshop', name: '미끼 상점', icon: '🪱', kind: 'bait', x: 24, z: 76, rot: 2.63, desc: '등급별 미끼와 장착' },
   { id: 'feedshop', name: '사료 상점', icon: '🌾', kind: 'feed', x: -16, z: 50, rot: 1.67, desc: '아쿠아리움 물고기 먹이' },
-  { id: 'boatshop', name: '보트 상점', icon: '⛵', kind: 'boat', x: 168, z: 344, rot: -0.17, desc: '바다로 나갈 배를 구매' },
+  { id: 'boatshop', name: '보트 상점', icon: '⛵', kind: 'boat', x: 150, z: 344, rot: 1.57, desc: '바다로 나갈 배를 구매' },
   { id: 'aquarium', name: '아쿠아리움', icon: '🐠', kind: 'aquarium', x: 112, z: 58, rot: -1.77, desc: '잡은 물고기를 수조에 들인다' },
 ];
 export const SHOP_BY_ID = Object.fromEntries(SHOPS.map((s) => [s.id, s]));

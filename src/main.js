@@ -21,6 +21,9 @@ import { UI } from './ui.js';
 import { Sfx } from './audio.js';
 import { buildFish } from './models.js';
 import { buildAvatar, buildNameTag, buildCar, buildBoatModel } from './props.js';
+import { RodView, makeLine, updateLine, buildBobberView } from './rod.js';
+import { VFX } from './vfx.js';
+import { skyEnvironmentTexture } from './textures.js';
 
 const nowMs = () => Date.now();
 const logger = console;
@@ -67,6 +70,9 @@ let tankLastSig = '';
 let net = null;
 let netFactory = null;
 let partyStatus = '';
+let rod = null;
+let vfx = null;
+let dbgFish = null;
 const remotes = new Map();
 
 const input = { moveX: 0, moveY: 0, lookX: 0, lookY: 0, jump: false, run: false, pedal: 0 };
@@ -95,6 +101,7 @@ async function boot() {
     renderer.toneMappingExposure = 1.0;
     scene = new THREE.Scene();
     camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.1, 1100);
+    scene.add(camera);   // 1인칭 낚싯대가 카메라 자식으로 렌더된다
   } catch (e) {
     logger.error('3D 초기화 실패', e);
     ui.setLoading(100, '3D를 시작할 수 없어요. 다른 브라우저로 열어 주세요.');
@@ -106,6 +113,17 @@ async function boot() {
   world = buildWorld(scene, { quality: save.settings.quality });
   renderer.shadowMap.enabled = !!world.shadows;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  // 하늘 환경 반사 (금속·유리·물빛이 훨씬 자연스러워진다)
+  try {
+    const envTex = skyEnvironmentTexture();
+    if (envTex) {
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      scene.environment = pmrem.fromEquirectangular(envTex).texture;
+      scene.environmentIntensity = 0.55;
+      pmrem.dispose();
+    }
+  } catch (e) { logger.warn('환경맵 생략', e); }
+  vfx = new VFX(scene, { isMobile: isTouch });
 
   ui.setLoading(52, '플레이어를 세우는 중…');
   player = new Player({ x: save.pos.x, z: save.pos.z, yaw: save.pos.yaw });
@@ -129,6 +147,8 @@ async function boot() {
 
   buildBobber();
   buildRipple();
+  rod = new RodView(camera, { isMobile: isTouch });
+  rod.setEquipped(save.equipped);
   drawMinimap();
   ui.setPlace(placeNameAt(player.pos.x, player.pos.z), null, null, 0);
 
@@ -476,44 +496,25 @@ function releaseCast() {
 }
 
 function buildBobber() {
-  bobber = new THREE.Group();
-  const top = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), new THREE.MeshStandardMaterial({ color: 0xff5a4a, roughness: 0.5 }));
-  top.scale.y = 0.8;
-  bobber.add(top);
-  const bottom = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), new THREE.MeshStandardMaterial({ color: 0xf7f2e0, roughness: 0.6 }));
-  bottom.scale.y = 0.8;
-  bottom.position.y = -0.1;
-  bobber.add(bottom);
-  const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.26, 5), new THREE.MeshBasicMaterial({ color: 0xffd34d }));
-  stick.position.y = 0.18;
-  bobber.add(stick);
+  if (bobber) {
+    scene.remove(bobber);
+    if (bobber.userData.line) scene.remove(bobber.userData.line);
+  }
+  bobber = buildBobberView(save.equipped.float);
   bobber.visible = false;
-  scene.add(bobber);
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 0], 3));
-  const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0xe8f6ff, transparent: true, opacity: 0.55 }));
-  line.frustumCulled = false;
+  const line = makeLine(28);
   line.visible = false;
   bobber.userData.line = line;
+  scene.add(bobber);
   scene.add(line);
 }
 
 function buildRipple() {
-  ripple = new THREE.Mesh(
-    new THREE.RingGeometry(0.6, 0.9, 24),
-    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6, side: THREE.DoubleSide, depthWrite: false }),
-  );
-  ripple.rotation.x = -Math.PI / 2;
-  ripple.visible = false;
-  scene.add(ripple);
+  // 물결 링은 VFX 파티클로 대체 (호환용)
+  ripple = null;
 }
-function splashAt(x, z) {
-  if (!ripple) return;
-  ripple.position.set(x, 0.06, z);
-  ripple.scale.setScalar(0.6);
-  ripple.material.opacity = 0.7;
-  ripple.visible = true;
+function splashAt(x, z, power = 0.7) {
+  if (vfx) vfx.splash(x, 0.05, z, { power });
 }
 
 function startBobber(land) {
@@ -549,7 +550,7 @@ function updateBobber(dt, snap) {
   } else if (bobberState === 'wait' || bobberState === 'bite') {
     const bite = bobberState === 'bite';
     bobber.position.set(bobberTarget.x, 0.14 + Math.sin(t * 2.4) * 0.03 - (bite ? 0.24 : 0), bobberTarget.z);
-    if (bite && Math.floor(t * 6) % 2 === 0) splashAt(bobberTarget.x, bobberTarget.z);
+    if (bite && Math.floor(t * 6) % 2 === 0) splashAt(bobberTarget.x, bobberTarget.z, 0.45);
   } else if (bobberState === 'fight') {
     const p = (snap ? snap.progress : 0) / 100;
     const isBoat = riding && riding.kind === 'boat';
@@ -558,19 +559,15 @@ function updateBobber(dt, snap) {
     const tx = bobberTarget.x + (ex - bobberTarget.x) * Math.min(1, p * 0.9);
     const tz = bobberTarget.z + (ez - bobberTarget.z) * Math.min(1, p * 0.9);
     bobber.position.set(tx + Math.sin(t * 5.3) * 0.3 * (1 - p), 0.02, tz + Math.cos(t * 4.1) * 0.3 * (1 - p));
-    if (Math.random() < dt * 6) splashAt(bobber.position.x, bobber.position.z);
+    if (Math.random() < dt * 6) splashAt(bobber.position.x, bobber.position.z, 0.5 + (1 - p) * 0.6);
   }
-  // 줄
-  const camPos = camera.position;
-  const dir = new THREE.Vector3();
-  camera.getWorldDirection(dir);
-  const right = new THREE.Vector3().crossVectors(dir, new THREE.Vector3(0, 1, 0)).normalize();
-  const lp = new THREE.Vector3().copy(camPos).addScaledVector(dir, 1.1).addScaledVector(right, 0.45);
-  lp.y -= 0.35;
-  const arr = line.geometry.attributes.position.array;
-  arr[0] = lp.x; arr[1] = lp.y; arr[2] = lp.z;
-  arr[3] = bobber.position.x; arr[4] = bobber.position.y; arr[5] = bobber.position.z;
-  line.geometry.attributes.position.needsUpdate = true;
+  // 낚싯줄 — 낚싯대 끝에서 찌까지 처지는 곡선
+  const tip = rod ? rod.tipWorld(new THREE.Vector3()) : camera.position.clone();
+  updateLine(bobber.userData.line, tip, bobber.position, {
+    sag: bobberState === 'fight' ? 0.8 : 1.3,
+    wobble: bobberState === 'wait' || bobberState === 'bite' ? 1.0 : 0.35,
+    tension: snap ? (snap.tension || 0) : 0,
+  });
 }
 
 function sceneShake(v) {
@@ -588,6 +585,10 @@ function showFishJump(def, cm) {
   g.rotation.y = player ? player.yaw + Math.PI : 0;
   scene.add(g);
   fishShow = { group: g, t: 0, vy: 4 + s, base: bobber.position.clone() };
+  if (vfx) {
+    vfx.splash(bobber.position.x, 0.06, bobber.position.z, { power: 1.8 });
+    vfx.ring(bobber.position.x, 0.05, bobber.position.z, 1.6);
+  }
 }
 function updateFishShow(dt) {
   if (!fishShow) return;
@@ -596,6 +597,8 @@ function updateFishShow(dt) {
   fishShow.group.position.y = fishShow.base.y + Math.max(0, fishShow.vy * t - 9 * t * t);
   fishShow.group.rotation.z = Math.sin(t * 10) * 0.5;
   fishShow.group.rotation.y += dt * 3.5;
+  // 물고기 지느러미·몸통 유영 애니메이션
+  if (fishShow.group.userData.update) fishShow.group.userData.update(performance.now() / 1000);
   if (t > 1.8) { scene.remove(fishShow.group); fishShow = null; }
 }
 
@@ -610,11 +613,13 @@ function handleEvents(events) {
         bobberState = 'bite';
         sfx.bite(); vibrate(40); sceneShake(0.05);
         ui.toast('❗ 지금 챔질!', 'good');
+        if (vfx) vfx.splash(bobberTarget.x, 0.05, bobberTarget.z, { power: 0.7 });
         break;
       case 'waitStart': break;
       case 'hook':
         bobberState = 'fight';
         sfx.hook(); sceneShake(0.06);
+        if (vfx) vfx.splash(bobberTarget.x, 0.05, bobberTarget.z, { power: 1.2 });
         break;
       case 'surge': sfx.surge(); sceneShake(0.02 + (ev.strength || 0) * 0.02); break;
       case 'stronger':
@@ -693,6 +698,13 @@ function handleCatchChoice(kind) {
     }
   }
   closeCatch();
+}
+
+function refreshTackle() {
+  if (rod) rod.setEquipped(save.equipped);
+  if (bobberState !== 'off') resetBobber();
+  buildBobber();
+  ui.setBagCount(save.bag.length);
 }
 
 function closeCatch() {
@@ -857,14 +869,14 @@ function handleAction(act, data) {
   switch (act) {
     case 'buy-part': {
       const r = buyPart(save, data.id);
-      if (r.ok) { sfx.upgrade(); ui.setGold(save.gold, true); ui.toast(`${r.part.name} 구매·장착!`, 'good'); saveNow(); ref(); }
+      if (r.ok) { sfx.upgrade(); ui.setGold(save.gold, true); ui.toast(`${r.part.name} 구매·장착!`, 'good'); saveNow(); refreshTackle(); ref(); }
       else if (r.reason === 'gold') { ui.toast(`골드가 ${formatGold(r.need)} G 부족해요`, 'bad'); }
       else ui.toast('이미 보유한 부품이에요', 'warn');
       break;
     }
     case 'equip-part': {
       const r = equipPart(save, data.id);
-      if (r.ok) { sfx.click(); ui.toast(`${r.part.name} 장착`, 'good'); saveNow(); ref(); }
+      if (r.ok) { sfx.click(); ui.toast(`${r.part.name} 장착`, 'good'); saveNow(); refreshTackle(); ref(); }
       break;
     }
     case 'buy-bait': {
@@ -1330,8 +1342,52 @@ function frame(ts) {
   }
   world.update(dt, t, riding ? riding.pos : (player ? player.pos : null), camera.position);
   updateFishShow(dt);
+  if (dbgFish) {
+    if (dbgFish.userData.update) dbgFish.userData.update(t);
+  }
   updateRemotes(dt);
   updateFlakes(dt);
+
+  // 낚싯대 자세·낚싯줄
+  if (rod) {
+    rod.update(dt, t, {
+      mode,
+      phase: mode === 'fishing' && session ? session.phase : null,
+      power: session ? session.power : 0,
+      tension: session ? session.tension : 0,
+      reelOn: session ? session.reelOn : false,
+      moving: !!player && player.moving,
+    });
+  }
+
+  // 파티클·항적·발광 입자
+  if (vfx) {
+    vfx.update(dt, t);
+    vfx.setAmbient(world.atmo ? world.atmo.key : 'land', riding ? riding.pos : (player ? player.pos : null), camera.position);
+    if (riding && riding.kind === 'boat' && riding.model) {
+      const st = new THREE.Vector3();
+      const bw = new THREE.Vector3();
+      (riding.model.userData.wake || riding.model).getWorldPosition(st);
+      (riding.model.userData.bow || riding.model).getWorldPosition(bw);
+      vfx.boatWake(st, bw, riding.speed, t);
+    } else if (riding && riding.kind === 'car' && riding.model && riding.model.userData.exhaust) {
+      const ex = new THREE.Vector3();
+      riding.model.userData.exhaust.getWorldPosition(ex);
+      vfx.carFx(ex, riding.speed, true, dt);
+    }
+  }
+
+  // 낚시 중 화각 연출 (캐스팅·파이팅)
+  if (camera) {
+    const want = mode === 'fishing'
+      ? (session && session.phase === PHASE.FIGHT ? 66 : (session && session.phase === PHASE.CAST ? 76 : 72))
+      : 72;
+    if (Math.abs(camera.fov - want) > 0.05) {
+      camera.fov += (want - camera.fov) * Math.min(1, dt * 5);
+      camera.updateProjectionMatrix();
+    }
+  }
+
   if (ripple && ripple.visible) {
     ripple.scale.multiplyScalar(1 + dt * 1.8);
     ripple.material.opacity = Math.max(0, ripple.material.opacity - dt * 1.5);
@@ -1401,7 +1457,13 @@ if (typeof window !== 'undefined') {
     get hidden() { return typeof document !== 'undefined' ? document.hidden : null; },
     renderNow() {
       if (!renderer || !scene || !camera) return null;
-      if (player) player.applyCamera(camera);
+      if (riding && (mode === 'car' || mode === 'boat')) {
+        const back = riding.kind === 'boat' ? 15 : 10.5;
+        const up = riding.kind === 'boat' ? 7 : 4.6;
+        const ang = riding.yaw + Math.PI + cameraOrbit;
+        camera.position.set(riding.pos.x + Math.sin(ang) * back, riding.pos.y + up, riding.pos.z + Math.cos(ang) * back);
+        camera.lookAt(riding.pos.x, riding.pos.y + (riding.kind === 'boat' ? 2.2 : 1.6), riding.pos.z);
+      } else if (player) player.applyCamera(camera);
       world.update(0.016, performance.now() / 1000, player ? player.pos : null, camera.position);
       renderer.render(scene, camera);
       return renderer.domElement.toDataURL('image/png');
@@ -1411,7 +1473,8 @@ if (typeof window !== 'undefined') {
     get session() { return session; },
     get net() { return net; },
     get remotes() { return remotes; },
-    car, boats,
+    get car() { return car; },
+    boats,
     teleport(x, z, yaw = 0) { if (mode === 'fishing') exitFishing(); if (riding) riding = null; mode = 'foot'; ui.setMode('foot'); player.teleport(x, z, yaw); rememberPos(); },
     setGold(n) { save.gold = Math.max(0, Math.floor(n)); ui.setGold(save.gold); saveNow(); },
     openShop(id) { openShop(id); },
@@ -1484,6 +1547,26 @@ if (typeof window !== 'undefined') {
     travel(id) { handleAction('travel', { id }); },
     nearest() { return findNear(); },
     get riding() { return riding; },
+    debugFish(id, cm = null) {
+      const def = fishOf(id);
+      if (!def) return null;
+      if (dbgFish) { scene.remove(dbgFish); dbgFish = null; }
+      const g = buildFish(def);
+      const s = cm ? Math.min(3.0, Math.max(0.8, cm / Math.max(20, def.maxCm) * 2.0)) : 1.15;
+      g.scale.setScalar(s);
+      if (player) player.applyCamera(camera);
+      const fwd = new THREE.Vector3(
+        -Math.sin(player ? player.yaw : 0) * Math.cos(player ? player.pitch : 0),
+        Math.sin(player ? player.pitch : 0),
+        -Math.cos(player ? player.yaw : 0) * Math.cos(player ? player.pitch : 0),
+      );
+      g.position.copy(camera.position).addScaledVector(fwd, 5.2);
+      g.position.y = camera.position.y + 0.15;
+      g.rotation.y = (player ? player.yaw : 0) + Math.PI / 2;
+      scene.add(g);
+      dbgFish = g;
+      return true;
+    },
     saveNow,
     updateAquarium: () => updateAquarium(save, nowMs()),
     aquariumRate: () => aquariumRate(save),

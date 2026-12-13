@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a1826" />
 <meta name="description" content="넓은 3D 섬을 1인칭으로 걸어 다니고 차와 보트를 몰며, 강·호수·늪·산호초·심해에서 48종의 물고기를 낚는 오픈월드 낚시 게임. 친구와 같이하기." />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8F%9D%EF%B8%8F%3C/text%3E%3C/svg%3E" />
-<link rel="stylesheet" href="./styles.css?v=4" />
+<link rel="stylesheet" href="./styles.css?v=6" />
 </head>
 <body>
 <div id="app" class="mode-foot">
@@ -144,8 +144,12 @@
   <!-- 공용 시트 -->
   <div id="sheet-modal" class="modal hidden">
     <div class="sheet" id="sheet">
+      <div class="sheet-grip"></div>
       <header class="sheet-head">
-        <b id="sheet-title">상점</b>
+        <div class="sheet-titles">
+          <b id="sheet-title">상점</b>
+          <small id="sheet-sub"></small>
+        </div>
         <button id="sheet-close" class="icon-btn" aria-label="닫기">✕</button>
       </header>
       <div id="sheet-body" class="sheet-body"></div>
@@ -158,10 +162,11 @@
     <div class="load-title">낚시의 섬</div>
     <div class="load-bar"><div id="load-fill"></div></div>
     <div id="load-text" class="load-text">섬을 만드는 중…</div>
+    <div class="load-tip">물가에서 🎣 를 길게 누르면 캐스팅</div>
   </div>
 
   <div id="toast" class="toast"></div>
 </div>
-<script type="module" src="./src/main.js?v=4"></script>
+<script type="module" src="./src/main.js?v=6"></script>
 </body>
 </html>

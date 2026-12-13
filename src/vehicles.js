@@ -92,11 +92,16 @@ export class Vehicle {
     this.model.position.copy(this.pos);
     this.model.rotation.y = this.yaw;
     if (this.kind === 'boat') {
-      this.model.rotation.z = Math.sin(this.t * 0.9) * 0.025;
-      this.model.rotation.x = Math.sin(this.t * 1.2 + 1) * 0.012;
+      const sp = Math.abs(this.speed);
+      this.model.rotation.z = Math.sin(this.t * 0.9) * (0.025 + Math.min(0.03, sp * 0.002)) - this.steer * Math.min(0.10, sp * 0.01);
+      this.model.rotation.x = Math.sin(this.t * 1.2 + 1) * 0.012 - Math.min(0.05, sp * 0.004);
+      const flag = this.model.userData.flag;
+      if (flag) flag.rotation.y = Math.sin(this.t * 3) * 0.25;
     } else {
       const wheels = this.model.userData.wheels || [];
       for (const w of wheels) w.rotation.x += this.speed * 0.035;
+      const front = this.model.userData.frontWheels || [];
+      for (const w of front) w.rotation.y = this.steer * 0.48;
     }
   }
 

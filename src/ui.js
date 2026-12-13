@@ -93,6 +93,7 @@ export class UI {
       btnTankCaught: $('#btn-tank-caught'),
       sheetModal: $('#sheet-modal'),
       sheetTitle: $('#sheet-title'),
+      sheetSub: $('#sheet-sub'),
       sheetBody: $('#sheet-body'),
       sheetClose: $('#sheet-close'),
       toast: $('#toast'),
@@ -319,10 +320,11 @@ export class UI {
   catchOpen() { return !this.el.catchModal.classList.contains('hidden'); }
 
   /* ── 시트 ── */
-  openSheet(kind, title, html) {
+  openSheet(kind, title, html, sub = '') {
     this.sheetKind = kind;
     this.sheetTitle = title;
     this.el.sheetTitle.textContent = title;
+    if (this.el.sheetSub) this.el.sheetSub.textContent = sub || '';
     this.el.sheetBody.innerHTML = html;
     this.el.sheetModal.classList.remove('hidden');
     this.el.sheetBody.scrollTop = 0;
@@ -403,7 +405,7 @@ export class UI {
       <div class="tabs">${tabs}</div>
       <div class="note">지역 상성 합계 <b style="color:#fff">${score > 0 ? '+' : ''}${score}</b> · ${SCORE_LABEL(score)} — 지금 서 있는 지역(${BIOMES[biome].name}) 기준이에요. 부품을 지역에 맞추면 입질이 빨라지고 장력이 안정됩니다.<br>현재 로드+줄 버팀: <b style="color:#fff">${capLabel}</b> · 큰 물고기일수록 로드의 '버팀(kg)'과 낚싯줄이 중요합니다. 힘이 부족하면 줄이 끊어져요.</div>
       <div class="grid">${list}</div>
-    `);
+    `, '로드·릴·줄·찌를 지역 상성에 맞춰 장착하세요');
   }
 
   renderBait(ctx) {
@@ -438,7 +440,7 @@ export class UI {
           </div>
         </div>`;
       }).join('')}</div>
-    `);
+    `, '등급이 높을수록 희귀어가 잘 걸리고, 잡기는 어려워져요');
   }
 
   renderFeed(ctx) {
@@ -461,7 +463,7 @@ export class UI {
             </div>
           </div>
         </div>`).join('')}</div>
-    `);
+    `, '수조 물고기의 포만감과 성장을 관리하세요');
   }
 
   renderBoat(ctx) {
@@ -489,7 +491,7 @@ export class UI {
           </div>
         </div>`;
       }).join('')}</div>
-    `);
+    `, '바다로 나가면 먼바다·심해 대어를 노릴 수 있어요');
   }
 
   renderMarket(ctx) {
@@ -515,7 +517,7 @@ export class UI {
       <div class="grid" style="grid-template-columns:1fr">
         ${rows || '<div class="empty">가방이 비어 있어요.<br>낚시해서 물고기를 잡아 오세요!</div>'}
       </div>
-    `);
+    `, '잡은 물고기를 팔아 골드로 바꾸세요');
   }
 
   renderBag(ctx) {
@@ -539,7 +541,7 @@ export class UI {
       </div>
       <div class="note">물고기는 <b style="color:#fff">물고기 판매대</b>에서 팔 수 있고, <b style="color:#fff">아쿠아리움</b> 수조에 넣어 기를 수 있어요.</div>
       <div class="grid" style="grid-template-columns:1fr">${rows || '<div class="empty">가방이 비어 있어요.<br>낚시해서 물고기를 잡아 보세요!</div>'}</div>
-    `);
+    `, '가방은 판매대에서 팔거나 아쿠아리움에 넣을 수 있어요');
   }
 
   renderAquarium(ctx) {
@@ -548,27 +550,28 @@ export class UI {
     const aq = save.aquarium;
     const rate = aquariumRate(save);
     const full = aq.fish.length >= AQUARIUM.capacity;
+    const bagFull = save.bag.length >= TUNING.BAG_SIZE;
     const pending = Math.floor(aq.pendingGold);
     const tankRows = aq.fish.map((it, i) => {
       const def = FISH.find((f) => f.id === it.id);
       const rar = RARITIES[it.rarity] || RARITIES.common;
       return `<div class="bag-row">
-        <span style="font-size:18px">🐠</span>
-        <div class="bn"><b style="color:${def ? rar.color : '#fff'}">${def ? def.name : it.id}</b><small>${formatCm(it.cm)} · ${formatKg(it.kg)}</small></div>
-        <button class="btn ghost" data-act="tank-remove" data-i="${i}">꺼내기</button>
+        <span class="row-icon">${def ? def.icon || '🐠' : '🐠'}</span>
+        <div class="bn"><b style="color:${def ? rar.color : '#fff'}">${def ? def.name : it.id}</b><small>${formatCm(it.cm)} · ${formatKg(it.kg)} · ${rar.name}</small></div>
+        <button class="btn ghost" data-act="tank-remove" data-i="${i}" ${bagFull ? 'disabled' : ''} title="가방으로 다시 꺼내기">${bagFull ? '가방 가득' : '↩ 가방으로'}</button>
       </div>`;
     }).join('');
     const bagRows = save.bag.map((it, i) => {
       const def = FISH.find((f) => f.id === it.id);
       return `<div class="bag-row">
-        <span style="font-size:16px">🐟</span>
+        <span class="row-icon">${def ? def.icon || '🐟' : '🐟'}</span>
         <div class="bn"><b>${def ? def.name : it.id}</b><small>${formatCm(it.cm)} · ${formatKg(it.kg)}</small></div>
         <button class="btn tank" data-act="tank-add" data-i="${i}" ${full ? 'disabled' : ''}>수조에</button>
       </div>`;
     }).join('');
     this.openSheet('aquarium', '🐠 아쿠아리움', `
-      <div class="card">
-        <div class="card-head"><div class="card-icon">🐠</div>
+      <div class="card hero">
+        <div class="card-head"><div class="card-icon tank-icon">🐠</div>
           <div class="card-title"><b>수조 ${aq.fish.length}/${AQUARIUM.capacity}</b><small>분당 ${rate.toFixed(1)} G · 수조 가치 ${g(aquariumValue(save))} G</small></div>
           <button class="btn gold" data-act="collect-aq" ${pending > 0 ? '' : 'disabled'}>수입 받기 ${g(pending)}</button>
         </div>
@@ -576,13 +579,13 @@ export class UI {
         <div class="row-btns" style="margin-top:8px">
           ${FEEDS.map((f) => `<button class="btn ${f.id === 'special' ? 'tank' : 'primary'}" data-act="feed-aq" data-id="${f.id}" ${(save.feeds[f.id] || 0) > 0 && aq.fish.length ? '' : 'disabled'}>${f.icon} 먹이 주기 · ${save.feeds[f.id] || 0}</button>`).join('')}
         </div>
-        <div class="note">포만감이 높을수록 수입이 늘고, 먹이를 줄 때마다 물고기가 자랍니다. 수입은 최대 8시간까지 쌓여요.</div>
+        <div class="note">수조에는 <b style="color:#fff">직접 잡은 물고기만</b> 들어 있습니다. 넣어 둔 물고기는 <b style="color:#fff">↩ 가방으로</b> 버튼으로 언제든 다시 꺼낼 수 있어요${bagFull ? ' (가방이 가득 차면 판매하거나 비운 뒤 꺼내세요)' : ''}. 포만감이 높을수록 수입이 늘고, 먹이를 줄 때마다 물고기가 자랍니다.</div>
       </div>
-      <div class="sect"><span>수조 속 물고기</span><span>${aq.fish.length}마리</span></div>
-      <div class="tank-fish">${tankRows || '<div class="empty">수조가 비어 있어요.<br>가방의 물고기를 넣어 보세요.</div>'}</div>
+      ${aq.fish.length ? `<div class="sect"><span>수조 속 물고기</span><span>${aq.fish.length}마리</span></div>
+      <div class="tank-fish">${tankRows}</div>` : '<div class="empty">수조가 비어 있어요.<br>잡은 물고기를 넣으면 헤엄치는 모습을 볼 수 있어요.</div>'}
       <div class="sect"><span>가방에서 넣기</span><span>${save.bag.length}마리</span></div>
       <div class="tank-fish">${bagRows || '<div class="empty">가방이 비어 있어요.</div>'}</div>
-    `);
+    `, '잡은 물고기만 수조에서 헤엄칩니다 · 언제든 가방으로 꺼낼 수 있어요');
   }
 
   renderCodex(ctx) {
@@ -610,7 +613,7 @@ export class UI {
         <div class="progress-line"><div style="width:${prog.pct}%"></div></div>
       </div>
       ${sections}
-    `);
+    `, '지역별 어종과 최대 크기·무게를 확인하세요');
   }
 
   renderMap(ctx) {
@@ -628,7 +631,7 @@ export class UI {
       <div class="sect"><span>빠른 이동</span><span>가까운 곳부터</span></div>
       <div class="poi-grid">${buttons}</div>
       <div class="note">지도를 누르지 않아도, 이정표와 가로등을 따라 걸어가거나 차·보트를 몰아 이동할 수 있어요.</div>
-    `);
+    `, '이정표를 따라 걸어가거나 빠른 이동을 쓰세요');
     if (typeof ctx.drawMap === 'function') {
       const cv = $('#map-canvas', this.el.sheetBody);
       if (cv) ctx.drawMap(cv, ctx);
