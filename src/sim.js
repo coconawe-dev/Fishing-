@@ -1,13 +1,17 @@
-// 🎣 낚시 게임 — 순수 게임 로직 (THREE·DOM 비의존)
-// 캐스팅 → 입질 → 챔질 → 파이팅 → 포획, 도감·가방·상점·세이브까지
-// tests/smoke.mjs 가 이 모듈을 그대로 불러 수천 판을 검증한다.
+// 🏝️ 낚시의 섬 — 순수 게임 로직 (THREE·DOM 비의존)
+// 오픈월드 저장·부품 상성·미끼·아쿠아리움·상점·낚시 세션까지.
+// tests/smoke.mjs 가 이 모듈을 그대로 불러 검증한다.
 
 import {
-  TUNING, SAVE_KEY, VERSION, RARITY_ORDER, RARITIES,
-  SPOTS, SPOT_BY_ID, SPOT_IDS, FISH, FISH_BY_ID,
-  RODS, REELS, LINES, BAITS, BAIT_BY_ID,
-  rodOf, reelOf, lineOf, baitOf, spotOf, fishOf, fishOfSpot,
-  rarityWeights, catchValue, nextRod, nextReel, nextLine,
+  TUNING, SAVE_KEY, VERSION, RARITY_ORDER, RARITIES, AQUARIUM,
+  BIOMES, BIOME_BY_ID, BIOME_IDS, FISH, FISH_BY_ID,
+  PARTS, PART_BY_ID, PART_SLOTS, DEFAULT_PARTS, partsOfSlot,
+  BAITS, BAIT_BY_ID, FEEDS, FEED_BY_ID,
+  BOATS, BOAT_BY_ID, CARS, CAR_BY_ID,
+  fishOf, fishOfBiome, baitOf, partOf, biomeOf, equippedParts,
+  affinityScore, affinityEffects, partAffinity, rodCapacity, canHandle,
+  rarityWeights, catchValue, fightDifficulty, formatGold, POI_BY_ID, POIS, SPAWN,
+  SHOP_BY_ID,
 } from './config.js';
 
 /* ────────────────────────────── 난수 ────────────────────────────── */
@@ -21,22 +25,20 @@ export function mulberry32(seed) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
-export function randomSeed() {
-  return (Math.random() * 0xffffffff) >>> 0;
-}
+export function randomSeed() { return (Math.random() * 0xffffffff) >>> 0; }
 const rangeOf = (rng, a, b) => a + (b - a) * rng();
 const pick = (rng, arr) => arr[Math.min(arr.length - 1, Math.floor(rng() * arr.length))];
 
 /* ────────────────────────────── 단계 ────────────────────────────── */
 export const PHASE = {
-  IDLE: 'idle',     // 던질 준비
-  CHARGE: 'charge', // 파워 게이지 충전
-  CAST: 'cast',     // 찌가 날아가는 중
-  WAIT: 'wait',     // 입질 대기
-  BITE: 'bite',     // 입질! 챔질 타이밍
-  FIGHT: 'fight',   // 릴링
-  LAND: 'land',     // 포획 완료
-  LOST: 'lost',     // 놓침(줄 끊김·바늘 빠짐·시간 초과)
+  IDLE: 'idle',
+  CHARGE: 'charge',
+  CAST: 'cast',
+  WAIT: 'wait',
+  BITE: 'bite',
+  FIGHT: 'fight',
+  LAND: 'land',
+  LOST: 'lost',
 };
 
 /* ────────────────────────────── 세이브 ────────────────────────────── */
@@ -44,15 +46,21 @@ export function defaultSave() {
   return {
     version: VERSION,
     gold: TUNING.START_GOLD,
-    spot: 'lake',
-    unlocked: ['lake'],
-    upgrades: { rod: 1, reel: 1, line: 1 },
-    baits: { shrimp: 3, lure: 0, glow: 0 },
+    nick: '지우',
+    pos: { x: SPAWN.x, z: SPAWN.z, yaw: SPAWN.yaw },
+    parts: [...Object.values(DEFAULT_PARTS)],
+    equipped: { ...DEFAULT_PARTS },
+    baits: { shrimp: 3, lure: 0, glow: 0, flesh: 0, golden: 0, meat: 0 },
     bait: 'worm',
+    feeds: { normal: 2, special: 0 },
+    boats: [],
+    car: 'pickup',
     codex: {},
     bag: [],
-    stats: { casts: 0, catches: 0, lost: 0, sold: 0, goldEarned: 0, bestValue: 0, biggestCm: 0, playTime: 0 },
-    settings: { sound: true, quality: 'auto', shake: true },
+    aquarium: { fish: [], fullness: 55, lastAt: 0, pendingGold: 0, fed: 0 },
+    visited: ['village'],
+    stats: { casts: 0, catches: 0, lost: 0, sold: 0, goldEarned: 0, bestValue: 0, biggestCm: 0, playTime: 0, distance: 0 },
+    settings: { sound: true, quality: 'auto' },
     startedAt: 0,
     lastSeenAt: 0,
   };
@@ -63,27 +71,46 @@ const num = (v, d, min = -Infinity, max = Infinity) => {
   return Math.max(min, Math.min(max, n));
 };
 
-// 어떤 형태의 저장값이든 안전한 세이브로 만든다.
 export function normalizeSave(raw, now = 0) {
-  const base = defaultSave();
-  if (!raw || typeof raw !== 'object') { base.startedAt = now; base.lastSeenAt = now; return base; }
-  const s = base;
-  s.gold = Math.floor(num(raw.gold, base.gold, 0, 9e12));
-  s.unlocked = Array.isArray(raw.unlocked)
-    ? [...new Set(['lake', ...raw.unlocked.filter((id) => SPOT_BY_ID[id])])]
-    : ['lake'];
-  s.spot = s.unlocked.includes(raw.spot) ? raw.spot : 'lake';
-  const up = raw.upgrades && typeof raw.upgrades === 'object' ? raw.upgrades : {};
-  s.upgrades.rod = Math.round(num(up.rod, 1, 1, RODS.length));
-  s.upgrades.reel = Math.round(num(up.reel, 1, 1, REELS.length));
-  s.upgrades.line = Math.round(num(up.line, 1, 1, LINES.length));
-  const bt = raw.baits && typeof raw.baits === 'object' ? raw.baits : {};
-  s.baits = {
-    shrimp: Math.floor(num(bt.shrimp, 0, 0, 9999)),
-    lure: Math.floor(num(bt.lure, 0, 0, 9999)),
-    glow: Math.floor(num(bt.glow, 0, 0, 9999)),
+  const s = defaultSave();
+  if (!raw || typeof raw !== 'object') { s.startedAt = now; s.lastSeenAt = now; s.aquarium.lastAt = now; return s; }
+  s.gold = Math.floor(num(raw.gold, s.gold, 0, 9e12));
+  s.nick = typeof raw.nick === 'string' && raw.nick.trim() ? raw.nick.trim().slice(0, 10) : '지우';
+
+  // 위치
+  const p = raw.pos && typeof raw.pos === 'object' ? raw.pos : {};
+  s.pos = {
+    x: num(p.x, SPAWN.x, -2000, 2000),
+    z: num(p.z, SPAWN.z, -2000, 2000),
+    yaw: num(p.yaw, SPAWN.yaw, -Math.PI * 4, Math.PI * 4),
   };
+
+  // 부품
+  const owned = Array.isArray(raw.parts) ? raw.parts.filter((id) => PART_BY_ID[id]) : [];
+  for (const id of Object.values(DEFAULT_PARTS)) if (!owned.includes(id)) owned.push(id);
+  s.parts = [...new Set(owned)];
+  const eq = raw.equipped && typeof raw.equipped === 'object' ? raw.equipped : {};
+  for (const slot of PART_SLOTS) {
+    const id = eq[slot.id];
+    s.equipped[slot.id] = (PART_BY_ID[id] && PART_BY_ID[id].slot === slot.id && s.parts.includes(id))
+      ? id : DEFAULT_PARTS[slot.id];
+  }
+
+  // 미끼
+  const bt = raw.baits && typeof raw.baits === 'object' ? raw.baits : {};
+  s.baits = {};
+  for (const b of BAITS) if (!b.free) s.baits[b.id] = Math.floor(num(bt[b.id], 0, 0, 99999));
   s.bait = BAIT_BY_ID[raw.bait] ? raw.bait : 'worm';
+
+  // 사료
+  const fd = raw.feeds && typeof raw.feeds === 'object' ? raw.feeds : {};
+  s.feeds = {};
+  for (const f of FEEDS) s.feeds[f.id] = Math.floor(num(fd[f.id], 0, 0, 9999));
+
+  // 보트·차
+  s.boats = Array.isArray(raw.boats) ? [...new Set(raw.boats.filter((id) => BOAT_BY_ID[id]))] : [];
+  s.car = CAR_BY_ID[raw.car] ? raw.car : 'pickup';
+
   // 도감
   s.codex = {};
   if (raw.codex && typeof raw.codex === 'object') {
@@ -99,6 +126,7 @@ export function normalizeSave(raw, now = 0) {
       };
     }
   }
+
   // 가방
   s.bag = [];
   if (Array.isArray(raw.bag)) {
@@ -115,17 +143,43 @@ export function normalizeSave(raw, now = 0) {
       });
     }
   }
+
+  // 아쿠아리움
+  const aq = raw.aquarium && typeof raw.aquarium === 'object' ? raw.aquarium : {};
+  s.aquarium.fish = [];
+  if (Array.isArray(aq.fish)) {
+    for (const it of aq.fish.slice(0, AQUARIUM.capacity)) {
+      const def = it && FISH_BY_ID[it.id];
+      if (!def) continue;
+      s.aquarium.fish.push({
+        id: def.id,
+        cm: num(it.cm, def.minCm, 0.1, def.maxCm * 2),
+        kg: num(it.kg, def.minKg, 0.001, def.maxKg * 3),
+        at: Math.floor(num(it.at, 0, 0)),
+      });
+    }
+  }
+  s.aquarium.fullness = num(aq.fullness, 55, 0, 100);
+  s.aquarium.lastAt = Math.floor(num(aq.lastAt, now, 0)) || now;
+  s.aquarium.pendingGold = num(aq.pendingGold, 0, 0, 9e9);
+  s.aquarium.fed = Math.floor(num(aq.fed, 0, 0, 1e9));
+
+  // 방문 지점
+  s.visited = Array.isArray(raw.visited) ? [...new Set(raw.visited.filter((id) => POI_BY_ID[id]))] : ['village'];
+
+  // 통계
   const st = raw.stats && typeof raw.stats === 'object' ? raw.stats : {};
   for (const k of Object.keys(s.stats)) s.stats[k] = num(st[k], 0, 0, 9e12);
+
   const se = raw.settings && typeof raw.settings === 'object' ? raw.settings : {};
   s.settings = {
     sound: se.sound !== false,
     quality: ['auto', 'high', 'low'].includes(se.quality) ? se.quality : 'auto',
-    shake: se.shake !== false,
   };
   s.startedAt = Math.floor(num(raw.startedAt, now, 0));
   s.lastSeenAt = Math.floor(num(raw.lastSeenAt, now, 0));
   if (!s.startedAt) s.startedAt = s.lastSeenAt || now;
+  if (!s.aquarium.lastAt) s.aquarium.lastAt = now;
   return s;
 }
 
@@ -133,7 +187,7 @@ export function loadSave(storage, now = 0) {
   if (!storage) return defaultSave();
   try {
     const txt = storage.getItem(SAVE_KEY);
-    if (!txt) { const s = defaultSave(); s.startedAt = now; s.lastSeenAt = now; return s; }
+    if (!txt) { const s = defaultSave(); s.startedAt = now; s.lastSeenAt = now; s.aquarium.lastAt = now; return s; }
     return normalizeSave(JSON.parse(txt), now);
   } catch (e) {
     return normalizeSave(null, now);
@@ -142,12 +196,7 @@ export function loadSave(storage, now = 0) {
 
 export function writeSave(storage, save) {
   if (!storage) return false;
-  try {
-    storage.setItem(SAVE_KEY, JSON.stringify(save));
-    return true;
-  } catch (e) {
-    return false;
-  }
+  try { storage.setItem(SAVE_KEY, JSON.stringify(save)); return true; } catch (e) { return false; }
 }
 
 export function clearSave(storage) {
@@ -155,13 +204,18 @@ export function clearSave(storage) {
 }
 
 /* ────────────────────────────── 물고기 뽑기 ────────────────────────────── */
-// distanceT: 0(가까움)~1(멀리) — 멀리 던질수록 큰 물고기가 걸린다
-export function rollFish({ spotId, rodLevel = 1, baitId = 'worm', rng = Math.random, distanceT = 0.5 }) {
-  const spot = spotOf(spotId);
-  const pool = spot.fish.map(fishOf).filter(Boolean);
-  const weights = rarityWeights(spot.id, { rodLevel, baitId });
-  // 이 낚시터에 실제로 있는 등급만 후보
-  const avail = RARITY_ORDER.filter((r) => pool.some((f) => f.rarity === r));
+export function rollFish({
+  biome = 'lake', parts = null, baitId = 'worm', score = 0,
+  rng = Math.random, distanceT = 0.5,
+} = {}) {
+  const b = biomeOf(biome);
+  // 특별 조건(예: 악어=고기 미끼)이 있는 어종은 조건이 맞을 때만 후보에 든다.
+  const all = fishOfBiome(b.id);
+  const pool = all.filter((f) => !f.requires || !f.requires.bait || f.requires.bait === baitId);
+  const usePool = pool.length ? pool : all;
+  const partsObj = parts || equippedParts({ equipped: DEFAULT_PARTS });
+  const weights = rarityWeights(b.id, { parts: partsObj, baitId, score });
+  const avail = RARITY_ORDER.filter((r) => usePool.some((f) => f.rarity === r));
   const total = avail.reduce((a, r) => a + Math.max(0, weights[r] || 0), 0) || 1;
   let roll = rng() * total;
   let rarity = avail[0];
@@ -169,19 +223,21 @@ export function rollFish({ spotId, rodLevel = 1, baitId = 'worm', rng = Math.ran
     roll -= Math.max(0, weights[r] || 0);
     if (roll <= 0) { rarity = r; break; }
   }
-  const cands = pool.filter((f) => f.rarity === rarity);
+  const cands = usePool.filter((f) => f.rarity === rarity);
   const def = pick(rng, cands);
-  const rod = rodOf(rodLevel);
+  const rod = partsObj.rod || partOf('rod1');
   const bait = baitOf(baitId);
   const bias = 1 + rod.big * 2.1 + bait.big * 1.5 + Math.max(0, Math.min(1, distanceT)) * 0.35;
   const sizeT = Math.min(1, Math.pow(rng(), 1 / bias));
   const cm = Math.round((def.minCm + (def.maxCm - def.minCm) * Math.pow(sizeT, 1.35)) * 10) / 10;
   const kg = Math.round((def.minKg + (def.maxKg - def.minKg) * Math.pow(sizeT, 1.6)) * 1000) / 1000;
-  return { def, rarity, sizeT, cm, kg, value: catchValue(def, sizeT) };
+  return {
+    def, rarity, sizeT, cm, kg, value: catchValue(def, sizeT),
+    difficulty: fightDifficulty(baitId, rarity, sizeT, score),
+  };
 }
 
 /* ────────────────────────────── 포획·도감 ────────────────────────────── */
-// 물고기를 가방에 넣는다. 가방이 가득 차면 자동으로 판매한다.
 export function addCatch(save, item, now = 0) {
   const def = fishOf(item.id);
   if (!def) return { ok: false };
@@ -199,9 +255,7 @@ export function addCatch(save, item, now = 0) {
   save.stats.biggestCm = Math.max(save.stats.biggestCm, item.cm);
   save.stats.bestValue = Math.max(save.stats.bestValue, item.value);
 
-  const caught = {
-    id: def.id, cm: item.cm, kg: item.kg, value: item.value, rarity: def.rarity, at: now,
-  };
+  const caught = { id: def.id, cm: item.cm, kg: item.kg, value: item.value, rarity: def.rarity, at: now };
   let autoSold = 0;
   if (save.bag.length >= TUNING.BAG_SIZE) {
     autoSold = caught.value;
@@ -214,9 +268,7 @@ export function addCatch(save, item, now = 0) {
   return { ok: true, record, autoSold, bagFull: save.bag.length >= TUNING.BAG_SIZE, entry, caught };
 }
 
-export function bagValue(save) {
-  return save.bag.reduce((a, it) => a + it.value, 0);
-}
+export function bagValue(save) { return save.bag.reduce((a, it) => a + it.value, 0); }
 
 export function sellFromBag(save, index) {
   if (index < 0 || index >= save.bag.length) return null;
@@ -238,26 +290,25 @@ export function sellAll(save) {
   return { total, n };
 }
 
-/* ────────────────────────────── 상점 ────────────────────────────── */
-const UPGRADE_LISTS = { rod: RODS, reel: REELS, line: LINES };
-const UPGRADE_NAMES = { rod: '낚싯대', reel: '릴', line: '낚싯줄' };
+/* ────────────────────────────── 상점: 부품 ────────────────────────────── */
+export function ownsPart(save, partId) { return Array.isArray(save.parts) && save.parts.includes(partId); }
 
-export function upgradeInfo(save, kind) {
-  const list = UPGRADE_LISTS[kind];
-  if (!list) return null;
-  const lv = save.upgrades[kind] || 1;
-  const next = kind === 'rod' ? nextRod(lv) : kind === 'reel' ? nextReel(lv) : nextLine(lv);
-  return { kind, label: UPGRADE_NAMES[kind], current: list[lv - 1], next, max: !next };
+export function buyPart(save, partId) {
+  const part = partOf(partId);
+  if (!part) return { ok: false, reason: 'invalid' };
+  if (ownsPart(save, partId)) return { ok: false, reason: 'owned' };
+  if (save.gold < part.cost) return { ok: false, reason: 'gold', need: part.cost - save.gold };
+  save.gold -= part.cost;
+  save.parts.push(partId);
+  save.equipped[part.slot] = partId;
+  return { ok: true, part, spent: part.cost, equipped: true };
 }
 
-export function buyUpgrade(save, kind) {
-  const info = upgradeInfo(save, kind);
-  if (!info) return { ok: false, reason: 'invalid' };
-  if (!info.next) return { ok: false, reason: 'max' };
-  if (save.gold < info.next.cost) return { ok: false, reason: 'gold', need: info.next.cost - save.gold };
-  save.gold -= info.next.cost;
-  save.upgrades[kind] = info.next.lv;
-  return { ok: true, item: info.next, spent: info.next.cost };
+export function equipPart(save, partId) {
+  const part = partOf(partId);
+  if (!part || !ownsPart(save, partId)) return { ok: false, reason: 'notOwned' };
+  save.equipped[part.slot] = partId;
+  return { ok: true, part };
 }
 
 export function buyBait(save, baitId, qty = 1) {
@@ -286,7 +337,7 @@ export function selectBait(save, baitId) {
   return true;
 }
 
-function consumeBait(save) {
+export function consumeBait(save) {
   const bait = BAIT_BY_ID[save.bait] || BAITS[0];
   if (bait.free) return { id: bait.id, fallback: false };
   if ((save.baits[bait.id] || 0) > 0) {
@@ -297,57 +348,180 @@ function consumeBait(save) {
   return { id: 'worm', fallback: true };
 }
 
-export function unlockSpot(save, spotId) {
-  const spot = SPOT_BY_ID[spotId];
-  if (!spot) return { ok: false, reason: 'invalid' };
-  if (save.unlocked.includes(spotId)) return { ok: true, owned: true };
-  if (save.gold < spot.unlockCost) return { ok: false, reason: 'gold', need: spot.unlockCost - save.gold };
-  save.gold -= spot.unlockCost;
-  save.unlocked.push(spotId);
-  return { ok: true, spent: spot.unlockCost };
+/* ────────────────────────────── 상점: 사료·보트 ────────────────────────────── */
+export function buyFeed(save, feedId, qty = 1) {
+  const feed = FEED_BY_ID[feedId];
+  if (!feed) return { ok: false, reason: 'invalid' };
+  const count = Math.max(1, Math.min(99, qty | 0));
+  const cost = feed.cost * count;
+  if (save.gold < cost) return { ok: false, reason: 'gold', need: cost - save.gold };
+  save.gold -= cost;
+  save.feeds[feedId] = (save.feeds[feedId] || 0) + count;
+  return { ok: true, spent: cost, count: save.feeds[feedId] };
 }
 
-export function travelTo(save, spotId) {
-  if (!SPOT_BY_ID[spotId]) return false;
-  if (!save.unlocked.includes(spotId)) return false;
-  save.spot = spotId;
+export function ownsBoat(save, boatId) {
+  if (boatId === 'rowboat') return true;          // 선착장의 삭은 나룻배는 누구나 쓸 수 있다
+  return Array.isArray(save.boats) && save.boats.includes(boatId);
+}
+
+export function buyBoat(save, boatId) {
+  const boat = BOAT_BY_ID[boatId];
+  if (!boat) return { ok: false, reason: 'invalid' };
+  if (ownsBoat(save, boatId)) return { ok: false, reason: 'owned' };
+  if (save.gold < boat.cost) return { ok: false, reason: 'gold', need: boat.cost - save.gold };
+  save.gold -= boat.cost;
+  save.boats.push(boatId);
+  return { ok: true, boat, spent: boat.cost };
+}
+
+/* ────────────────────────────── 아쿠아리움 ────────────────────────────── */
+export function aquariumCapacity(save) { return AQUARIUM.capacity - save.aquarium.fish.length; }
+
+export function aquariumValue(save) {
+  return save.aquarium.fish.reduce((a, it) => a + (FISH_BY_ID[it.id] ? catchValue(FISH_BY_ID[it.id], Math.min(1, it.cm / FISH_BY_ID[it.id].maxCm)) : 0), 0);
+}
+
+// 분당 골드 (포만감 100 기준)
+export function aquariumRate(save) {
+  const base = save.aquarium.fish.reduce((a, it) => {
+    const def = FISH_BY_ID[it.id];
+    if (!def) return a;
+    return a + def.price * AQUARIUM.incomePerMinute;
+  }, 0);
+  return base * (save.aquarium.fullness / 100);
+}
+
+export function addToAquarium(save, bagIndex, now = 0) {
+  if (save.aquarium.fish.length >= AQUARIUM.capacity) return { ok: false, reason: 'full' };
+  if (bagIndex < 0 || bagIndex >= save.bag.length) return { ok: false, reason: 'bag' };
+  const [it] = save.bag.splice(bagIndex, 1);
+  save.aquarium.fish.push({ id: it.id, cm: it.cm, kg: it.kg, at: now });
+  return { ok: true, item: it };
+}
+
+export function removeFromAquarium(save, tankIndex) {
+  if (tankIndex < 0 || tankIndex >= save.aquarium.fish.length) return { ok: false, reason: 'tank' };
+  if (save.bag.length >= TUNING.BAG_SIZE) return { ok: false, reason: 'bagFull' };
+  const [it] = save.aquarium.fish.splice(tankIndex, 1);
+  const def = FISH_BY_ID[it.id];
+  save.bag.push({
+    id: it.id, cm: it.cm, kg: it.kg,
+    value: catchValue(def, Math.min(1, it.cm / def.maxCm)),
+    rarity: def.rarity, at: Date.now(),
+  });
+  return { ok: true, item: it };
+}
+
+// 시간 경과: 포만감 감소 + 수입 적립 (최대 8시간)
+export function updateAquarium(save, now = Date.now()) {
+  const aq = save.aquarium;
+  const last = aq.lastAt || now;
+  const hours = Math.max(0, Math.min(AQUARIUM.maxCollectHours, (now - last) / 3600000));
+  aq.lastAt = now;
+  if (hours <= 0) return { gained: 0, decayed: 0 };
+  const avgFull = Math.max(0, aq.fullness - (AQUARIUM.decayPerHour * hours) / 2) / 100;
+  const base = aq.fish.reduce((a, it) => {
+    const def = FISH_BY_ID[it.id];
+    return a + (def ? def.price * AQUARIUM.incomePerMinute : 0);
+  }, 0);
+  const gained = base * avgFull * hours * 60;
+  aq.pendingGold = Math.min(9e9, aq.pendingGold + gained);
+  aq.fullness = Math.max(0, aq.fullness - AQUARIUM.decayPerHour * hours);
+  return { gained, decayed: AQUARIUM.decayPerHour * hours };
+}
+
+export function collectAquarium(save, now = Date.now()) {
+  updateAquarium(save, now);
+  const gold = Math.floor(save.aquarium.pendingGold);
+  if (gold <= 0) return { ok: false, gold: 0 };
+  save.aquarium.pendingGold -= gold;
+  save.gold += gold;
+  save.stats.goldEarned += gold;
+  return { ok: true, gold };
+}
+
+export function feedAquarium(save, feedId, now = Date.now()) {
+  const feed = FEED_BY_ID[feedId];
+  if (!feed) return { ok: false, reason: 'invalid' };
+  if (!save.aquarium.fish.length) return { ok: false, reason: 'empty' };
+  if ((save.feeds[feedId] || 0) <= 0) return { ok: false, reason: 'none' };
+  updateAquarium(save, now);
+  save.feeds[feedId] -= 1;
+  save.aquarium.fullness = Math.min(100, save.aquarium.fullness + feed.fullness);
+  let grew = 0;
+  for (const it of save.aquarium.fish) {
+    const def = FISH_BY_ID[it.id];
+    if (!def) continue;
+    const before = it.cm;
+    it.cm = Math.min(def.maxCm, it.cm + (def.maxCm - it.cm) * feed.grow);
+    it.kg = Math.min(def.maxKg, it.kg + (def.maxKg - it.kg) * feed.grow * 0.8);
+    if (it.cm > before) grew++;
+  }
+  save.aquarium.fed += 1;
+  return { ok: true, feed, fullness: save.aquarium.fullness, grew };
+}
+
+/* ────────────────────────────── 빠른 이동 ────────────────────────────── */
+export function travelToPOI(save, poiId, now = 0) {
+  const poi = POI_BY_ID[poiId];
+  if (!poi) return { ok: false, reason: 'invalid' };
+  save.pos = { x: poi.x, z: poi.z, yaw: poi.yaw };
+  if (!save.visited.includes(poiId)) save.visited.push(poiId);
+  return { ok: true, poi };
+}
+
+export function visitPOI(save, poiId) {
+  if (!POI_BY_ID[poiId]) return false;
+  if (save.visited.includes(poiId)) return false;
+  save.visited.push(poiId);
   return true;
 }
 
-export function canUseSpot(save, spotId) {
-  return !!SPOT_BY_ID[spotId] && save.unlocked.includes(spotId);
-}
-
 /* ────────────────────────────── 파이팅 밸런스 ────────────────────────────── */
-export function fightParams(def, sizeT, save) {
+export function fightParams(def, sizeT, save, { biome = null, difficulty = 1, biomeScore = null, kg = 0 } = {}) {
   const rar = RARITIES[def.rarity] || RARITIES.common;
-  const rod = rodOf(save.upgrades.rod);
-  const line = lineOf(save.upgrades.line);
-  const reel = reelOf(save.upgrades.reel);
-  const strength = Math.max(0.2, (def.strength || 0.4) + sizeT * 0.18 + rar.idx * 0.02);
+  const parts = equippedParts(save);
+  const score = biomeScore == null ? (biome ? affinityScore(save.equipped, biome) : 0) : biomeScore;
+  const eff = affinityEffects(score);
+  const strength = Math.max(0.2, ((def.strength || 0.4) + sizeT * 0.18 + rar.idx * 0.02) * difficulty);
+
+  // ── 낚싯대 힘 대 물고기 무게 ──
+  const capacity = rodCapacity(parts.rod, parts.line);
+  const overload = capacity > 0 ? Math.max(0, (kg || 0) / capacity) : 0;
+  const powerShort = !!(def.requires && def.requires.rodPower && (parts.rod.power || 0) < def.requires.rodPower);
+  const needStronger = overload > 0.2 || powerShort;
+
+  const limitPenalty = Math.min(0.24, overload * 0.07 + (powerShort ? 0.18 : 0));
+  const tensionMult = eff.tension * (1 + Math.min(3, overload) * 0.85 + (powerShort ? 0.9 : 0));
+  const wobble = eff.wobble + Math.min(0.3, overload * 0.09) + (powerShort ? 0.16 : 0);
+  const speedMult = (1 / (1 + Math.min(2.5, overload) * 0.6)) * (powerShort ? 0.55 : 1);
+
   return {
     strength,
     stamina: 1,
-    limit: Math.min(0.995, line.limit + rod.maxTension),
-    reelGain: TUNING.REEL_GAIN * (1 - reel.control),
-    speed: reel.speed,
-    lineName: line.name,
+    limit: Math.min(0.995, (parts.line.limit + (parts.rod.maxTension || 0)) - limitPenalty),
+    reelGain: TUNING.REEL_GAIN * (1 - parts.reel.control),
+    speed: parts.reel.speed * eff.reelSpeed * speedMult,
+    lineName: parts.line.name,
+    wobble,
+    tensionMult,
+    effects: eff,
+    score,
+    capacity,
+    overload,
+    needStronger,
+    powerShort,
+    kg: kg || 0,
+    rodName: parts.rod.name,
   };
 }
 
 /* ────────────────────────────── 낚시 세션 ────────────────────────────── */
 export class FishingSession {
-  /**
-   * @param {object} opts
-   * @param {object} opts.save 세이브 객체(직접 변형됨)
-   * @param {string} [opts.spotId]
-   * @param {() => number} [opts.rng]
-   * @param {() => number} [opts.now] ms 시계
-   */
-  constructor({ save, spotId = null, rng = Math.random, now = () => Date.now(), tuning = TUNING } = {}) {
+  constructor({ save, biome = 'lake', rng = Math.random, now = () => Date.now(), tuning = TUNING } = {}) {
     this.save = save;
-    this.spotId = spotId || save.spot;
-    this.spot = spotOf(this.spotId);
+    this.biome = biomeOf(biome);
     this.rng = rng;
     this.now = now;
     this.tuning = tuning;
@@ -357,9 +531,15 @@ export class FishingSession {
     this.casts = 0;
   }
 
-  get rod() { return rodOf(this.save.upgrades.rod); }
-  get reel() { return reelOf(this.save.upgrades.reel); }
-  get line() { return lineOf(this.save.upgrades.line); }
+  get parts() { return equippedParts(this.save); }
+  get score() { return affinityScore(this.save.equipped, this.biome.id); }
+  get effects() { return affinityEffects(this.score); }
+
+  setBiome(biome) {
+    if (this.phase !== PHASE.IDLE) return false;
+    this.biome = biomeOf(biome);
+    return true;
+  }
 
   reset() {
     this.power = 0;
@@ -369,7 +549,6 @@ export class FishingSession {
     this.biteT = 0;
     this.biteDelay = 0;
     this.nibbleIn = 0;
-    this.nibbleAt = 0;
     this.tension = 0;
     this.progress = 0;
     this.stamina = 1;
@@ -383,7 +562,13 @@ export class FishingSession {
     this.result = null;
     this.baitId = 'worm';
     this.baitFallback = false;
-    this.castSeen = false;
+    this.wobble = 0;
+    this.tensionMult = 1;
+    this.reelSpeed = 1;
+    this.needStronger = false;
+    this.powerShort = false;
+    this.capacity = 0;
+    this.overload = 0;
   }
 
   emit(type, data = {}) {
@@ -392,13 +577,8 @@ export class FishingSession {
     return ev;
   }
 
-  drain() {
-    const out = this.events;
-    this.events = [];
-    return out;
-  }
+  drain() { const out = this.events; this.events = []; return out; }
 
-  /* ── 캐스팅 ── */
   startCharge() {
     if (this.phase !== PHASE.IDLE) return false;
     this.phase = PHASE.CHARGE;
@@ -424,28 +604,33 @@ export class FishingSession {
     this.baitId = bait.id;
     this.baitFallback = bait.fallback;
     this.power = power;
-    this.distance = 8 + power * (17 + this.rod.power * 11);
+    const rod = this.parts.rod;
+    this.distance = 9 + power * (18 + rod.power * 14);
     this.distanceT = Math.max(0, Math.min(1, (power - 0.15) / 0.85));
     this.castT = 0;
     this.phase = PHASE.CAST;
     this.save.stats.casts += 1;
     this.casts += 1;
-    const ev = this.emit('cast', { power, distance: this.distance, baitId: this.baitId, fallback: bait.fallback });
+    const ev = this.emit('cast', { power, distance: this.distance, baitId: this.baitId, fallback: bait.fallback, biome: this.biome.id });
     if (bait.fallback) this.emit('baitEmpty');
     return ev;
   }
 
-  /* ── 챔질 ── */
   hook() {
     if (this.phase !== PHASE.BITE) return { ok: false, reason: this.phase === PHASE.FIGHT ? 'already' : 'early' };
     const def = this.pendingDef;
     const sizeT = this.pendingT;
     this.fish = { def, sizeT };
-    const params = fightParams(def, sizeT, this.save);
+    const params = fightParams(def, sizeT, this.save, {
+      biome: this.biome.id, difficulty: this.pendingDifficulty || 1, biomeScore: this.score,
+      kg: (this.pending && this.pending.kg) || 0,
+    });
     this.limit = params.limit;
     this.reelGain = params.reelGain;
     this.reelSpeed = params.speed;
     this.strength = params.strength;
+    this.wobble = params.wobble;
+    this.tensionMult = params.tensionMult;
     this.tension = 0.34;
     this.progress = 4;
     this.stamina = 1;
@@ -458,14 +643,22 @@ export class FishingSession {
     this.surgeDur = 0;
     this.gapLeft = 0.5;
     this.phase = PHASE.FIGHT;
+    this.capacity = params.capacity;
+    this.overload = params.overload;
+    this.needStronger = params.needStronger;
+    this.powerShort = params.powerShort;
     this.emit('hook', { id: def.id, rarity: def.rarity });
+    if (this.needStronger) {
+      const msg = params.powerShort
+        ? '이 악어를 감당할 낚싯대 힘이 부족합니다! 심해 강화대 이상이 필요해요'
+        : `이 물고기는 ${Math.round((this.pending.kg || 0) * 10) / 10}kg — 더 강한 낚싯대가 필요합니다!`;
+      this.emit('stronger', { message: msg, kg: this.pending.kg, capacity: params.capacity });
+    }
     this.scheduleSurge();
-    return { ok: true, fish: def };
+    return { ok: true, fish: def, overloaded: this.needStronger };
   }
 
-  /* ── 입질 대기 스케줄 ── */
   scheduleSurge() {
-    // 다음 물고기 저항(달아나기) 예약
     const s = this.strength || 0.5;
     const durBase = 0.45 + 0.9 * this.rng();
     this.surgeDur = durBase * (0.8 + s * 0.7);
@@ -474,7 +667,6 @@ export class FishingSession {
     this.surgeLeft = 0;
   }
 
-  // 대기/입질 중 낚싯대를 거둬들인다
   retrieve() {
     if (this.phase !== PHASE.WAIT && this.phase !== PHASE.BITE) return false;
     this.phase = PHASE.IDLE;
@@ -491,10 +683,8 @@ export class FishingSession {
     return this.reelOn;
   }
 
-  /* ── 메인 업데이트 ── */
   update(dt) {
     if (!(dt > 0)) return;
-    // 고정 스텝으로 쪼개 계산 (프레임 드랍에도 동일한 결과)
     let left = Math.min(dt, 0.5);
     const step = 1 / 60;
     while (left > 1e-6) {
@@ -521,9 +711,11 @@ export class FishingSession {
           this.phase = PHASE.WAIT;
           this.waitT = 0;
           const bait = baitOf(this.baitId);
-          const base = this.spot.wait * (1 - bait.wait) * (1 - this.rod.power * 0.12);
+          const eff = this.effects;
+          const base = this.biome.wait * (1 - bait.wait) * (1 - this.parts.float.wait) * eff.wait;
           this.biteDelay = Math.max(T.WAIT_MIN, Math.min(T.WAIT_MAX, base * (0.55 + this.rng() * 1.15)));
           this.nibbleIn = this.rng() < T.NIBBLE_CHANCE ? rangeOf(this.rng, T.NIBBLE_MIN, T.NIBBLE_MAX) : Infinity;
+          this.hookWindow = T.HOOK_WINDOW * eff.window;
           this.emit('waitStart', { delay: this.biteDelay });
         }
         break;
@@ -538,18 +730,18 @@ export class FishingSession {
           }
         }
         if (this.waitT >= this.biteDelay) {
-          const spot = this.spot;
           this.pending = rollFish({
-            spotId: spot.id, rodLevel: this.save.upgrades.rod, baitId: this.baitId,
-            rng: this.rng, distanceT: this.distanceT,
+            biome: this.biome.id, parts: this.parts, baitId: this.baitId,
+            score: this.score, rng: this.rng, distanceT: this.distanceT,
           });
           this.pendingDef = this.pending.def;
           this.pendingT = this.pending.sizeT;
+          this.pendingDifficulty = this.pending.difficulty;
           const bigFish = (RARITIES[this.pending.rarity] || RARITIES.common).idx >= 2;
-          this.hookWindow = bigFish ? T.HOOK_WINDOW_BIG : T.HOOK_WINDOW;
+          this.hookWindow = (bigFish ? T.HOOK_WINDOW_BIG : T.HOOK_WINDOW) * this.effects.window;
           this.biteT = 0;
           this.phase = PHASE.BITE;
-          this.emit('bite', { window: this.hookWindow });
+          this.emit('bite', { window: this.hookWindow, rarity: this.pending.rarity });
         }
         break;
       }
@@ -560,10 +752,7 @@ export class FishingSession {
         }
         break;
       }
-      case PHASE.FIGHT: {
-        this.tickFight(dt);
-        break;
-      }
+      case PHASE.FIGHT: this.tickFight(dt); break;
       default: break;
     }
   }
@@ -571,7 +760,6 @@ export class FishingSession {
   tickFight(dt) {
     const T = this.tuning;
     this.fightT += dt;
-    // 물고기 저항 파형
     if (this.surgeLeft > 0) {
       this.surgeLeft -= dt;
       const p = 1 - Math.max(0, this.surgeLeft) / this.surgeDur;
@@ -587,31 +775,32 @@ export class FishingSession {
     }
 
     const reeling = this.reelOn;
-    const gain = (reeling ? this.reelGain : 0) + T.SURGE_TENSION * this.surgeAmp * (0.75 + 0.35 * (this.fish ? this.fish.sizeT : 0.5));
+    const gain = ((reeling ? this.reelGain : 0) + T.SURGE_TENSION * this.surgeAmp * (0.75 + 0.35 * (this.fish ? this.fish.sizeT : 0.5))) * this.tensionMult;
     const drain = reeling ? 0 : T.RELEASE_DRAIN;
-    this.tension += (gain - drain) * dt;
+    // 지역 상성이 나쁘면 장력이 일정하지 않고 흔들린다
+    const wob = this.wobble ? (Math.sin(this.fightT * 8.7) * 0.6 + Math.sin(this.fightT * 21.3 + 1.7) * 0.4) * this.wobble : 0;
+    this.tension += (gain - drain + wob) * dt;
     this.tension = Math.max(0, Math.min(1.08, this.tension));
 
-    // 진행도
     const zone = this.tension > 0.72 ? 0.82 : 1;
     const heavy = 1.22 - Math.min(1.15, this.strength || 0.5) * 0.5;
     const speed = T.PROGRESS_RATE * this.reelSpeed * heavy * (0.3 + 0.7 * (1 - this.surgeAmp)) * zone;
     this.progress += (reeling ? speed : -T.PROGRESS_BACK) * dt;
     this.progress = Math.max(0, Math.min(120, this.progress));
 
-    // 물고기 체력
     this.stamina = Math.max(0, this.stamina - T.STAMINA_RATE * dt * (reeling ? 1 : 0.25) * (1 - this.surgeAmp * 0.5));
 
-    // 줄 끊김
-    if (this.tension >= 0.999) { this.fail('snap', '줄이 끊어졌어요! 장력을 낮춰 감아 주세요'); return; }
+    if (this.tension >= 0.999) { this.fail('snap', this.needStronger ? '줄이 끊어졌어요! 더 강한 낚싯대가 필요합니다' : '줄이 끊어졌어요! 장력을 낮춰 감아 주세요'); return; }
     if (this.tension >= this.limit) {
       this.snapT += dt;
-      if (this.snapT >= T.TENSION_SNAP_TIME) { this.fail('snap', '줄이 끊어졌어요! 빨간 구간에서는 놓아 주세요'); return; }
+      if (this.snapT >= T.TENSION_SNAP_TIME) {
+        this.fail('snap', this.needStronger ? '낚싯대 힘이 부족해 줄이 끊어졌어요! 더 강한 낚싯대가 필요합니다' : '줄이 끊어졌어요! 빨간 구간에서는 놓아 주세요');
+        return;
+      }
     } else {
       this.snapT = Math.max(0, this.snapT - dt * 1.6);
     }
 
-    // 줄 처짐(바늘 빠짐)
     if (this.tension < T.SLACK_TENSION) {
       this.slackT += dt;
       if (this.slackT >= T.SLACK_LIMIT) { this.fail('slack', '줄이 너무 처져서 바늘이 빠졌어요'); return; }
@@ -624,6 +813,7 @@ export class FishingSession {
   }
 
   land() {
+    if (!this.fish) { this.fail('timeout', '물고기를 놓쳤어요'); return; }
     const { def, sizeT } = this.fish;
     const size = this.pending;
     const item = { id: def.id, cm: size.cm, kg: size.kg, value: size.value };
@@ -631,7 +821,8 @@ export class FishingSession {
     this.result = {
       phase: 'land', id: def.id, name: def.name, rarity: def.rarity,
       cm: size.cm, kg: size.kg, value: size.value, record: res.record,
-      autoSold: res.autoSold || 0, sizeT,
+      autoSold: res.autoSold || 0, sizeT, biome: this.biome.id, difficulty: this.pendingDifficulty || 1,
+      kg: size.kg, needStronger: this.needStronger, capacity: this.capacity,
     };
     this.phase = PHASE.LAND;
     this.reelOn = false;
@@ -647,7 +838,6 @@ export class FishingSession {
     this.emit('lost', this.result);
   }
 
-  // 결과 화면을 닫고 다시 던질 수 있게
   resetToIdle() {
     if (this.phase !== PHASE.LAND && this.phase !== PHASE.LOST) return false;
     this.phase = PHASE.IDLE;
@@ -662,7 +852,7 @@ export class FishingSession {
       power: this.power,
       distance: this.distance,
       tension: this.tension,
-      limit: this.limit || this.line.limit,
+      limit: this.limit || this.parts.line.limit,
       progress: Math.min(100, Math.max(0, this.progress)),
       stamina: this.stamina,
       reelOn: this.reelOn,
@@ -670,11 +860,16 @@ export class FishingSession {
       hookWindow: this.hookWindow || this.tuning.HOOK_WINDOW,
       fish: this.fish && this.fish.def ? { id: this.fish.def.id, rarity: this.fish.def.rarity } : null,
       result: this.result,
+      biome: this.biome.id,
+      score: this.score,
+      wobble: this.wobble,
+      needStronger: this.needStronger,
+      capacity: this.capacity,
     };
   }
 }
 
-/* ────────────────────────────── 편의 함수 ────────────────────────────── */
+/* ────────────────────────────── 표시 헬퍼 ────────────────────────────── */
 export function formatKg(kg) {
   if (kg >= 1000) return `${(kg / 1000).toFixed(2)}톤`;
   if (kg >= 100) return `${kg.toFixed(0)}kg`;
@@ -682,33 +877,29 @@ export function formatKg(kg) {
   if (kg >= 1) return `${kg.toFixed(2)}kg`;
   return `${kg.toFixed(3)}kg`;
 }
-export function formatCm(cm) {
-  return `${cm.toFixed(cm < 100 ? 1 : 0)}cm`;
-}
-export function formatGold(g) {
-  return Math.floor(g).toLocaleString('ko-KR');
-}
+export function formatCm(cm) { return `${cm.toFixed(cm < 100 ? 1 : 0)}cm`; }
+export { formatGold };
 
-// 도감 완성도
 export function codexProgress(save) {
   const total = FISH.length;
   const got = FISH.filter((f) => save.codex[f.id] && save.codex[f.id].n > 0).length;
   return { got, total, pct: Math.round((got / total) * 100) };
 }
 
-// 다음 목표(가장 싼 업그레이드/해금) 힌트
 export function nextGoal(save) {
   const cands = [];
-  for (const kind of ['rod', 'reel', 'line']) {
-    const info = upgradeInfo(save, kind);
-    if (info && info.next) cands.push({ type: 'upgrade', kind, label: `${UPGRADE_NAMES[kind]} ${info.next.name}`, cost: info.next.cost });
+  for (const p of PARTS) {
+    if (!ownsPart(save, p.id) && p.cost > 0) cands.push({ type: 'part', id: p.id, label: `${PART_SLOTS.find((s) => s.id === p.slot).name} ${p.name}`, cost: p.cost });
   }
-  for (const s of SPOTS) {
-    if (!save.unlocked.includes(s.id)) cands.push({ type: 'spot', id: s.id, label: `${s.name} 해금`, cost: s.unlockCost });
+  for (const b of BOATS) {
+    if (!ownsBoat(save, b.id) && b.cost > 0) cands.push({ type: 'boat', id: b.id, label: `${b.name} 구매`, cost: b.cost });
+  }
+  for (const f of FEEDS) {
+    if ((save.feeds[f.id] || 0) <= 0) cands.push({ type: 'feed', id: f.id, label: `${f.name} 사기`, cost: f.cost });
   }
   if (!cands.length) return null;
   cands.sort((a, b) => a.cost - b.cost);
   return cands[0];
 }
 
-export { TUNING, SPOTS, FISH, RODS, REELS, LINES, BAITS, RARITIES, SPOT_IDS };
+export { TUNING, FISH, PARTS, BAITS, FEEDS, BOATS, CARS, BIOMES, BIOME_IDS, RARITIES, POIS };

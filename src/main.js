@@ -1,35 +1,179 @@
-// 🎣 낚시의 섬 — 앱 진입점 (3D 씬 + 게임 로직 + UI 연결)
+// 🏝️ 낚시의 섬 — 앱 진입점: 오픈월드·1인칭·차·보트·낚시·상점·아쿠아리움·같이하기
+import * as THREE from '../vendor/three.module.js';
 import {
-  FishingSession, PHASE, loadSave, writeSave, clearSave, defaultSave,
-  sellFromBag, sellAll, buyUpgrade, buyBait, selectBait, unlockSpot, travelTo,
-  formatGold, baitCount,
+  SHOPS, SHOP_BY_ID, POIS, POI_BY_ID, BIOMES, CARS, BOATS, BOAT_BY_ID, FEEDS, BAITS,
+  AQUARIUM, TUNING, PART_SLOTS, partOf, affinityScore, fishOf, formatGold,
+} from './config.js';
+import {
+  loadSave, writeSave, clearSave, defaultSave, PHASE, FishingSession,
+  updateAquarium, collectAquarium, feedAquarium, addToAquarium, removeFromAquarium,
+  buyPart, equipPart, buyBait, selectBait, buyFeed, buyBoat, ownsBoat, baitCount,
+  sellFromBag, sellAll, addCatch, travelToPOI, visitPOI, aquariumRate, codexProgress,
 } from './sim.js';
-import { SPOT_BY_ID, spotOf, fishOf, BAIT_BY_ID } from './config.js';
-import { FishingScene } from './scene.js';
+import {
+  buildWorld, heightAt, groundHeightAt, fishingBiomeAt, placeNameAt,
+  createTankFishManager, isWater, waterDepth, WORLD_SIZE,
+} from './world.js';
+import { Player } from './player.js';
+import { Vehicle } from './vehicles.js';
+import { Net, MemoryHub } from './net.js';
 import { UI } from './ui.js';
 import { Sfx } from './audio.js';
+import { buildFish } from './models.js';
+import { buildAvatar, buildNameTag, buildCar, buildBoatModel } from './props.js';
 
 const nowMs = () => Date.now();
 const logger = console;
+const HALF = WORLD_SIZE / 2;
+const isTouch = typeof window !== 'undefined' && ('ontouchstart' in window || (navigator.maxTouchPoints || 0) > 0);
 
 /* ────────────────────────────── 상태 ────────────────────────────── */
 let save = loadSave(typeof localStorage !== 'undefined' ? localStorage : null, nowMs());
 save.lastSeenAt = nowMs();
 if (!save.startedAt) save.startedAt = nowMs();
+updateAquarium(save, nowMs());
 
 const ui = new UI(handlers());
 const sfx = new Sfx();
-let scene = null;
+let scene = null, camera = null, renderer = null, world = null;
+let player = null;
+let mode = 'foot';
 let session = null;
 let lastPhase = null;
-let lastTs = 0;
-let paused = false;
 let catchOpen = false;
 let audioReady = false;
 let resetArm = 0;
 let saveTimer = 0;
+let statusTimer = 0;
+let minimapTimer = 0;
+let aquaTimer = 0;
+let near = null;
+let paused = false;
+let lastTs = 0;
+let frameCount = 0;
+
+let car = null;
+const boats = new Map();
+let riding = null;          // Vehicle | null
+let cameraOrbit = 0;
+let bobber = null;
+let bobberState = 'off';    // off | cast | wait | bite | fight | land
+let bobberFrom = new THREE.Vector3();
+let bobberTarget = new THREE.Vector3();
+let fishShow = null;
+let ripple = null;
+let tankMgr = null;
+let tankLastSig = '';
+let net = null;
+let netFactory = null;
+let partyStatus = '';
+const remotes = new Map();
+
+const input = { moveX: 0, moveY: 0, lookX: 0, lookY: 0, jump: false, run: false, pedal: 0 };
+const keys = new Set();
+const joy = { active: false, id: null, x: 0, y: 0, cx: 0, cy: 0 };
+let look = { active: false, id: null, x: 0, y: 0 };
 
 const canvas = document.querySelector('#scene');
+
+/* ────────────────────────────── 시작 ────────────────────────────── */
+async function boot() {
+  ui.setGold(save.gold);
+  ui.setBagCount(save.bag.length);
+  ui.setSound(save.settings.sound !== false);
+  ui.setPhase(PHASE.IDLE);
+  if (isTouch) document.body.classList.add('touch');
+
+  ui.setLoading(8, '섬의 지형을 만드는 중…');
+  await tick();
+  try {
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: !isTouch, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(pixelRatioFor(save.settings.quality));
+    renderer.setSize(window.innerWidth, window.innerHeight, false);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.0;
+    scene = new THREE.Scene();
+    camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.1, 1100);
+  } catch (e) {
+    logger.error('3D 초기화 실패', e);
+    ui.setLoading(100, '3D를 시작할 수 없어요. 다른 브라우저로 열어 주세요.');
+    return;
+  }
+
+  ui.setLoading(24, '바다와 숲을 심는 중…');
+  await tick();
+  world = buildWorld(scene, { quality: save.settings.quality });
+  renderer.shadowMap.enabled = !!world.shadows;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+  ui.setLoading(52, '플레이어를 세우는 중…');
+  player = new Player({ x: save.pos.x, z: save.pos.z, yaw: save.pos.yaw });
+  cullSpawn();
+
+  // 탱크 물고기
+  tankMgr = createTankFishManager(world.tank);
+  tankMgr.sync(save.aquarium.fish);
+  world.tank.inner.userData.update = (t) => tankMgr.update(t);
+
+  // 차·보트
+  const carDef = CARS[0];
+  car = new Vehicle({ kind: 'car', id: carDef.id, def: carDef, model: world.carGroup, x: world.carGroup.position.x, z: world.carGroup.position.z, yaw: Math.PI });
+  for (const b of BOATS) {
+    const model = world.boatGroups[b.id];
+    if (!model) continue;
+    const v = new Vehicle({ kind: 'boat', id: b.id, def: b, model, x: model.position.x, z: model.position.z, yaw: model.rotation.y });
+    boats.set(b.id, v);
+    model.visible = ownsBoat(save, b.id);
+  }
+
+  buildBobber();
+  buildRipple();
+  drawMinimap();
+  ui.setPlace(placeNameAt(player.pos.x, player.pos.z), null, null, 0);
+
+  ui.setLoading(78, '낚시 도구를 챙기는 중…');
+  await tick();
+  applyQuality(save.settings.quality || 'auto');
+  bindInputs();
+  requestAnimationFrame((ts) => { lastTs = ts; frame(ts); });
+
+  setTimeout(() => {
+    ui.setLoading(100, '준비 완료!');
+    ui.finishLoading();
+    const hint = save.stats.casts === 0
+      ? '왼쪽 조이스틱으로 걸어 보세요 · 물가에서 🎣'
+      : `${placeNameAt(player.pos.x, player.pos.z)}에 도착했어요`;
+    setTimeout(() => ui.toast(hint, 'good'), 600);
+  }, 650);
+
+  document.addEventListener('pointerdown', initAudio, { once: true });
+  document.addEventListener('keydown', initAudio, { once: true });
+
+  const room = new URLSearchParams(location.search).get('room');
+  if (room) setTimeout(() => { ui.toast(`초대 링크로 들어왔어요 — 🤝 같이하기에서 ${room} 참가를 눌러 주세요`, 'good'); }, 1200);
+}
+
+const tick = () => new Promise((r) => setTimeout(r, 24));
+
+function cullSpawn() {
+  if (player.canStandAt(player.pos.x, player.pos.z, world.colliders)) return;
+  player.teleport(SPAWN_X, SPAWN_Z, Math.PI);
+}
+const SPAWN_X = 30, SPAWN_Z = 52;
+
+function pixelRatioFor(q) {
+  const dpr = window.devicePixelRatio || 1;
+  if (q === 'low') return 1;
+  if (q === 'high') return Math.min(2.5, dpr);
+  return Math.min(isTouch ? 1.35 : 2, dpr);
+}
+function applyQuality(q) {
+  if (!renderer) return;
+  renderer.setPixelRatio(pixelRatioFor(q));
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
+  if (camera) { camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix(); }
+}
 
 /* ────────────────────────────── 저장 ────────────────────────────── */
 function saveNow() {
@@ -37,9 +181,10 @@ function saveNow() {
   writeSave(typeof localStorage !== 'undefined' ? localStorage : null, save);
   ui.setGold(save.gold);
   ui.setBagCount(save.bag.length);
-  ui.setBait(save);
-  const goalSpot = spotOf(save.spot);
-  if (ui.el.spotGoal) ui.setSpot(goalSpot, save);
+}
+function rememberPos() {
+  if (mode !== 'foot' || !player) return;
+  save.pos = { x: +player.pos.x.toFixed(2), z: +player.pos.z.toFixed(2), yaw: +player.yaw.toFixed(3) };
 }
 
 /* ────────────────────────────── 오디오 ────────────────────────────── */
@@ -48,470 +193,1299 @@ function initAudio() {
   audioReady = true;
   sfx.init();
   sfx.setEnabled(save.settings.sound !== false);
-  if (save.settings.sound !== false) sfx.ambient(save.spot);
 }
-
-function vibrate(ms) {
-  try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) { /* noop */ }
-}
+function vibrate(ms) { try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) { /* noop */ } }
 
 /* ────────────────────────────── 입력 ────────────────────────────── */
+function bindInputs() {
+  canvas.addEventListener('pointerdown', onPointerDown);
+  window.addEventListener('pointermove', onPointerMove, { passive: false });
+  window.addEventListener('pointerup', onPointerUp);
+  window.addEventListener('pointercancel', onPointerUp);
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  window.addEventListener('keydown', (e) => {
+    const k = e.key.toLowerCase();
+    if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'shift'].includes(k)) {
+      keys.add(k); e.preventDefault();
+    }
+    if (e.code === 'Space') { input.jump = true; e.preventDefault(); }
+    if (k === 'e') interact();
+    if (k === 'f') { if (mode === 'fishing') actionDown(); else actionDown(); }
+    if (k === 'c') vehicleToggle();
+    if (k === 'm') openNamed('map');
+    if (k === 'b') openNamed('bag');
+    if (k === 'j') openNamed('party');
+    if (k === 'escape') { if (ui.isSheetOpen()) ui.closeSheet(true); else if (mode === 'fishing') exitFishing(); }
+  });
+  window.addEventListener('keyup', (e) => {
+    const k = e.key.toLowerCase();
+    keys.delete(k);
+    if (k === 'f' && mode === 'fishing') actionUp();
+  });
+  window.addEventListener('blur', () => { keys.clear(); input.moveX = 0; input.moveY = 0; });
+  window.addEventListener('resize', () => applyQuality(save.settings.quality || 'auto'));
+  document.addEventListener('visibilitychange', () => {
+    paused = document.hidden;
+    if (document.hidden) { rememberPos(); saveNow(); sfx.setReelLoop(false); }
+    else lastTs = 0;
+  });
+  window.addEventListener('pagehide', () => { rememberPos(); saveNow(); });
+}
+
+function onPointerDown(e) {
+  if (ui.isSheetOpen() || catchOpen) return;
+  initAudio();
+  const w = window.innerWidth, h = window.innerHeight;
+  const leftZone = e.pointerType === 'touch' && e.clientX < Math.min(w * 0.46, 260) && e.clientY > h * 0.38;
+  if (leftZone && mode !== 'car' && mode !== 'boat') {
+    joy.active = true; joy.id = e.pointerId;
+    const rect = ui.el.joystick.getBoundingClientRect();
+    joy.cx = rect.left + rect.width / 2;
+    joy.cy = rect.top + rect.height / 2;
+    updateJoystick(e.clientX, e.clientY);
+  } else {
+    look.active = true; look.id = e.pointerId;
+    look.x = e.clientX; look.y = e.clientY;
+  }
+}
+function onPointerMove(e) {
+  if (joy.active && e.pointerId === joy.id) { updateJoystick(e.clientX, e.clientY); e.preventDefault(); return; }
+  if (look.active && e.pointerId === look.id) {
+    const dx = e.clientX - look.x, dy = e.clientY - look.y;
+    look.x = e.clientX; look.y = e.clientY;
+    if (mode === 'car' || mode === 'boat') cameraOrbit -= dx * 0.0032;
+    else { input.lookX += dx; input.lookY += dy; }
+    e.preventDefault();
+  }
+}
+function onPointerUp(e) {
+  if (joy.active && e.pointerId === joy.id) {
+    joy.active = false; joy.id = null; joy.x = 0; joy.y = 0;
+    ui.el.stick.style.transform = 'translate(0px, 0px)';
+    return;
+  }
+  if (look.active && e.pointerId === look.id) { look.active = false; look.id = null; }
+}
+function updateJoystick(cx, cy) {
+  const max = 46;
+  let dx = cx - joy.cx, dy = cy - joy.cy;
+  const d = Math.hypot(dx, dy);
+  if (d > max) { dx = (dx / d) * max; dy = (dy / d) * max; }
+  joy.x = dx / max; joy.y = -dy / max;
+  ui.el.stick.style.transform = `translate(${dx}px, ${dy}px)`;
+}
+
+function axis() {
+  let mx = joy.x, my = joy.y;
+  if (keys.has('a') || keys.has('arrowleft')) mx -= 1;
+  if (keys.has('d') || keys.has('arrowright')) mx += 1;
+  if (keys.has('w') || keys.has('arrowup')) my += 1;
+  if (keys.has('s') || keys.has('arrowdown')) my -= 1;
+  return { mx: Math.max(-1, Math.min(1, mx)), my: Math.max(-1, Math.min(1, my)) };
+}
+
+/* ────────────────────────────── 핸들러 ────────────────────────────── */
 function handlers() {
   return {
-    onActionDown() {
-      if (ui.isSheetOpen() || catchOpen) return;
-      initAudio();
-      if (!session) return;
-      const phase = session.phase;
-      if (phase === PHASE.IDLE) {
-        session.startCharge();
-        sfx.click();
-      } else if (phase === PHASE.LAND || phase === PHASE.LOST) {
-        if (ui.el.catchModal.classList.contains('hidden')) {
-          session.resetToIdle();
-          scene.resetBobber();
-          session.startCharge();
-        }
-      } else if (phase === PHASE.BITE) {
-        const res = session.hook();
-        if (res && res.ok) {
-          scene.setFightView(true);
-          scene.setPhase(PHASE.FIGHT);
-          session.setReel(true);
-          sfx.setReelLoop(true);
-          vibrate(25);
-        }
-      } else if (phase === PHASE.FIGHT) {
-        session.setReel(true);
-      }
-    },
-    onActionUp() {
-      if (ui.isSheetOpen() || catchOpen) return;
-      const phase = session ? session.phase : PHASE.IDLE;
-      if (phase === PHASE.CHARGE) {
-        const ev = session.releaseCast();
-        if (ev) {
-          ui.setBait(save);
-          setPhaseUI(PHASE.CAST);
-        }
-      } else if (phase === PHASE.FIGHT) {
-        session.setReel(false);
-      }
-    },
-    onCancel() {
-      const phase = session ? session.phase : PHASE.IDLE;
-      if (phase === PHASE.CHARGE) {
-        session.cancelCharge();
-        sfx.click();
-      } else if (phase === PHASE.WAIT || phase === PHASE.BITE) {
-        session.retrieve();
-        scene.resetBobber();
-        ui.toast('낚싯대를 거둬들였어요');
-      }
-    },
-    onOpenBag() { initAudio(); sfx.click(); refreshShop(); },
-    onOpenBaits() { initAudio(); sfx.click(); ui.renderBaits(save); },
-    onOpenCodex() { initAudio(); sfx.click(); ui.renderCodex(save); },
-    onOpenMap() { initAudio(); sfx.click(); ui.renderMap(save); },
-    onOpenHelp() { initAudio(); ui.renderHelp(save); },
-    onToggleSound() {
-      initAudio();
-      save.settings.sound = !(save.settings.sound !== false);
-      sfx.setEnabled(save.settings.sound);
-      ui.setSound(save.settings.sound);
-      if (save.settings.sound) sfx.ambient(save.spot); else sfx.stopAmbient();
-      saveNow();
-      ui.toast(save.settings.sound ? '소리 켬 🔊' : '소리 끔 🔇');
-    },
-    onKeepCatch() {
-      closeCatch();
-      sfx.click();
-    },
-    onSellCaught() {
-      const res = session ? session.result : null;
-      if (res && res.autoSold) { closeCatch(); return; }
-      if (res && save.bag.length) {
-        const lastItem = save.bag[save.bag.length - 1];
-        if (lastItem && lastItem.id === res.id && lastItem.value === res.value) {
-          const it = sellFromBag(save, save.bag.length - 1);
-          if (it) {
-            sfx.coin();
-            ui.setGold(save.gold, true);
-            ui.toast(`+${formatGold(it.value)} G · 방금 잡은 물고기를 팔았어요`, 'good');
-          }
-        }
-      }
-      closeCatch();
-    },
-    onUpgrade(kind) {
-      initAudio();
-      const r = buyUpgrade(save, kind);
-      if (r.ok) {
-        sfx.upgrade();
-        ui.toast(`${r.item.name}(으)로 업그레이드!`, 'good');
-        saveNow();
-        refreshShop();
-      } else if (r.reason === 'max') {
-        ui.toast('이미 최고 등급이에요', 'warn');
-      } else if (r.reason === 'gold') {
-        ui.toast(`골드가 ${formatGold(r.need)} G 부족해요`, 'bad');
-        sfx.click();
-      }
-    },
-    onBuyBait(id, qty) {
-      initAudio();
-      const r = buyBait(save, id, qty);
-      if (r.ok) {
-        const bait = BAIT_BY_ID[id];
-        sfx.coin();
-        ui.setGold(save.gold, true);
-        if (qty === 1 && baitCount(save, id) === 1) {
-          selectBait(save, id);
-          ui.setBait(save);
-          ui.toast(`${bait.name}을(를) 샀어요. 바로 장착!`, 'good');
-        } else {
-          ui.toast(`${bait.name} ${qty}개 구입 (+${qty}개)`, 'good');
-        }
-        saveNow();
-        refreshShop();
-      } else if (r.reason === 'gold') {
-        ui.toast(`골드가 ${formatGold(r.need)} G 부족해요`, 'bad');
-      }
-    },
-    onSelectBait(id) {
-      initAudio();
-      if (selectBait(save, id)) {
-        ui.setBait(save);
-        saveNow();
-        sfx.click();
-        ui.toast(`${BAIT_BY_ID[id].name} 장착`, 'good');
-        refreshShop();
-      } else {
-        ui.toast('그 미끼가 없어요. 먼저 구매하세요', 'warn');
-      }
-    },
-    onSellBag(idx) {
-      const it = sellFromBag(save, idx);
-      if (!it) return;
-      sfx.coin();
-      ui.setGold(save.gold, true);
-      ui.toast(`+${formatGold(it.value)} G · ${fishOf(it.id)?.name || '물고기'} 판매`, 'good');
-      saveNow();
-      refreshShop();
-    },
-    onSellAll() {
-      const res = sellAll(save);
-      if (!res.n) { ui.toast('가방이 비어 있어요', 'warn'); return; }
-      sfx.coin();
-      ui.setGold(save.gold, true);
-      ui.toast(`${res.n}마리 판매 · +${formatGold(res.total)} G`, 'good');
-      saveNow();
-      refreshShop();
-    },
-    onUnlockSpot(id) {
-      const r = unlockSpot(save, id);
-      if (r.ok) {
-        travelTo(save, id);
-        applySpot(id);
-        sfx.upgrade();
-        ui.toast(`${SPOT_BY_ID[id].name} 해금! 출발~`, 'good');
-        saveNow();
-        ui.closeSheet();
-      } else if (r.reason === 'gold') {
-        ui.toast(`골드가 ${formatGold(r.need)} G 부족해요`, 'bad');
-      }
-    },
-    onTravel(id) {
-      if (travelTo(save, id)) {
-        applySpot(id);
-        sfx.click();
-        ui.toast(`${SPOT_BY_ID[id].name}에 도착!`, 'good');
-        saveNow();
-        ui.closeSheet();
-      }
-    },
-    onQuality(q) {
-      save.settings.quality = q;
-      applyQuality(q);
-      saveNow();
-      ui.toast(q === 'low' ? '화질 낮음' : q === 'high' ? '화질 높음' : '화질 자동', 'good');
-    },
-    onReset() {
-      const t = nowMs();
-      if (t - resetArm > 3500) {
-        resetArm = t;
-        ui.toast('한 번 더 누르면 모든 기록이 사라져요!', 'warn');
-        return;
-      }
-      resetArm = 0;
-      clearSave(typeof localStorage !== 'undefined' ? localStorage : null);
-      save = defaultSave();
-      save.startedAt = nowMs();
-      session = new FishingSession({ save, spotId: save.spot, now: nowMs });
-      scene.setSpot(save.spot);
-      ui.closeSheet();
-      ui.setSpot(spotOf(save.spot), save);
-      ui.setGold(save.gold);
-      ui.setBagCount(0);
-      ui.setBait(save);
-      ui.setPhase(PHASE.IDLE);
-      lastPhase = PHASE.IDLE;
-      ui.toast('새로운 낚시를 시작합니다 🎣', 'good');
-      saveNow();
-    },
-    onSheetClosed() { saveNow(); },
+    onActionDown: actionDown,
+    onActionUp: actionUp,
+    onInteract: interact,
+    onVehicle: vehicleToggle,
+    onJump: () => { input.jump = true; },
+    onPedal: (v) => { input.pedal = v; },
+    onOpen: openNamed,
+    onToggleSound: toggleSound,
+    onCatch: handleCatchChoice,
+    onSheetClosed: () => { saveNow(); },
+    onAction: handleAction,
   };
 }
 
-function refreshShop() {
-  if (ui.sheet === '상점 · 가방') ui.renderShop(save);
-  else if (ui.sheet === '미끼') ui.renderBaits(save);
-  else if (ui.sheet === '낚시터') ui.renderMap(save);
-  else if (ui.sheet === '물고기 도감') ui.renderCodex(save);
-  else ui.renderShop(save);
+function openNamed(name) {
+  initAudio(); sfx.click();
+  if (name === 'bag') { ui.renderBag(ctx()); return; }
+  if (name === 'codex') { ui.renderCodex(ctx()); return; }
+  if (name === 'map') { ui.renderMap(ctx()); return; }
+  if (name === 'party') { ui.renderParty(partyCtx()); return; }
+  if (name === 'menu') { ui.renderMenu(ctx()); return; }
 }
 
-function applyQuality(q) {
-  if (!scene) return;
-  const dpr = window.devicePixelRatio || 1;
-  const ratio = q === 'low' ? 1 : q === 'high' ? Math.min(2.5, dpr) : Math.min(2, dpr);
-  scene.renderer.setPixelRatio(ratio);
-  scene.renderer.setSize(window.innerWidth, window.innerHeight, false);
+function ctx() {
+  const biome = currentBiome();
+  return {
+    save, biome: biome ? biome.id : 'lake', world, player, ui,
+    drawMap: drawFullMap,
+  };
+}
+function partyCtx() {
+  return {
+    ...ctx(),
+    net: {
+      active: !!(net && net.active), code: net ? net.roomCode : '', role: net ? net.role : '',
+      status: partyStatus, players: net ? [...net.peers.values()].map((p) => ({ nick: p.nick, pid: p.pid })) : [],
+    },
+  };
 }
 
-function applySpot(id) {
-  const spot = spotOf(id);
-  scene.setSpot(id);
-  session = new FishingSession({ save, spotId: id, now: nowMs });
-  lastPhase = PHASE.IDLE;
-  ui.setSpot(spot, save);
+function toggleSound() {
+  initAudio();
+  save.settings.sound = !(save.settings.sound !== false);
+  sfx.setEnabled(save.settings.sound);
+  if (!save.settings.sound) sfx.stopAmbient();
+  else if (mode === 'fishing' && session) sfx.ambient(session.biome.id);
+  ui.setSound(save.settings.sound);
+  ui.toast(save.settings.sound ? '소리 켬 🔊' : '소리 끔 🔇');
+  saveNow();
+  if (ui.sheetKind === 'menu') ui.renderMenu(ctx());
+}
+
+/* ────────────────────────────── 낚시 ────────────────────────────── */
+function currentBiome() {
+  if (mode === 'fishing' && session) return session.biome;
+  if (mode === 'boat' && riding) {
+    const fx = Math.sin(riding.yaw), fz = Math.cos(riding.yaw);
+    for (let d = 2; d <= 40; d += 3) {
+      const b = fishingBiomeAt(riding.pos.x + fx * d, riding.pos.z + fz * d);
+      if (b) return BIOMES[b];
+    }
+    return null;
+  }
+  if (!player) return null;
+  const p = player.pos;
+  const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
+  for (let d = 3; d <= 26; d += 3) {
+    const b = fishingBiomeAt(p.x + fx * d, p.z + fz * d);
+    if (b) return BIOMES[b];
+  }
+  // 주변 물 탐색
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    for (let d = 4; d <= 22; d += 3) {
+      const b = fishingBiomeAt(p.x + Math.cos(a) * d, p.z + Math.sin(a) * d);
+      if (b) return BIOMES[b];
+    }
+  }
+  return null;
+}
+
+function canFishHere() {
+  if (mode === 'boat') return true;
+  if (!player) return false;
+  return player.nearWater(16);
+}
+
+function actionDown() {
+  if (ui.isSheetOpen() || catchOpen) return;
+  initAudio();
+  if (mode === 'foot' || mode === 'boat') {
+    if (!canFishHere()) { ui.toast('물가에 가까이 가야 낚시할 수 있어요', 'warn'); sfx.click(); return; }
+    enterFishing();
+    session.startCharge();
+    sfx.click();
+    return;
+  }
+  if (mode !== 'fishing' || !session) return;
+  const ph = session.phase;
+  if (ph === PHASE.IDLE) { if (!canFishHere()) { ui.toast('여기에는 물이 없어요', 'warn'); return; } session.startCharge(); sfx.click(); }
+  else if (ph === PHASE.BITE) {
+    const r = session.hook();
+    if (r && r.ok) { sfx.hook(); sceneShake(0.07); vibrate(25); sfx.setReelLoop(true); session.setReel(true); }
+  } else if (ph === PHASE.FIGHT) { session.setReel(true); }
+  else if (ph === PHASE.LAND || ph === PHASE.LOST) { session.resetToIdle(); ui.setPhase(PHASE.IDLE); }
+}
+
+function actionUp() {
+  if (ui.isSheetOpen() || catchOpen) return;
+  if (mode !== 'fishing' || !session) return;
+  const ph = session.phase;
+  if (ph === PHASE.CHARGE) releaseCast();
+  else if (ph === PHASE.FIGHT) { session.setReel(false); sfx.setReelLoop(false); }
+}
+
+function enterFishing() {
+  const fromBoat = mode === 'boat' && riding && riding.kind === 'boat';
+  if (!fromBoat) riding = null;
+  else { player.pos.x = riding.pos.x; player.pos.z = riding.pos.z; player.pos.y = riding.pos.y + 0.2; player.camY = riding.pos.y + 1.6; }
+  mode = 'fishing';
+  session = new FishingSession({ save, biome: currentBiome() ? currentBiome().id : 'lake', now: nowMs });
+  lastPhase = null;
+  ui.setMode('fishing');
   ui.setPhase(PHASE.IDLE);
-  ui.setBait(save);
-  scene.setFightView(false);
-  if (audioReady && save.settings.sound !== false) sfx.ambient(id);
-  save.spot = id;
+  ui.setPrompt(null);
+  if (save.settings.sound !== false && audioReady) sfx.ambient(session.biome.id);
+  input.moveX = 0; input.moveY = 0;
 }
 
-/* ────────────────────────────── 포획/실패 ────────────────────────────── */
-function setPhaseUI(phase) {
-  if (phase === lastPhase) return;
-  lastPhase = phase;
-  ui.setPhase(phase, session ? session.snapshot() : {});
-  scene.setPhase(phase);
+function exitFishing() {
+  if (mode !== 'fishing') return;
+  if (session && (session.phase === PHASE.WAIT || session.phase === PHASE.BITE)) session.retrieve();
+  session = null;
+  const backToBoat = riding && riding.kind === 'boat';
+  mode = backToBoat ? 'boat' : 'foot';
+  if (!backToBoat) riding = null;
+  ui.setMode(mode);
+  ui.setPhase(PHASE.IDLE);
+  resetBobber();
+  sfx.setReelLoop(false);
+  sfx.stopAmbient();
+  rememberPos();
+}
+
+function castLanding(maxDist) {
+  const isBoat = riding && riding.kind === 'boat';
+  const ox = isBoat ? riding.pos.x : player.pos.x;
+  const oz = isBoat ? riding.pos.z : player.pos.z;
+  const fx = isBoat ? Math.sin(riding.yaw) : -Math.sin(player.yaw);
+  const fz = isBoat ? Math.cos(riding.yaw) : -Math.cos(player.yaw);
+  let best = null;
+  for (let d = 5; d <= maxDist; d += 1.5) {
+    const x = ox + fx * d, z = oz + fz * d;
+    if (isWater(x, z) || waterDepth(x, z) > 0.2) {
+      best = { x, z, d, biome: fishingBiomeAt(x, z) || 'coral' };
+    }
+  }
+  return best;
+}
+
+function releaseCast() {
+  if (!session || session.phase !== PHASE.CHARGE) return;
+  const rod = partOf(save.equipped.rod) || partOf('rod1');
+  const bonus = riding && riding.kind === 'boat' ? (BOAT_BY_ID[riding.id]?.cast || 0) : 0;
+  const power = Math.max(0.12, Math.min(1, session.power));
+  const maxDist = 9 + power * (18 + rod.power * 14) * (1 + bonus);
+  const land = castLanding(maxDist + 4);
+  if (!land) {
+    session.cancelCharge();
+    ui.toast('던질 곳에 물이 없어요. 물 쪽을 바라보고 던져 주세요', 'warn');
+    sfx.click();
+    return;
+  }
+  session.setBiome(land.biome);
+  const ev = session.releaseCast();
+  if (!ev) return;
+  startBobber(land);
+  ui.setBait?.(save);
+  if (audioReady && save.settings.sound !== false) sfx.ambient(land.biome);
+  sfx.cast();
+}
+
+function buildBobber() {
+  bobber = new THREE.Group();
+  const top = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), new THREE.MeshStandardMaterial({ color: 0xff5a4a, roughness: 0.5 }));
+  top.scale.y = 0.8;
+  bobber.add(top);
+  const bottom = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), new THREE.MeshStandardMaterial({ color: 0xf7f2e0, roughness: 0.6 }));
+  bottom.scale.y = 0.8;
+  bottom.position.y = -0.1;
+  bobber.add(bottom);
+  const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.26, 5), new THREE.MeshBasicMaterial({ color: 0xffd34d }));
+  stick.position.y = 0.18;
+  bobber.add(stick);
+  bobber.visible = false;
+  scene.add(bobber);
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 0], 3));
+  const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0xe8f6ff, transparent: true, opacity: 0.55 }));
+  line.frustumCulled = false;
+  line.visible = false;
+  bobber.userData.line = line;
+  scene.add(line);
+}
+
+function buildRipple() {
+  ripple = new THREE.Mesh(
+    new THREE.RingGeometry(0.6, 0.9, 24),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6, side: THREE.DoubleSide, depthWrite: false }),
+  );
+  ripple.rotation.x = -Math.PI / 2;
+  ripple.visible = false;
+  scene.add(ripple);
+}
+function splashAt(x, z) {
+  if (!ripple) return;
+  ripple.position.set(x, 0.06, z);
+  ripple.scale.setScalar(0.6);
+  ripple.material.opacity = 0.7;
+  ripple.visible = true;
+}
+
+function startBobber(land) {
+  const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
+  const isBoat = riding && riding.kind === 'boat';
+  bobberFrom.set(
+    isBoat ? riding.pos.x + fx * 1.4 : player.pos.x + fx * 1.6 + Math.cos(player.yaw) * 0.4,
+    (isBoat ? 1.4 : player.pos.y + 1.5),
+    isBoat ? riding.pos.z + fz * 1.4 : player.pos.z + fz * 1.6 - Math.sin(player.yaw) * 0.4,
+  );
+  bobberTarget.set(land.x, 0.06, land.z);
+  bobberState = 'cast';
+  bobber.visible = true;
+  bobber.userData.line.visible = true;
+  bobber.position.copy(bobberFrom);
+}
+
+function resetBobber() {
+  bobberState = 'off';
+  if (bobber) { bobber.visible = false; bobber.userData.line.visible = false; }
+  if (ripple) ripple.visible = false;
+}
+
+function updateBobber(dt, snap) {
+  if (bobberState === 'off' || !bobber) return;
+  const t = performance.now() / 1000;
+  const line = bobber.userData.line;
+  if (bobberState === 'cast') {
+    const k = Math.min(1, (session ? session.castT / TUNING.CAST_TIME : 1));
+    bobber.position.lerpVectors(bobberFrom, bobberTarget, k);
+    bobber.position.y = bobberFrom.y + (bobberTarget.y - bobberFrom.y) * k + Math.sin(Math.PI * k) * 3.2;
+    if (k >= 1) { bobberState = 'wait'; splashAt(bobberTarget.x, bobberTarget.z); }
+  } else if (bobberState === 'wait' || bobberState === 'bite') {
+    const bite = bobberState === 'bite';
+    bobber.position.set(bobberTarget.x, 0.14 + Math.sin(t * 2.4) * 0.03 - (bite ? 0.24 : 0), bobberTarget.z);
+    if (bite && Math.floor(t * 6) % 2 === 0) splashAt(bobberTarget.x, bobberTarget.z);
+  } else if (bobberState === 'fight') {
+    const p = (snap ? snap.progress : 0) / 100;
+    const isBoat = riding && riding.kind === 'boat';
+    const ex = isBoat ? riding.pos.x : player.pos.x;
+    const ez = isBoat ? riding.pos.z : player.pos.z;
+    const tx = bobberTarget.x + (ex - bobberTarget.x) * Math.min(1, p * 0.9);
+    const tz = bobberTarget.z + (ez - bobberTarget.z) * Math.min(1, p * 0.9);
+    bobber.position.set(tx + Math.sin(t * 5.3) * 0.3 * (1 - p), 0.02, tz + Math.cos(t * 4.1) * 0.3 * (1 - p));
+    if (Math.random() < dt * 6) splashAt(bobber.position.x, bobber.position.z);
+  }
+  // 줄
+  const camPos = camera.position;
+  const dir = new THREE.Vector3();
+  camera.getWorldDirection(dir);
+  const right = new THREE.Vector3().crossVectors(dir, new THREE.Vector3(0, 1, 0)).normalize();
+  const lp = new THREE.Vector3().copy(camPos).addScaledVector(dir, 1.1).addScaledVector(right, 0.45);
+  lp.y -= 0.35;
+  const arr = line.geometry.attributes.position.array;
+  arr[0] = lp.x; arr[1] = lp.y; arr[2] = lp.z;
+  arr[3] = bobber.position.x; arr[4] = bobber.position.y; arr[5] = bobber.position.z;
+  line.geometry.attributes.position.needsUpdate = true;
+}
+
+function sceneShake(v) {
+  // 간단한 카메라 흔들림
+  if (!camera) return;
+  camera.userData.shake = Math.max(camera.userData.shake || 0, v);
+}
+
+function showFishJump(def, cm) {
+  if (fishShow) { scene.remove(fishShow.group); fishShow = null; }
+  const g = buildFish(def);
+  const s = Math.min(2.4, Math.max(0.7, cm / Math.max(20, def.maxCm) * 1.8));
+  g.scale.setScalar(s);
+  g.position.copy(bobber.position);
+  g.rotation.y = player ? player.yaw + Math.PI : 0;
+  scene.add(g);
+  fishShow = { group: g, t: 0, vy: 4 + s, base: bobber.position.clone() };
+}
+function updateFishShow(dt) {
+  if (!fishShow) return;
+  fishShow.t += dt;
+  const t = fishShow.t;
+  fishShow.group.position.y = fishShow.base.y + Math.max(0, fishShow.vy * t - 9 * t * t);
+  fishShow.group.rotation.z = Math.sin(t * 10) * 0.5;
+  fishShow.group.rotation.y += dt * 3.5;
+  if (t > 1.8) { scene.remove(fishShow.group); fishShow = null; }
+}
+
+/* ────────────────────────────── 이벤트 ────────────────────────────── */
+function handleEvents(events) {
+  for (const ev of events) {
+    switch (ev.type) {
+      case 'cast': break;
+      case 'baitEmpty': ui.toast('미끼를 다 써서 지렁이로 바꿨어요', 'warn'); break;
+      case 'nibble': sfx.nibble(); if (bobber) splashAt(bobber.position.x, bobber.position.z); break;
+      case 'bite':
+        bobberState = 'bite';
+        sfx.bite(); vibrate(40); sceneShake(0.05);
+        ui.toast('❗ 지금 챔질!', 'good');
+        break;
+      case 'waitStart': break;
+      case 'hook':
+        bobberState = 'fight';
+        sfx.hook(); sceneShake(0.06);
+        break;
+      case 'surge': sfx.surge(); sceneShake(0.02 + (ev.strength || 0) * 0.02); break;
+      case 'stronger':
+        ui.toast(ev.message || '더 강한 낚싯대가 필요합니다!', 'bad');
+        vibrate([20, 40, 20]);
+        sceneShake(0.08);
+        break;
+      case 'reelStart': sfx.setReelLoop(true); break;
+      case 'reelStop': sfx.setReelLoop(false); break;
+      case 'land': onLand(ev); break;
+      case 'autoSold': ui.toast(`가방이 가득 차 자동 판매 +${formatGold(ev.value)} G`, 'warn'); sfx.coin(); break;
+      case 'lost': onLost(ev); break;
+      case 'retrieve': resetBobber(); break;
+      default: break;
+    }
+  }
 }
 
 function onLand(res) {
   const def = fishOf(res.id);
   catchOpen = true;
-  scene.setFightView(false);
-  scene.showCatch(def, res.cm, res.rarity);
-  ui.setPhase(PHASE.LAND, session.snapshot());
-  lastPhase = PHASE.LAND;
-  ui.showCatch(res, def);
+  sfx.setReelLoop(false);
+  showFishJump(def, res.cm);
+  ui.showCatch(res, def, save);
+  if (res.needStronger) ui.toast('힘든 싸움이었어요! 더 강한 낚싯대가 있으면 쉽게 잡아요', 'warn');
   sfx.land(res.rarity);
-  if (res.rarity === 'legendary' || res.rarity === 'mythic') {
-    ui.flash();
-    scene.shake(0.12);
-    vibrate([30, 60, 80]);
-  } else {
-    vibrate(20);
-  }
+  if (res.rarity === 'legendary' || res.rarity === 'mythic') { vibrate([30, 60, 80]); sceneShake(0.12); }
+  else vibrate(20);
   ui.setBagCount(save.bag.length);
   ui.setGold(save.gold, !!res.autoSold);
   saveNow();
 }
 
-function closeCatch() {
-  catchOpen = false;
-  ui.hideCatch();
-  scene.hideCatch();
-  if (session) session.resetToIdle();
-  scene.resetBobber();
-  setPhaseUI(PHASE.IDLE);
-  ui.setBagCount(save.bag.length);
-  ui.setGold(save.gold);
-  saveNow();
-}
-
 function onLost(res) {
-  scene.setFightView(false);
   sfx.setReelLoop(false);
-  if (res.reason === 'snap') { sfx.snap(); scene.shake(0.1); vibrate([25, 40, 25]); }
+  if (res.reason === 'snap') { sfx.snap(); sceneShake(0.1); vibrate([25, 40, 25]); }
   else sfx.lost();
-  scene.resetBobber();
+  resetBobber();
+  bobberState = 'off';
   ui.toast(res.message || '아쉽게 놓쳤어요', 'bad');
-  ui.setPhase(PHASE.LOST, session.snapshot());
-  lastPhase = PHASE.LOST;
+  ui.setPhase(PHASE.LOST, session ? session.snapshot() : {});
   saveNow();
   setTimeout(() => {
     if (session && session.phase === PHASE.LOST && !catchOpen) {
       session.resetToIdle();
-      setPhaseUI(PHASE.IDLE);
+      ui.setPhase(PHASE.IDLE);
+      bobberState = 'off';
     }
-  }, 1700);
+  }, 1600);
 }
 
-/* ────────────────────────────── 이벤트 처리 ────────────────────────────── */
-function handleEvents(events) {
-  for (const ev of events) {
-    switch (ev.type) {
-      case 'cast':
-        scene.cast(ev.distance);
-        sfx.cast();
-        ui.setBait(save);
-        break;
-      case 'baitEmpty':
-        ui.toast('미끼를 다 써서 지렁이로 바꿨어요', 'warn');
-        break;
-      case 'nibble':
-        sfx.nibble();
-        if (scene) scene.splashAt(scene.getBobberPos().x, scene.getBobberPos().z, 0.25);
-        break;
-      case 'bite':
-        sfx.bite();
-        vibrate(35);
-        scene.shake(0.04);
-        break;
-      case 'hook':
-        sfx.hook();
-        scene.shake(0.07);
-        break;
-      case 'surge':
-        sfx.surge();
-        scene.shake(0.02 + (ev.strength || 0) * 0.02);
-        break;
-      case 'reelStart':
-        sfx.setReelLoop(true);
-        break;
-      case 'reelStop':
-        sfx.setReelLoop(false);
-        break;
-      case 'land':
-        onLand(ev);
-        break;
-      case 'autoSold':
-        ui.toast(`가방이 가득 차 자동 판매 +${formatGold(ev.value)} G`, 'warn');
+function handleCatchChoice(kind) {
+  const res = session ? session.result : null;
+  if (kind === 'sell' && res && !res.autoSold) {
+    const idx = save.bag.length - 1;
+    const it = save.bag[idx];
+    if (it && it.id === res.id && it.value === res.value) {
+      sellFromBag(save, idx);
+      sfx.coin();
+      ui.setGold(save.gold, true);
+      ui.toast(`+${formatGold(it.value)} G · ${fishOf(it.id).name} 판매`, 'good');
+    }
+  } else if (kind === 'tank' && res && !res.autoSold) {
+    const idx = save.bag.length - 1;
+    const it = save.bag[idx];
+    if (it && it.id === res.id && it.value === res.value) {
+      const r = addToAquarium(save, idx, nowMs());
+      if (r.ok) {
+        syncTank(true);
+        sfx.upgrade();
+        ui.toast(`${fishOf(it.id).name}을(를) 수조에 넣었어요!`, 'good');
         sfx.coin();
-        break;
-      case 'lost':
-        onLost(ev);
-        break;
-      case 'retrieve':
-        scene.resetBobber();
-        break;
-      default:
-        break;
+      } else {
+        ui.toast(r.reason === 'full' ? '수조가 가득 찼어요' : '수조에 넣지 못했어요', 'warn');
+      }
     }
   }
+  closeCatch();
 }
 
-/* ────────────────────────────── 루프 ────────────────────────────── */
-function frame(ts) {
-  requestAnimationFrame(frame);
-  if (!lastTs) lastTs = ts;
-  const dt = Math.min(0.06, Math.max(0, (ts - lastTs) / 1000));
-  lastTs = ts;
-  if (paused || !scene) return;
-
-  if (session && !catchOpen && !ui.isSheetOpen()) session.update(dt);
-  if (session) handleEvents(session.drain());
-
-  if (session) {
-    const snap = session.snapshot();
-    if (snap.phase !== lastPhase && !catchOpen) setPhaseUI(snap.phase);
-    if (snap.phase === PHASE.CHARGE) ui.setPower(snap.power);
-    if (snap.phase === PHASE.FIGHT) {
-      ui.setFight(snap);
-      scene.setTension(snap.tension);
-    }
-    scene.update(dt, snap);
-  } else {
-    scene.update(dt, {});
-  }
-  scene.render();
-
-  // 15초마다 자동 저장
-  saveTimer += dt;
-  if (saveTimer > 15) { saveTimer = 0; writeSave(typeof localStorage !== 'undefined' ? localStorage : null, save); }
-}
-
-/* ────────────────────────────── 시작 ────────────────────────────── */
-function boot() {
-  ui.setGold(save.gold);
-  ui.setSpot(spotOf(save.spot), save);
-  ui.setBait(save);
+function closeCatch() {
+  catchOpen = false;
+  ui.hideCatch();
+  if (fishShow) { scene.remove(fishShow.group); fishShow = null; }
+  if (session) { session.resetToIdle(); ui.setPhase(PHASE.IDLE); }
+  resetBobber();
+  bobberState = 'off';
   ui.setBagCount(save.bag.length);
-  ui.setSound(save.settings.sound !== false);
-  ui.setPhase(PHASE.IDLE);
+  ui.setGold(save.gold);
+  syncTank();
+  saveNow();
+}
 
-  ui.setLoading(12, '바다를 만드는 중…');
-  try {
-    scene = new FishingScene(canvas, { quality: save.settings.quality });
-  } catch (e) {
-    logger.error('3D 초기화 실패', e);
-    ui.setLoading(100, '3D를 시작할 수 없어요. 브라우저를 바꿔 보세요.');
+/* ────────────────────────────── 상호작용 ────────────────────────────── */
+function interactables() {
+  const list = [];
+  for (const s of SHOPS) list.push({ kind: 'shop', id: s.id, name: s.name, icon: s.icon, x: s.x, z: s.z, r: 9 });
+  list.push({ kind: 'tank', id: 'aquarium', name: '아쿠아리움 수조', icon: '🐠', x: 112, z: 40, r: 9.5 });
+  list.push({ kind: 'boats', id: 'dock', name: '보트 선착장', icon: '⛵', x: 166, z: 356, r: 34 });
+  if (car) list.push({ kind: 'car', id: 'pickup', name: '낡은 픽업트럭', icon: '🚗', x: car.pos.x, z: car.pos.z, r: 5 });
+  for (const [id, b] of boats) {
+    if (!ownsBoat(save, id)) continue;
+    list.push({ kind: 'boat', id, name: BOAT_BY_ID[id].name, icon: '⛵', x: b.pos.x, z: b.pos.z, r: 8 });
+  }
+  return list;
+}
+
+function findNear() {
+  if (!player || mode === 'car' || mode === 'boat' || mode === 'fishing') return null;
+  let best = null, bd = Infinity;
+  for (const it of interactables()) {
+    const d = Math.hypot(player.pos.x - it.x, player.pos.z - it.z);
+    if (d < it.r && d < bd) { bd = d; best = it; }
+  }
+  return best;
+}
+
+function interact() {
+  if (ui.isSheetOpen() || catchOpen) return;
+  if (mode === 'fishing') { exitFishing(); return; }
+  const it = findNear() || near;
+  if (!it) { ui.toast('가까이에 상호작용할 것이 없어요', 'warn'); return; }
+  sfx.click();
+  if (it.kind === 'shop') openShop(it.id);
+  else if (it.kind === 'tank') openAquarium();
+  else if (it.kind === 'boats') openBoatDock();
+  else if (it.kind === 'car') boardVehicle(car);
+  else if (it.kind === 'boat') boardVehicle(boats.get(it.id));
+}
+
+function openShop(id) {
+  const shop = SHOP_BY_ID[id];
+  if (!shop) return;
+  initAudio();
+  if (shop.kind === 'parts') ui.renderParts(ctx());
+  else if (shop.kind === 'bait') ui.renderBait(ctx());
+  else if (shop.kind === 'feed') ui.renderFeed(ctx());
+  else if (shop.kind === 'boat') ui.renderBoat(ctx());
+  else if (shop.kind === 'market') ui.renderMarket(ctx());
+  else if (shop.kind === 'aquarium') openAquarium();
+}
+
+function openAquarium() {
+  updateAquarium(save, nowMs());
+  syncTank();
+  ui.renderAquarium(ctx());
+}
+
+function openBoatDock() {
+  const owned = BOATS.filter((b) => ownsBoat(save, b.id));
+  const rows = owned.map((b) => {
+    const v = boats.get(b.id);
+    const d = v ? Math.round(Math.hypot(player.pos.x - v.pos.x, player.pos.z - v.pos.z)) : 0;
+    return `<div class="card">
+      <div class="card-head"><div class="card-icon">⛵</div>
+        <div class="card-title"><b>${b.name}</b><small>${Math.round(b.speed)} m/s · ${d}m 거리</small></div>
+        <button class="btn primary" data-act="board-boat" data-id="${b.id}">타기</button>
+      </div>
+    </div>`;
+  }).join('');
+  ui.openSheet('boats', '⛵ 보트 선착장', `
+    <div class="note">탈 보트를 고르세요. 바다로 나가 배 위에서 낚시할 수 있어요.</div>
+    <div class="grid">${rows || '<div class="empty">보트가 없어요. 보트 상점에서 구매하세요.</div>'}</div>
+    <div class="note">나룻배는 무료로 이용할 수 있습니다.</div>
+  `);
+}
+
+/* ────────────────────────────── 탑승 ────────────────────────────── */
+function boardVehicle(v) {
+  if (!v) return;
+  if (v.kind === 'boat' && !ownsBoat(save, v.id)) { ui.toast('아직 보유하지 않은 보트예요', 'warn'); return; }
+  riding = v;
+  mode = v.kind;
+  cameraOrbit = 0;
+  input.moveX = 0; input.moveY = 0;
+  ui.setMode(mode);
+  ui.setVehicle(v.def.name, 0);
+  ui.setPrompt(null);
+  sfx.upgrade();
+  ui.toast(`${v.def.name}에 탔어요`, 'good');
+  rememberPos();
+}
+
+function vehicleToggle() {
+  if (ui.isSheetOpen() || catchOpen) return;
+  if (mode === 'fishing') { exitFishing(); return; }
+  if (mode === 'car' || mode === 'boat') { exitVehicle(); return; }
+  const it = findNear() || near;
+  if (it && it.kind === 'car') boardVehicle(car);
+  else if (it && it.kind === 'boat') boardVehicle(boats.get(it.id));
+  else {
+    // 가까운 차/보트 자동 탐색
+    const cands = [car, ...boats.values()].filter((v) => v && (v.kind === 'car' || ownsBoat(save, v.id)));
+    let best = null, bd = 9;
+    for (const v of cands) {
+      const d = Math.hypot(player.pos.x - v.pos.x, player.pos.z - v.pos.z);
+      if (d < bd) { bd = d; best = v; }
+    }
+    if (best) boardVehicle(best);
+    else ui.toast('가까이에 탈 것이 없어요', 'warn');
+  }
+}
+
+function exitVehicle() {
+  if (!riding) return;
+  const v = riding;
+  const p = v.exitPoint(world.colliders);
+  if (v.kind === 'boat' && groundHeightAt(p.x, p.z) < -1.0) {
+    ui.toast('물 위에서는 내릴 수 없어요. 얕은 곳이나 선착장으로 붙여 주세요', 'warn');
     return;
   }
-  applyQuality(save.settings.quality || 'auto');
-  ui.setLoading(42, '낚시터를 고르는 중…');
-  scene.setSpot(save.spot);
-  session = new FishingSession({ save, spotId: save.spot, now: nowMs });
-
-  ui.setLoading(78, '물고기를 부르는 중…');
-  requestAnimationFrame((ts) => { lastTs = ts; frame(ts); });
-
-  setTimeout(() => {
-    ui.setLoading(100, '준비 완료!');
-    ui.finishLoading();
-    if (save.stats.casts === 0) {
-      setTimeout(() => ui.toast('길게 눌러 캐스팅! 찌가 잠기면 탭!', 'good'), 700);
-    } else {
-      const spot = spotOf(save.spot);
-      setTimeout(() => ui.toast(`${spot.name} · ${spot.sub}`, ''), 500);
-    }
-  }, 700);
-
-  document.addEventListener('pointerdown', initAudio, { once: true });
-  document.addEventListener('keydown', (e) => {
-    if (e.code === 'Space' && !e.repeat) {
-      if (ui.isSheetOpen()) return;
-      if (!e.target || e.target.id !== 'btn-action') handlersRef.current.onActionDown();
-    }
-  });
-  document.addEventListener('keyup', (e) => {
-    if (e.code === 'Space') handlersRef.current.onActionUp();
-  });
-  window.addEventListener('resize', () => { if (scene) scene.resize(); });
-  document.addEventListener('visibilitychange', () => {
-    paused = document.hidden;
-    if (document.hidden) {
-      writeSave(typeof localStorage !== 'undefined' ? localStorage : null, save);
-      sfx.setReelLoop(false);
-    } else {
-      lastTs = 0;
-    }
-  });
-  window.addEventListener('pagehide', () => writeSave(typeof localStorage !== 'undefined' ? localStorage : null, save));
-  window.addEventListener('beforeunload', () => writeSave(typeof localStorage !== 'undefined' ? localStorage : null, save));
+  v.speed = 0;
+  player.teleport(p.x, p.z, v.yaw + Math.PI);
+  mode = 'foot';
+  riding = null;
+  ui.setMode('foot');
+  ui.setVehicle('', 0);
+  sfx.click();
+  rememberPos();
 }
 
-const handlersRef = { current: null };
-const handlersImpl = handlers();
-handlersRef.current = handlersImpl;
+/* ────────────────────────────── 액션 ────────────────────────────── */
+function handleAction(act, data) {
+  initAudio();
+  const ref = () => {
+    if (ui.sheetKind === 'parts') ui.renderParts(ctx());
+    else if (ui.sheetKind === 'bait') ui.renderBait(ctx());
+    else if (ui.sheetKind === 'feed') ui.renderFeed(ctx());
+    else if (ui.sheetKind === 'boat') ui.renderBoat(ctx());
+    else if (ui.sheetKind === 'market') ui.renderMarket(ctx());
+    else if (ui.sheetKind === 'aquarium') ui.renderAquarium(ctx());
+    else if (ui.sheetKind === 'bag') ui.renderBag(ctx());
+    else if (ui.sheetKind === 'party') ui.renderParty(partyCtx());
+    else if (ui.sheetKind === 'menu') ui.renderMenu(ctx());
+    else if (ui.sheetKind === 'boats') openBoatDock();
+    else if (ui.sheetKind === 'map') ui.renderMap(ctx());
+    else if (ui.sheetKind === 'codex') ui.renderCodex(ctx());
+  };
 
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', boot);
-} else {
-  boot();
+  switch (act) {
+    case 'buy-part': {
+      const r = buyPart(save, data.id);
+      if (r.ok) { sfx.upgrade(); ui.setGold(save.gold, true); ui.toast(`${r.part.name} 구매·장착!`, 'good'); saveNow(); ref(); }
+      else if (r.reason === 'gold') { ui.toast(`골드가 ${formatGold(r.need)} G 부족해요`, 'bad'); }
+      else ui.toast('이미 보유한 부품이에요', 'warn');
+      break;
+    }
+    case 'equip-part': {
+      const r = equipPart(save, data.id);
+      if (r.ok) { sfx.click(); ui.toast(`${r.part.name} 장착`, 'good'); saveNow(); ref(); }
+      break;
+    }
+    case 'buy-bait': {
+      const qty = Number(data.qty || 1);
+      const r = buyBait(save, data.id, qty);
+      if (r.ok) { sfx.coin(); ui.setGold(save.gold, true); ui.toast(`${BAITS.find((b) => b.id === data.id)?.name || '미끼'} ${qty}개 구입`, 'good'); saveNow(); ref(); }
+      else if (r.reason === 'gold') ui.toast(`골드가 ${formatGold(r.need)} G 부족해요`, 'bad');
+      break;
+    }
+    case 'select-bait': {
+      if (selectBait(save, data.id)) { sfx.click(); ui.toast(`${BAITS.find((b) => b.id === data.id)?.name} 장착`, 'good'); saveNow(); ref(); }
+      else ui.toast('그 미끼가 없어요', 'warn');
+      break;
+    }
+    case 'buy-feed': {
+      const qty = Number(data.qty || 1);
+      const r = buyFeed(save, data.id, qty);
+      if (r.ok) { sfx.coin(); ui.setGold(save.gold, true); ui.toast(`${FEEDS.find((f) => f.id === data.id)?.name} ${qty}개 구입`, 'good'); saveNow(); ref(); }
+      else if (r.reason === 'gold') ui.toast(`골드가 ${formatGold(r.need)} G 부족해요`, 'bad');
+      break;
+    }
+    case 'buy-boat': {
+      const r = buyBoat(save, data.id);
+      if (r.ok) {
+        const v = boats.get(data.id);
+        if (v && v.model) v.model.visible = true;
+        sfx.upgrade(); ui.setGold(save.gold, true); ui.toast(`${r.boat.name} 구매! 선착장에서 타세요`, 'good'); saveNow(); ref();
+      } else if (r.reason === 'gold') ui.toast(`골드가 ${formatGold(r.need)} G 부족해요`, 'bad');
+      else ui.toast('이미 보유한 보트예요', 'warn');
+      break;
+    }
+    case 'sell-bag': {
+      const it = sellFromBag(save, Number(data.i));
+      if (it) { sfx.coin(); ui.setGold(save.gold, true); ui.toast(`+${formatGold(it.value)} G · ${fishOf(it.id)?.name} 판매`, 'good'); saveNow(); ref(); }
+      break;
+    }
+    case 'sell-all': {
+      const r = sellAll(save);
+      if (!r.n) { ui.toast('가방이 비어 있어요', 'warn'); break; }
+      sfx.coin(); ui.setGold(save.gold, true);
+      ui.toast(`${r.n}마리 판매 · +${formatGold(r.total)} G`, 'good');
+      saveNow(); ref();
+      break;
+    }
+    case 'tank-add': {
+      const r = addToAquarium(save, Number(data.i), nowMs());
+      if (r.ok) { syncTank(true); sfx.upgrade(); ui.toast(`${fishOf(r.item.id)?.name}을(를) 수조에 넣었어요`, 'good'); saveNow(); ref(); }
+      else ui.toast(r.reason === 'full' ? '수조가 가득 찼어요' : '넣지 못했어요', 'warn');
+      break;
+    }
+    case 'tank-remove': {
+      const r = removeFromAquarium(save, Number(data.i));
+      if (r.ok) { syncTank(true); sfx.click(); ui.toast('가방으로 꺼냈어요', 'good'); saveNow(); ref(); }
+      else ui.toast(r.reason === 'bagFull' ? '가방이 가득 찼어요' : '꺼내지 못했어요', 'warn');
+      break;
+    }
+    case 'collect-aq': {
+      const r = collectAquarium(save, nowMs());
+      if (r.ok) { sfx.coin(); ui.setGold(save.gold, true); ui.toast(`수조 수입 +${formatGold(r.gold)} G`, 'good'); saveNow(); ref(); }
+      else ui.toast('받을 수입이 아직 없어요', 'warn');
+      break;
+    }
+    case 'feed-aq': {
+      const r = feedAquarium(save, data.id, nowMs());
+      if (r.ok) {
+        sfx.coin();
+        ui.toast(`먹이를 줬어요 · 포만감 ${Math.round(r.fullness)}% · ${r.grew}마리 성장`, 'good');
+        spawnFeedAnim();
+        syncTank(true);
+        saveNow(); ref();
+      } else ui.toast(r.reason === 'empty' ? '수조에 물고기가 없어요' : '먹이가 없어요. 사료 상점에서 사세요', 'warn');
+      break;
+    }
+    case 'travel': {
+      const r = travelToPOI(save, data.id, nowMs());
+      if (r.ok) {
+        if (mode === 'fishing') exitFishing();
+        if (riding) { riding.speed = 0; riding = null; }
+        mode = 'foot';
+        ui.setMode('foot');
+        player.teleport(r.poi.x, r.poi.z, r.poi.yaw);
+        visitPOI(save, data.id);
+        ui.closeSheet();
+        sfx.upgrade();
+        ui.toast(`${r.poi.name}에 도착!`, 'good');
+        rememberPos(); saveNow();
+      }
+      break;
+    }
+    case 'board-boat': {
+      const v = boats.get(data.id);
+      if (v) { ui.closeSheet(); boardVehicle(v); }
+      break;
+    }
+    case 'party-host': startPartyHost(); break;
+    case 'party-join': startPartyJoin(); break;
+    case 'party-copy': copyInvite(); break;
+    case 'party-leave': leaveParty(); break;
+    case 'sound-on': if (!save.settings.sound) toggleSound(); break;
+    case 'sound-off': if (save.settings.sound) toggleSound(); break;
+    case 'quality': {
+      save.settings.quality = data.q;
+      applyQuality(data.q);
+      saveNow();
+      ui.toast(data.q === 'low' ? '화질 낮음' : data.q === 'high' ? '화질 높음' : '화질 자동', 'good');
+      ref();
+      break;
+    }
+    case 'reset': {
+      const t = nowMs();
+      if (t - resetArm > 3500) { resetArm = t; ui.toast('한 번 더 누르면 모든 기록이 사라져요!', 'warn'); return; }
+      resetArm = 0;
+      clearSave(typeof localStorage !== 'undefined' ? localStorage : null);
+      const old = save;
+      save = defaultSave();
+      save.startedAt = nowMs();
+      save.lastSeenAt = nowMs();
+      save.pos = { x: 30, z: 52, yaw: Math.PI };
+      Object.assign(old, save);          // 참조 유지
+      save = old;
+      player.teleport(30, 52, Math.PI);
+      ui.closeSheet();
+      ui.setGold(save.gold); ui.setBagCount(0); ui.setSound(true);
+      syncTank(true);
+      for (const [id, v] of boats) v.model.visible = ownsBoat(save, id);
+      ui.toast('새로운 낚시를 시작합니다 🏝️', 'good');
+      saveNow();
+      break;
+    }
+    default: break;
+  }
 }
 
-// 디버그/테스트용 (라이브에서 window.fishing 로 상태 확인 가능)
+function syncTank(force = false) {
+  if (!tankMgr) return;
+  const sig = save.aquarium.fish.map((f) => f.id + f.cm.toFixed(1)).join('|');
+  if (!force && sig === tankLastSig) return;
+  tankLastSig = sig;
+  tankMgr.sync(save.aquarium.fish);
+}
+
+function spawnFeedAnim() {
+  if (!world || !world.tank) return;
+  const pos = world.tank.group.position;
+  for (let i = 0; i < 14; i++) {
+    const flake = new THREE.Mesh(new THREE.SphereGeometry(0.05, 5, 4), new THREE.MeshBasicMaterial({ color: 0xffd38a }));
+    flake.position.set(pos.x + (Math.random() - 0.5) * 8, pos.y + 6.2, pos.z + (Math.random() - 0.5) * 3);
+    scene.add(flake);
+    const vy = 1 + Math.random();
+    flake.userData.drift = { vy, t: 0 };
+    feedFlakes.push(flake);
+  }
+}
+const feedFlakes = [];
+
+/* ────────────────────────────── 같이하기 ────────────────────────────── */
+function makeNet() {
+  return new Net({
+    transportFactory: netFactory || undefined,
+    onStatus: (s) => {
+      partyStatus = s;
+      if (ui.sheetKind === 'party') ui.renderParty(partyCtx());
+      ui.setPlace(placeNameAt(player.pos.x, player.pos.z), currentBiome()?.id || null,
+        currentBiome() ? affinityScore(save.equipped, currentBiome().id) : null, remotes.size);
+    },
+    onPeers: (peers) => syncRemotePeers(peers),
+    onError: (e) => { partyStatus = e.message || String(e); ui.toast(partyStatus, 'bad'); },
+  });
+}
+
+async function startPartyHost() {
+  const nick = readNick();
+  save.nick = nick; saveNow();
+  if (net && net.active) net.stop();
+  net = makeNet();
+  partyStatus = '방을 여는 중…';
+  ui.renderParty(partyCtx());
+  try {
+    const code = await net.host(nick);
+    partyStatus = '방이 열렸어요. 코드를 친구에게 알려 주세요!';
+    ui.toast(`같이하기 방 ${code}`, 'good');
+    ui.renderParty(partyCtx());
+    saveNow();
+  } catch (e) {
+    partyStatus = e.message;
+    ui.toast(e.message, 'bad');
+    ui.renderParty(partyCtx());
+  }
+}
+
+async function startPartyJoin() {
+  const nick = readNick();
+  save.nick = nick; saveNow();
+  const inputEl = document.querySelector('#code-input');
+  const code = inputEl ? inputEl.value : '';
+  if (net && net.active) net.stop();
+  net = makeNet();
+  partyStatus = '방을 찾는 중…';
+  ui.renderParty(partyCtx());
+  try {
+    await net.join(code, nick);
+    partyStatus = '방에 들어왔어요!';
+    ui.toast('같이하기 방에 들어왔어요', 'good');
+    ui.renderParty(partyCtx());
+    saveNow();
+  } catch (e) {
+    partyStatus = e.message;
+    ui.toast(e.message, 'bad');
+    ui.renderParty(partyCtx());
+  }
+}
+
+function readNick() {
+  const el = document.querySelector('#nick-input');
+  const v = el && el.value ? el.value.trim().slice(0, 10) : save.nick;
+  return v || '낚시꾼';
+}
+
+function copyInvite() {
+  if (!net || !net.active) return;
+  let link = '';
+  try { link = `${location.origin}${location.pathname}?room=${encodeURIComponent(net.roomCode)}`; } catch (e) { link = net.roomCode; }
+  const done = () => ui.toast(`초대 링크 복사됨: ${net.roomCode}`, 'good');
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(link).then(done).catch(() => ui.toast(`방 코드 ${net.roomCode}`, 'good'));
+  else ui.toast(`방 코드 ${net.roomCode}`, 'good');
+}
+
+function leaveParty() {
+  if (net) net.stop();
+  net = null;
+  partyStatus = '';
+  syncRemotePeers([]);
+  ui.toast('같이하기에서 나왔어요', 'good');
+  ui.renderParty(partyCtx());
+}
+
+function attachNet(external) {
+  net = external;
+  partyStatus = '연결됨';
+  ui.renderParty(partyCtx());
+}
+
+function syncRemotePeers(peers) {
+  const seen = new Set();
+  for (const p of peers) {
+    if (!p || !p.pid) continue;
+    seen.add(p.pid);
+    let r = remotes.get(p.pid);
+    if (!r) { r = createRemote(p.pid, p.nick); remotes.set(p.pid, r); }
+    if (p.nick && r.nick !== p.nick) { r.nick = p.nick; r.tag.material.map = makeTagTexture(p.nick); r.tag.material.needsUpdate = true; }
+    if (p.state) {
+      r.target.set(p.state.x || 0, p.state.y || 0, p.state.z || 0);
+      r.yawTarget = p.state.yaw || 0;
+      r.mode = p.state.mode || 'foot';
+      r.fishing = !!p.state.fish;
+      r.hasState = true;
+    }
+  }
+  for (const [pid, r] of remotes) {
+    if (!seen.has(pid)) { scene.remove(r.group); remotes.delete(pid); }
+  }
+  if (ui.sheetKind === 'party') ui.renderParty(partyCtx());
+}
+
+function makeTagTexture(text) {
+  if (typeof document === 'undefined') return null;
+  const cv = document.createElement('canvas');
+  cv.width = 256; cv.height = 72;
+  const c = cv.getContext('2d');
+  c.fillStyle = 'rgba(10,20,26,0.72)';
+  c.beginPath(); c.roundRect ? c.roundRect(4, 8, 248, 56, 16) : c.rect(4, 8, 248, 56); c.fill();
+  c.fillStyle = '#ffffff';
+  c.font = '700 34px system-ui, -apple-system, "Apple SD Gothic Neo", sans-serif';
+  c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.fillText(String(text).slice(0, 10), 128, 37);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createRemote(pid, nick) {
+  const group = new THREE.Group();
+  const hue = parseInt(pid.slice(0, 4), 36) % 360 || 200;
+  const shirt = `hsl(${hue}, 55%, 45%)`;
+  const avatar = buildAvatar({ shirt, pants: '#3a3f4a', hat: null });
+  group.add(avatar);
+  const tag = buildNameTag(nick || '낚시꾼');
+  group.add(tag);
+  const carModel = buildCar('pickup');
+  carModel.visible = false;
+  carModel.scale.setScalar(1);
+  group.add(carModel);
+  const boatModel = buildBoatModel('fisher');
+  boatModel.visible = false;
+  group.add(boatModel);
+  group.position.set(0, 0, 0);
+  scene.add(group);
+  return { pid, nick, group, avatar, tag, carModel, boatModel, target: new THREE.Vector3(), yawTarget: 0, mode: 'foot', fishing: false, hasState: false };
+}
+
+function updateRemotes(dt) {
+  for (const r of remotes.values()) {
+    if (!r.hasState) continue;
+    const k = Math.min(1, dt * 8);
+    r.group.position.lerp(r.target, k);
+    const dy = ((r.yawTarget - r.group.rotation.y + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+    r.group.rotation.y += dy * k;
+    const inCar = r.mode === 'car';
+    const inBoat = r.mode === 'boat';
+    r.avatar.visible = !inCar && !inBoat;
+    r.carModel.visible = inCar;
+    r.boatModel.visible = inBoat;
+    r.tag.position.y = inCar ? 2.6 : inBoat ? 3.2 : 2.15;
+    if (r.avatar.visible) {
+      r.avatar.rotation.y = r.fishing ? Math.PI : 0;
+      r.avatar.position.y = r.fishing ? 0.02 : 0;
+    }
+  }
+}
+
+/* ────────────────────────────── 미니맵 ────────────────────────────── */
+function drawMinimap() {
+  const cv = ui.el.minimap;
+  const g = cv.getContext('2d');
+  if (!g || !world || !world.minimap) return;
+  const S = cv.width;
+  g.clearRect(0, 0, S, S);
+  g.save();
+  g.beginPath(); g.arc(S / 2, S / 2, S / 2 - 2, 0, Math.PI * 2); g.clip();
+  g.drawImage(world.minimap, 0, 0, S, S);
+  const toMap = (x, z) => [((x + HALF) / WORLD_SIZE) * S, ((z + HALF) / WORLD_SIZE) * S];
+  // 상점
+  for (const s of SHOPS) {
+    const [px, py] = toMap(s.x, s.z);
+    g.fillStyle = 'rgba(255,207,90,0.9)';
+    g.beginPath(); g.arc(px, py, 2.6, 0, Math.PI * 2); g.fill();
+  }
+  // 친구
+  for (const r of remotes.values()) {
+    const [px, py] = toMap(r.group.position.x, r.group.position.z);
+    g.fillStyle = '#63b6ff';
+    g.beginPath(); g.arc(px, py, 3, 0, Math.PI * 2); g.fill();
+  }
+  // 나
+  const px = player ? player.pos.x : 0, pz = player ? player.pos.z : 0;
+  const [mx, my] = toMap(px, pz);
+  const yaw = mode === 'car' || mode === 'boat' ? (riding ? riding.yaw : 0) : (player ? player.yaw : 0);
+  g.save();
+  g.translate(mx, my);
+  g.rotate(-yaw + Math.PI);
+  g.fillStyle = '#fff';
+  g.beginPath(); g.moveTo(0, -7); g.lineTo(5, 5); g.lineTo(0, 2.5); g.lineTo(-5, 5); g.closePath(); g.fill();
+  g.restore();
+  g.restore();
+  // N
+  g.fillStyle = 'rgba(255,255,255,0.75)';
+  g.font = 'bold 10px system-ui';
+  g.textAlign = 'center';
+  g.fillText('N', S / 2, 12);
+}
+
+function drawFullMap(cv, c) {
+  const g = cv.getContext('2d');
+  if (!g || !world || !world.minimap) return;
+  const S = cv.width;
+  g.clearRect(0, 0, S, S);
+  g.drawImage(world.minimap, 0, 0, S, S);
+  const toMap = (x, z) => [((x + HALF) / WORLD_SIZE) * S, ((z + HALF) / WORLD_SIZE) * S];
+  for (const p of POIS) {
+    const [px, py] = toMap(p.x, p.z);
+    g.fillStyle = 'rgba(8,20,28,0.82)';
+    g.beginPath(); g.arc(px, py, 13, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = 'rgba(255,255,255,0.5)'; g.lineWidth = 1.5; g.stroke();
+    g.font = '16px system-ui, "Apple Color Emoji"';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(p.icon, px, py + 1);
+    g.fillStyle = 'rgba(255,255,255,0.9)';
+    g.font = 'bold 11px system-ui';
+    g.fillText(p.name, px, py + 24);
+  }
+  const p = c && c.player ? c.player : player;
+  if (p) {
+    const [mx, my] = toMap(p.pos.x, p.pos.z);
+    g.save();
+    g.translate(mx, my);
+    g.rotate(-p.yaw + Math.PI);
+    g.fillStyle = '#fff';
+    g.strokeStyle = '#0a1826'; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(0, -11); g.lineTo(8, 8); g.lineTo(0, 4); g.lineTo(-8, 8); g.closePath(); g.fill(); g.stroke();
+    g.restore();
+  }
+}
+
+/* ────────────────────────────── 프레임 ────────────────────────────── */
+function frame(ts) {
+  requestAnimationFrame(frame);
+  frameCount++;
+  if (!lastTs) lastTs = ts;
+  const dt = Math.min(0.1, Math.max(0, (ts - lastTs) / 1000));
+  lastTs = ts;
+  if (paused || !scene) return;
+  const t = ts / 1000;
+
+  const { mx, my } = axis();
+  input.moveX = mx; input.moveY = my;
+  input.run = keys.has('shift') || (Math.hypot(joy.x, joy.y) > 0.92);
+
+  if (mode === 'foot' && player) {
+    player.update(dt, input, world.colliders);
+    input.lookX = 0; input.lookY = 0;
+    input.jump = false;
+    player.applyCamera(camera);
+    if (player.moving) save.stats.distance += player.speedNow * dt;
+    rememberPos();
+  } else if ((mode === 'car' || mode === 'boat') && riding) {
+    const steer = mx + (keys.has('a') ? -1 : 0) + (keys.has('d') ? 1 : 0);
+    const throttle = input.pedal || (Math.abs(my) > 0.05 ? my : (keys.has('w') ? 1 : keys.has('s') ? -1 : 0));
+    riding.update(dt, { throttle, steer: Math.max(-1, Math.min(1, steer)) }, world.colliders);
+    input.lookX = 0; input.lookY = 0;
+    // 추적 카메라
+    const back = riding.kind === 'boat' ? 15 : 10.5;
+    const up = riding.kind === 'boat' ? 7 : 4.6;
+    const ang = riding.yaw + Math.PI + cameraOrbit;
+    const cx = riding.pos.x + Math.sin(ang) * back;
+    const cz = riding.pos.z + Math.cos(ang) * back;
+    const cy = riding.pos.y + up;
+    camera.position.lerp(new THREE.Vector3(cx, cy, cz), Math.min(1, dt * 6));
+    camera.lookAt(riding.pos.x, riding.pos.y + (riding.kind === 'boat' ? 2.2 : 1.6), riding.pos.z);
+    ui.setVehicle(riding.def.name, riding.speedKmh());
+    save.pos = { x: +riding.pos.x.toFixed(2), z: +riding.pos.z.toFixed(2), yaw: +riding.yaw.toFixed(3) };
+  } else if (mode === 'fishing' && player) {
+    if (riding && riding.kind === 'boat') {
+      camera.position.set(riding.pos.x, riding.pos.y + 1.65, riding.pos.z);
+      camera.rotation.set(player.pitch, player.yaw, 0, 'YXZ');
+    } else {
+      player.applyCamera(camera);
+    }
+    input.lookX = 0; input.lookY = 0;
+  }
+
+  // 낚시 업데이트
+  if (mode === 'fishing' && session && !catchOpen && !ui.isSheetOpen()) {
+    session.update(dt);
+    handleEvents(session.drain());
+    const snap = session.snapshot();
+    if (snap.phase !== lastPhase) {
+      lastPhase = snap.phase;
+      ui.setPhase(snap.phase, snap);
+      if (snap.phase === 'fight') { session.setReel(true); }
+    }
+    if (snap.phase === PHASE.CHARGE) ui.setPower(snap.power);
+    if (snap.phase === PHASE.FIGHT) { ui.setFight(snap); }
+    updateBobber(dt, snap);
+  } else if (mode === 'fishing' && session && ui.isSheetOpen()) {
+    // 시트가 열리면 잠시 멈춤
+  }
+
+  // 세계·연출
+  camera.userData.shake = Math.max(0, (camera.userData.shake || 0) - dt * 0.6);
+  if (camera.userData.shake > 0) {
+    camera.position.x += (Math.random() - 0.5) * camera.userData.shake;
+    camera.position.y += (Math.random() - 0.5) * camera.userData.shake;
+  }
+  world.update(dt, t, riding ? riding.pos : (player ? player.pos : null), camera.position);
+  updateFishShow(dt);
+  updateRemotes(dt);
+  updateFlakes(dt);
+  if (ripple && ripple.visible) {
+    ripple.scale.multiplyScalar(1 + dt * 1.8);
+    ripple.material.opacity = Math.max(0, ripple.material.opacity - dt * 1.5);
+    if (ripple.material.opacity <= 0) ripple.visible = false;
+  }
+
+  // UI 갱신
+  statusTimer += dt;
+  if (statusTimer > 0.25) {
+    statusTimer = 0;
+    const b = currentBiome();
+    const name = placeNameAt(player ? player.pos.x : 0, player ? player.pos.z : 0);
+    ui.setPlace(name, b ? b.id : null, b ? affinityScore(save.equipped, b.id) : null, remotes.size);
+    near = findNear();
+    if (mode === 'foot' && near) {
+      const key = isTouch ? '✋' : 'E';
+      ui.setPrompt(`${near.name} · ${near.kind === 'shop' ? '열기' : near.kind === 'car' || near.kind === 'boat' ? '타기' : near.kind === 'tank' ? '수조 보기' : '보트 고르기'}`, key);
+    } else if (!ui.isSheetOpen()) ui.setPrompt(null);
+  }
+  minimapTimer += dt;
+  if (minimapTimer > 0.35) { minimapTimer = 0; drawMinimap(); }
+  aquaTimer += dt;
+  if (aquaTimer > 2) { aquaTimer = 0; updateAquarium(save, nowMs()); syncTank(); }
+
+  // 네트워크
+  if (net && net.active) {
+    const pos = riding ? riding.pos : player.pos;
+    net.setLocal({
+      x: +pos.x.toFixed(2), z: +pos.z.toFixed(2), y: +(riding ? riding.pos.y : player.pos.y).toFixed(2),
+      yaw: +(riding ? riding.yaw : player.yaw).toFixed(3), mode,
+      fish: mode === 'fishing' && session ? session.phase : null,
+      riding: riding ? riding.id : null,
+    });
+    net.tick(dt);
+  }
+
+  renderer.render(scene, camera);
+
+  saveTimer += dt;
+  if (saveTimer > 15) { saveTimer = 0; rememberPos(); writeSave(typeof localStorage !== 'undefined' ? localStorage : null, save); }
+}
+
+function updateFlakes(dt) {
+  for (let i = feedFlakes.length - 1; i >= 0; i--) {
+    const f = feedFlakes[i];
+    f.position.y -= dt * 1.2;
+    f.rotation.x += dt * 3;
+    if (f.position.y < world.tank.group.position.y + 2.0) {
+      scene.remove(f);
+      feedFlakes.splice(i, 1);
+    }
+  }
+}
+
+/* ────────────────────────────── 디버그/테스트 ────────────────────────────── */
 if (typeof window !== 'undefined') {
   window.fishing = {
     get save() { return save; },
-    get session() { return session; },
-    get scene() { return scene; },
     get ui() { return ui; },
+    get scene() { return scene; },
+    get camera() { return camera; },
+    get renderer() { return renderer; },
+    get world() { return world; },
+    get player() { return player; },
+    get paused() { return paused; },
+    get frames() { return frameCount; },
+    get hidden() { return typeof document !== 'undefined' ? document.hidden : null; },
+    renderNow() {
+      if (!renderer || !scene || !camera) return null;
+      if (player) player.applyCamera(camera);
+      world.update(0.016, performance.now() / 1000, player ? player.pos : null, camera.position);
+      renderer.render(scene, camera);
+      return renderer.domElement.toDataURL('image/png');
+    },
+    get renderInfo() { return renderer ? { frame: renderer.info.render.frame, calls: renderer.info.render.calls, tris: renderer.info.render.triangles, lost: renderer.getContext().isContextLost() } : null; },
+    get mode() { return mode; },
+    get session() { return session; },
+    get net() { return net; },
+    get remotes() { return remotes; },
+    car, boats,
+    teleport(x, z, yaw = 0) { if (mode === 'fishing') exitFishing(); if (riding) riding = null; mode = 'foot'; ui.setMode('foot'); player.teleport(x, z, yaw); rememberPos(); },
+    setGold(n) { save.gold = Math.max(0, Math.floor(n)); ui.setGold(save.gold); saveNow(); },
+    openShop(id) { openShop(id); },
+    openAquarium,
+    enterFishing() { if (!canFishHere()) { enterFishing(); } },
+    exitFishing,
+    forceCatch(id, cm = null) {
+      const def = fishOf(id);
+      if (!def) return null;
+      const sizeT = cm ? Math.min(1, Math.max(0, (cm - def.minCm) / (def.maxCm - def.minCm))) : 0.6;
+      const c = cm || def.minCm + (def.maxCm - def.minCm) * sizeT;
+      const item = { id, cm: c, kg: def.minKg + (def.maxKg - def.minKg) * sizeT, value: Math.round(def.price * (0.6 + 1.15 * sizeT)) };
+      const r = addCatch(save, item, nowMs());
+      return r;
+    },
+    startNetWithHub(hub) {
+      netFactory = () => hub.create();
+      return true;
+    },
+    attachNet,
+    makeNet: () => makeNet(),
+    Net, MemoryHub,
+    get netFactory() { return netFactory; },
+    castNow(power = 0.7) {
+      if (mode !== 'fishing') enterFishing();
+      if (!session) return false;
+      session.setBiome((currentBiome() || { id: 'lake' }).id);
+      session.startCharge();
+      session.power = Math.max(0.2, Math.min(1, power));
+      releaseCast();
+      return true;
+    },
+    forceBite() {
+      if (!session) return false;
+      if (session.phase === PHASE.CAST) { session.castT = TUNING.CAST_TIME; session.tick(0.016); }
+      if (session.phase === PHASE.WAIT) { session.waitT = session.biteDelay + 0.001; session.tick(0.016); }
+      return session.phase;
+    },
+    forceLand() {
+      if (!session || session.phase !== PHASE.FIGHT) return false;
+      session.progress = 100;
+      session.land();
+      return true;
+    },
+    forceFight(id, sizeT = 0.8) {
+      const def = fishOf(id);
+      if (!def || !session) return null;
+      const t = Math.max(0, Math.min(1, sizeT));
+      const cm = def.minCm + (def.maxCm - def.minCm) * Math.pow(t, 1.35);
+      const kg = def.minKg + (def.maxKg - def.minKg) * Math.pow(t, 1.6);
+      session.phase = PHASE.BITE;
+      session.pendingDef = def;
+      session.pendingT = t;
+      session.pending = { def, sizeT: t, cm, kg, value: 1, rarity: def.rarity };
+      const r = session.hook();
+      return { ok: !!(r && r.ok), phase: session.phase, needStronger: !!session.needStronger, powerShort: !!session.powerShort, limit: session.limit, kg };
+    },
+    advanceFight(seconds = 5) {
+      if (!session) return null;
+      let left = seconds;
+      while (left > 1e-6 && (session.phase === PHASE.FIGHT)) {
+        const d = Math.min(0.05, left);
+        session.update(d);
+        left -= d;
+      }
+      return { phase: session.phase, result: session.result, needStronger: !!session.needStronger };
+    },
+    boardCar() { boardVehicle(car); },
+    boardBoat(id = 'rowboat') { const v = boats.get(id); if (v) boardVehicle(v); return !!v; },
+    travel(id) { handleAction('travel', { id }); },
+    nearest() { return findNear(); },
+    get riding() { return riding; },
     saveNow,
+    updateAquarium: () => updateAquarium(save, nowMs()),
+    aquariumRate: () => aquariumRate(save),
+    syncTank,
+    version: '2.0.0',
   };
 }
+
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+else boot();

@@ -352,6 +352,359 @@ export function buildFish(def, { silhouette = false } = {}) {
     body.add(dorsal);
     anims.push((t) => { body.position.y = Math.sin(t * 2.2) * 0.015; });
     noseX = L * 0.45;
+  } else if (kind === 'crab') {
+    // 꽃게 — 둥근 갑각 + 집게발 + 옆으로 걷는 다리
+    const shell = new THREE.Mesh(sphereGeo(), bodyMat);
+    shell.scale.set(L * 0.6, Hh * 0.45, Ww * 0.5);
+    shell.position.y = Hh * 0.18;
+    body.add(shell);
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 4; i++) {
+        const leg = new THREE.Group();
+        leg.position.set(side * L * 0.42, 0, -Ww * 0.28 + i * Ww * 0.19);
+        leg.rotation.z = side * (0.85 + i * 0.05);
+        for (let seg = 0; seg < 2; seg++) {
+          const piece = new THREE.Mesh(cylGeo(), bodyMat);
+          piece.scale.set(0.035 * L, 0.32 * L, 0.035 * L);
+          piece.position.y = -0.16 * L;
+          leg.add(piece);
+          const next = new THREE.Group();
+          next.position.y = -0.3 * L;
+          next.rotation.z = side * -0.6;
+          leg.add(next);
+          if (seg === 0) {
+            const lower = new THREE.Mesh(cylGeo(), bodyMat);
+            lower.scale.set(0.03 * L, 0.3 * L, 0.03 * L);
+            lower.position.y = -0.15 * L;
+            next.add(lower);
+          }
+        }
+        body.add(leg);
+        anims.push((t) => { leg.rotation.x = Math.sin(t * 3 + i) * 0.12; });
+      }
+      const claw = new THREE.Group();
+      claw.position.set(side * L * 0.4, Hh * 0.1, Ww * 0.42);
+      const arm = new THREE.Mesh(cylGeo(), bodyMat);
+      arm.scale.set(0.05 * L, 0.3 * L, 0.05 * L);
+      arm.rotation.z = side * 0.7;
+      arm.position.set(side * 0.1 * L, 0.08 * L, 0);
+      claw.add(arm);
+      const pincer = new THREE.Mesh(sphereGeo(), bodyMat);
+      pincer.scale.set(0.16 * L, 0.12 * L, 0.1 * L);
+      pincer.position.set(side * 0.24 * L, 0.18 * L, 0.04 * L);
+      claw.add(pincer);
+      const pincer2 = new THREE.Mesh(coneGeo(), finMat);
+      pincer2.scale.set(0.06 * L, 0.2 * L, 0.06 * L);
+      pincer2.rotation.z = -Math.PI / 2;
+      pincer2.position.set(side * 0.38 * L, 0.2 * L, 0.04 * L);
+      claw.add(pincer2);
+      body.add(claw);
+      anims.push((t) => { claw.rotation.y = Math.sin(t * 1.7 + side) * 0.2; });
+      const stalk = new THREE.Mesh(cylGeo(), bodyMat);
+      stalk.scale.set(0.02 * L, 0.16 * L, 0.02 * L);
+      stalk.position.set(side * 0.16 * L, Hh * 0.5, Ww * 0.2);
+      body.add(stalk);
+      const eye = new THREE.Mesh(sphereLo(), basicMat(0x101418));
+      eye.scale.setScalar(0.05 * L);
+      eye.position.set(side * 0.16 * L, Hh * 0.62, Ww * 0.2);
+      body.add(eye);
+    }
+    customEyes = true;
+    noseX = L * 0.55;
+  } else if (kind === 'shrimp') {
+    // 새우 — 마디진 몸 + 긴 더듬이 + 부채꼬리
+    for (let i = 0; i < 6; i++) {
+      const seg = new THREE.Mesh(sphereGeo(), bodyMat);
+      const k = 1 - i * 0.12;
+      seg.scale.set(L * 0.12 * k, Hh * 0.5 * k, Ww * 0.5 * k);
+      seg.position.set(L * (0.34 - i * 0.13), -Hh * 0.05 - i * 0.02, 0);
+      body.add(seg);
+    }
+    const head = new THREE.Mesh(sphereGeo(), bodyMat);
+    head.scale.set(L * 0.2, Hh * 0.62, Ww * 0.6);
+    head.position.set(L * 0.34, Hh * 0.02, 0);
+    body.add(head);
+    const rostrum = new THREE.Mesh(coneGeo(), finMat);
+    rostrum.scale.set(0.04 * L, 0.28 * L, 0.04 * L);
+    rostrum.rotation.z = -Math.PI / 2;
+    rostrum.position.set(L * 0.55, Hh * 0.14, 0);
+    body.add(rostrum);
+    for (const side of [-1, 1]) {
+      const ant = new THREE.Mesh(cylGeo(), finMat);
+      ant.scale.set(0.012 * L, 0.9 * L, 0.012 * L);
+      ant.rotation.z = Math.PI / 2 - 0.25;
+      ant.rotation.x = side * 0.35;
+      ant.position.set(L * 0.5, Hh * 0.2, side * Ww * 0.14);
+      body.add(ant);
+      for (let i = 0; i < 4; i++) {
+        const leg = new THREE.Mesh(cylGeo(), finMat);
+        leg.scale.set(0.01 * L, 0.2 * L, 0.01 * L);
+        leg.position.set(L * (0.28 - i * 0.1), -Hh * 0.45, side * Ww * 0.3);
+        leg.rotation.x = side * 0.5;
+        body.add(leg);
+      }
+    }
+    const tail = finMesh([[0, 0.04], [-0.28, 0.12], [-0.36, 0.02], [-0.28, -0.1], [0, -0.04]], finMat);
+    tail.position.set(-L * 0.44, -Hh * 0.12, 0);
+    body.add(tail);
+    anims.push((t) => { tail.rotation.y = Math.sin(t * 4) * 0.35; });
+    anims.push((t) => { body.rotation.z = Math.sin(t * 2.2) * 0.05; });
+    customEyes = true;
+    for (const side of [-1, 1]) {
+      const eye = new THREE.Mesh(sphereLo(), basicMat(0x101418));
+      eye.scale.setScalar(0.035 * L);
+      eye.position.set(L * 0.4, Hh * 0.3, side * Ww * 0.3);
+      body.add(eye);
+    }
+    noseX = L * 0.58;
+  } else if (kind === 'squid') {
+    // 오징어 — 원뿔 몸통 + 8짧은 다리 + 2긴 촉수
+    const mantle = new THREE.Mesh(coneGeo(), bodyMat);
+    mantle.scale.set(Ww * 0.42, L * 0.7, Hh * 0.42);
+    mantle.rotation.z = Math.PI / 2;
+    mantle.position.set(-L * 0.18, 0, 0);
+    body.add(mantle);
+    const fin = finMesh([[0, 0.05], [-0.36, 0.3], [-0.5, 0], [-0.36, -0.3], [0, -0.05]], finMat);
+    fin.position.set(-L * 0.5, 0, 0);
+    body.add(fin);
+    const head = new THREE.Mesh(sphereGeo(), bodyMat);
+    head.scale.set(L * 0.2, Hh * 0.55, Ww * 0.55);
+    head.position.set(L * 0.22, 0, 0);
+    body.add(head);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * TAU;
+      const arm = new THREE.Mesh(cylGeo(), bodyMat);
+      arm.scale.set(0.03 * L, 0.45 * L, 0.03 * L);
+      arm.rotation.z = Math.PI / 2 + 0.15;
+      arm.rotation.x = Math.cos(a) * 0.4;
+      arm.rotation.y = Math.sin(a) * 0.4;
+      arm.position.set(L * 0.5, -Hh * 0.05 + Math.cos(a) * Ww * 0.2, Math.sin(a) * Ww * 0.3);
+      body.add(arm);
+      anims.push((t) => { arm.rotation.y = Math.sin(t * 2.2 + i) * 0.25; });
+    }
+    for (const side of [-1, 1]) {
+      const tent = new THREE.Mesh(cylGeo(), bodyMat);
+      tent.scale.set(0.025 * L, 1.3 * L, 0.025 * L);
+      tent.rotation.z = Math.PI / 2;
+      tent.rotation.x = side * 0.3;
+      tent.position.set(L * 0.95, -Hh * 0.1, side * Ww * 0.18);
+      body.add(tent);
+      const club = new THREE.Mesh(sphereLo(), finMat);
+      club.scale.set(0.05 * L, 0.05 * L, 0.05 * L);
+      club.position.set(L * 1.6, -Hh * 0.1, side * Ww * 0.25);
+      body.add(club);
+      anims.push((t) => { tent.rotation.x = side * 0.3 + Math.sin(t * 1.4) * 0.12; });
+    }
+    customEyes = true;
+    for (const side of [-1, 1]) {
+      const eye = new THREE.Mesh(sphereLo(), basicMat(0xffe08a));
+      eye.scale.setScalar(0.07 * L);
+      eye.position.set(L * 0.26, Hh * 0.1, side * Ww * 0.42);
+      body.add(eye);
+      const pupil = new THREE.Mesh(sphereLo(), basicMat(0x101418));
+      pupil.scale.setScalar(0.035 * L);
+      pupil.position.set(L * 0.28, Hh * 0.1, side * (Ww * 0.45 + 0.01));
+      body.add(pupil);
+    }
+    noseX = L * 0.4;
+  } else if (kind === 'blob') {
+    // 블롭피쉬 — 젤리처럼 푹 꺼진 얼굴과 큰 코
+    const blob = new THREE.Mesh(sphereGeo(), bodyMat);
+    blob.scale.set(L * 0.5, Hh * 0.55, Ww * 0.6);
+    body.add(blob);
+    const nose = new THREE.Mesh(sphereGeo(), bodyMat);
+    nose.scale.set(L * 0.14, Hh * 0.18, Ww * 0.16);
+    nose.position.set(L * 0.44, -Hh * 0.02, 0);
+    body.add(nose);
+    const mouth = new THREE.Mesh(new THREE.TorusGeometry(L * 0.13, 0.02 * L, 5, 12, Math.PI), finMat);
+    mouth.position.set(L * 0.4, -Hh * 0.25, 0);
+    mouth.rotation.z = Math.PI;
+    body.add(mouth);
+    for (const side of [-1, 1]) {
+      const eye = new THREE.Mesh(sphereLo(), basicMat(0xf7fbff));
+      eye.scale.setScalar(0.06 * L);
+      eye.position.set(L * 0.3, Hh * 0.18, side * Ww * 0.3);
+      body.add(eye);
+      const p = new THREE.Mesh(sphereLo(), basicMat(0x101418));
+      p.scale.setScalar(0.03 * L);
+      p.position.set(L * 0.32, Hh * 0.18, side * (Ww * 0.33 + 0.01));
+      body.add(p);
+    }
+    const tail = finMesh(tailShape('round', 0.8), finMat);
+    tail.position.set(-L * 0.46, 0, 0);
+    body.add(tail);
+    anims.push((t) => { body.position.y = Math.sin(t * 1.4) * 0.02; });
+    customEyes = true;
+    noseX = L * 0.52;
+  } else if (kind === 'croc') {
+    // 악어 — 긴 주둥이, 등돌기, 네 다리, 긴 꼬리
+    const torso = new THREE.Mesh(sphereGeo(), bodyMat);
+    torso.scale.set(L * 0.42, Hh * 0.5, Ww * 0.55);
+    torso.position.set(-L * 0.05, 0, 0);
+    body.add(torso);
+    const snout = new THREE.Mesh(new THREE.BoxGeometry(L * 0.5, Hh * 0.28, Ww * 0.5), bodyMat);
+    snout.position.set(L * 0.42, -Hh * 0.02, 0);
+    body.add(snout);
+    const jaw = new THREE.Mesh(new THREE.BoxGeometry(L * 0.46, Hh * 0.16, Ww * 0.46), mat(m.belly || '#c8cfa8'));
+    jaw.position.set(L * 0.4, -Hh * 0.2, 0);
+    body.add(jaw);
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 5; i++) {
+        const tooth = new THREE.Mesh(coneGeo(), basicMat(0xf7f4e8));
+        tooth.scale.set(0.012 * L, 0.07 * L, 0.012 * L);
+        tooth.rotation.z = Math.PI;
+        tooth.position.set(L * (0.25 + i * 0.07), -Hh * 0.13, side * Ww * 0.3);
+        body.add(tooth);
+      }
+    }
+    // 등돌기
+    for (let i = 0; i < 7; i++) {
+      const ridge = new THREE.Mesh(coneGeo(), finMat);
+      ridge.scale.set(0.03 * L, 0.1 * L, 0.03 * L);
+      ridge.position.set(-L * 0.3 + i * L * 0.1, Hh * 0.5, 0);
+      body.add(ridge);
+    }
+    // 다리
+    for (const side of [-1, 1]) {
+      for (const zf of [0.28, -0.32]) {
+        const leg = new THREE.Mesh(cylGeo(), bodyMat);
+        leg.scale.set(0.045 * L, 0.34 * L, 0.045 * L);
+        leg.position.set(L * zf, -Hh * 0.5, side * Ww * 0.55);
+        leg.rotation.x = side * 0.5;
+        body.add(leg);
+        const foot = new THREE.Mesh(sphereLo(), finMat);
+        foot.scale.set(0.07 * L, 0.03 * L, 0.09 * L);
+        foot.position.set(L * zf, -Hh * 0.68, side * (Ww * 0.55 + 0.05));
+        body.add(foot);
+      }
+    }
+    // 꼬리
+    const tailCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-L * 0.4, 0, 0),
+      new THREE.Vector3(-L * 0.62, -Hh * 0.1, 0.05),
+      new THREE.Vector3(-L * 0.82, -Hh * 0.05, 0.12),
+      new THREE.Vector3(-L * 0.98, 0, 0.2),
+    ]);
+    const tail = new THREE.Mesh(new THREE.TubeGeometry(tailCurve, 12, Ww * 0.18, 7, false), bodyMat);
+    body.add(tail);
+    anims.push((t) => { tail.rotation.y = Math.sin(t * 2.4) * 0.22; });
+    customEyes = true;
+    for (const side of [-1, 1]) {
+      const eye = new THREE.Mesh(sphereLo(), basicMat(0xffd34d));
+      eye.scale.setScalar(0.06 * L);
+      eye.position.set(L * 0.2, Hh * 0.32, side * Ww * 0.3);
+      body.add(eye);
+      const p = new THREE.Mesh(sphereLo(), basicMat(0x101418));
+      p.scale.setScalar(0.028 * L);
+      p.position.set(L * 0.21, Hh * 0.34, side * (Ww * 0.33 + 0.01));
+      body.add(p);
+    }
+    noseX = L * 0.68;
+  } else if (kind === 'hammer') {
+    // 망치상어 — T자 머리
+    const b = new THREE.Mesh(sphereGeo(), bodyMat);
+    b.scale.set(L * 0.5, Hh * 0.5, Ww * 0.5);
+    body.add(b);
+    const snout = new THREE.Mesh(coneGeo(), bodyMat);
+    snout.scale.set(Ww * 0.2, L * 0.14, Ww * 0.16);
+    snout.rotation.z = -Math.PI / 2;
+    snout.position.set(L * 0.52, 0, 0);
+    body.add(snout);
+    const head = new THREE.Mesh(new THREE.BoxGeometry(L * 0.16, Hh * 0.32, Ww * 2.1), bodyMat);
+    head.position.set(L * 0.54, Hh * 0.06, 0);
+    body.add(head);
+    const tail = finMesh(tailShape('crescent', tailSize), finMat);
+    tail.position.set(-L * 0.47, 0, 0);
+    body.add(tail);
+    anims.push((t) => { tail.rotation.y = Math.sin(t * 2.4) * 0.42; });
+    customEyes = true;
+    for (const side of [-1, 1]) {
+      const eye = new THREE.Mesh(sphereLo(), basicMat(0xf7fbff));
+      eye.scale.setScalar(0.07 * L);
+      eye.position.set(L * 0.56, Hh * 0.1, side * Ww * 1.0);
+      body.add(eye);
+      const p = new THREE.Mesh(sphereLo(), basicMat(0x101418));
+      p.scale.setScalar(0.035 * L);
+      p.position.set(L * 0.58, Hh * 0.1, side * (Ww * 1.02 + 0.01));
+      body.add(p);
+    }
+    noseX = L * 0.62;
+  } else if (kind === 'saw') {
+    // 톱상어 — 톱니 주둥이
+    const b = new THREE.Mesh(sphereGeo(), bodyMat);
+    b.scale.set(L * 0.45, Hh * 0.5, Ww * 0.5);
+    body.add(b);
+    const rostrum = new THREE.Mesh(new THREE.BoxGeometry(L * 0.7, Hh * 0.14, Ww * 0.16), bodyMat);
+    rostrum.position.set(L * 0.72, 0, 0);
+    body.add(rostrum);
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 7; i++) {
+        const tooth = new THREE.Mesh(coneGeo(), finMat);
+        tooth.scale.set(0.012 * L, 0.06 * L, 0.012 * L);
+        tooth.rotation.z = side > 0 ? Math.PI : 0;
+        tooth.rotation.x = Math.PI / 2;
+        tooth.position.set(L * (0.45 + i * 0.08), 0, side * Ww * 0.13);
+        body.add(tooth);
+      }
+    }
+    for (const side of [-1, 1]) {
+      const wing = finMesh([[0, 0], [-L * 0.18, side * Ww * 0.5], [-L * 0.4, side * Ww * 0.35], [-L * 0.45, 0]], finMat);
+      wing.rotation.x = -Math.PI / 2;
+      wing.position.set(L * 0.1, -Hh * 0.1, 0);
+      body.add(wing);
+      anims.push((t) => { wing.rotation.z = side * Math.sin(t * 1.6) * 0.15; });
+    }
+    const tail = finMesh(tailShape('crescent', tailSize), finMat);
+    tail.position.set(-L * 0.45, 0, 0);
+    body.add(tail);
+    customEyes = true;
+    for (const side of [-1, 1]) {
+      const eye = new THREE.Mesh(sphereLo(), basicMat(0xf7fbff));
+      eye.scale.setScalar(0.05 * L);
+      eye.position.set(L * 0.3, Hh * 0.3, side * Ww * 0.3);
+      body.add(eye);
+      const p = new THREE.Mesh(sphereLo(), basicMat(0x101418));
+      p.scale.setScalar(0.025 * L);
+      p.position.set(L * 0.31, Hh * 0.3, side * (Ww * 0.33 + 0.01));
+      body.add(p);
+    }
+    noseX = L * 1.05;
+  } else if (kind === 'orca') {
+    // 범고래 — 흰 배와 눈 반점
+    const mesh = new THREE.Mesh(serpentGeometry(L, Hh, Ww, { rings: 20, radial: 16, head: 0.8 }), bodyMat);
+    body.add(mesh);
+    const belly = new THREE.Mesh(sphereGeo(), mat(m.belly || '#ffffff'));
+    belly.scale.set(L * 0.42, Hh * 0.3, Ww * 0.4);
+    belly.position.set(L * 0.05, -Hh * 0.24, 0);
+    body.add(belly);
+    for (const side of [-1, 1]) {
+      const patch = new THREE.Mesh(sphereLo(), mat(m.belly || '#ffffff'));
+      patch.scale.set(L * 0.08, Hh * 0.07, Ww * 0.14);
+      patch.position.set(L * 0.34, Hh * 0.24, side * Ww * 0.42);
+      body.add(patch);
+    }
+    const dorsal = new THREE.Mesh(coneGeo(), mat(m.color || '#1a2028'));
+    dorsal.scale.set(0.06 * L, Hh * 0.9, 0.04 * L);
+    dorsal.position.set(-L * 0.02, Hh * 0.55, 0);
+    dorsal.rotation.z = 0.2;
+    body.add(dorsal);
+    const tail = finMesh(tailShape('sail', tailSize), finMat);
+    tail.position.set(-L * 0.5, 0, 0);
+    body.add(tail);
+    anims.push((t) => { tail.rotation.y = Math.sin(t * 1.9 - 1.4) * 0.4; });
+    anims.push((t) => { body.rotation.y = Math.sin(t * 1.9) * 0.04; });
+    customEyes = true;
+    for (const side of [-1, 1]) {
+      const eye = new THREE.Mesh(sphereLo(), basicMat(0xf7fbff));
+      eye.scale.setScalar(0.05 * L);
+      eye.position.set(L * 0.4, Hh * 0.16, side * Ww * 0.42);
+      body.add(eye);
+      const p = new THREE.Mesh(sphereLo(), basicMat(0x101418));
+      p.scale.setScalar(0.025 * L);
+      p.position.set(L * 0.41, Hh * 0.17, side * (Ww * 0.44 + 0.01));
+      body.add(p);
+    }
+    noseX = L * 0.5;
   } else if (kind === 'shark' || kind === 'long' || kind === 'angler') {
     // 상어/청새치/아귀 — 유선형 몸통 + 꼬리
     const b = new THREE.Mesh(sphereGeo(), bodyMat);
@@ -455,6 +808,59 @@ export function buildFish(def, { silhouette = false } = {}) {
     hd.scale.set(L * 0.24, Hh * 0.62, Ww * 0.62);
     hd.position.set(L * 0.3, Hh * 0.06, 0);
     body.add(hd);
+  }
+  if (extras.includes('ears')) {
+    for (const side of [-1, 1]) {
+      const ear = finMesh([[0, 0], [-0.2, 0.42], [-0.5, 0.5], [-0.4, 0.08]], finMat);
+      ear.position.set(L * 0.02, Hh * 1.0, side * Ww * 0.4);
+      ear.rotation.y = side * 0.6;
+      body.add(ear);
+      anims.push((t) => { ear.rotation.z = Math.sin(t * 2.4 + side) * 0.24; });
+    }
+  }
+  if (extras.includes('tusk')) {
+    const tusk = new THREE.Mesh(cylGeo(), basicMat(0xf2ead8));
+    tusk.scale.set(0.035 * L, 1.1 * L, 0.035 * L);
+    tusk.rotation.z = -Math.PI / 2 + 0.15;
+    tusk.position.set(L * 0.72, Hh * 0.12, 0);
+    body.add(tusk);
+    const tip = new THREE.Mesh(coneGeo(), basicMat(0xf2ead8));
+    tip.scale.set(0.035 * L, 0.12 * L, 0.035 * L);
+    tip.rotation.z = -Math.PI / 2 + 0.15;
+    tip.position.set(L * 1.28, Hh * 0.22, 0);
+    body.add(tip);
+  }
+  if (extras.includes('longfins')) {
+    for (const side of [-1, 1]) {
+      const fin = finMesh([[0, 0.06], [-0.5, 0.35], [-1.1, 0.12], [-0.9, -0.05], [-0.3, -0.1]], finMat);
+      fin.position.set(L * 0.16, -Hh * 0.16, side * Ww * 0.42);
+      fin.rotation.x = -Math.PI / 2;
+      fin.rotation.z = side * 0.5;
+      body.add(fin);
+      anims.push((t) => { fin.rotation.y = side * Math.sin(t * 1.3) * 0.1; });
+    }
+  }
+  if (extras.includes('wingfins')) {
+    for (const side of [-1, 1]) {
+      const wing = finMesh([[0, 0.04], [-0.18, 0.62], [-0.75, 0.5], [-0.62, 0.02]], finMat);
+      wing.position.set(L * 0.18, Hh * 0.02, side * Ww * 0.3);
+      wing.rotation.x = -Math.PI / 2;
+      wing.rotation.z = side * 1.15;
+      body.add(wing);
+      anims.push((t) => { wing.rotation.z = side * (1.15 + Math.sin(t * 5) * 0.15); });
+    }
+  }
+  if (extras.includes('spines')) {
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 6; i++) {
+        const sp = new THREE.Mesh(coneGeo(), finMat);
+        sp.scale.set(0.014 * L, 0.42 * L, 0.014 * L);
+        sp.position.set(-L * 0.28 + i * L * 0.12, Hh * 0.3, side * Ww * 0.36);
+        sp.rotation.x = side * 1.0;
+        sp.rotation.z = -0.3;
+        body.add(sp);
+      }
+    }
   }
   if (extras.includes('horns')) {
     for (const side of [-1, 1]) {

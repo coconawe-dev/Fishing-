@@ -1,9 +1,9 @@
 {
   "name": "fishing-island",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "🎣 낚시의 섬 — 캐스팅·입질·챔질·릴링을 손끝으로 즐기는 3D 웹 낚시 게임",
+  "description": "🏝️ 낚시의 섬 — 1인칭 오픈월드 섬에서 차·보트·낚시·아쿠아리움·멀티플레이를 즐기는 3D 웹 게임",
   "scripts": {
     "start": "python3 -m http.server 8811",
     "test": "node tests/smoke.mjs",

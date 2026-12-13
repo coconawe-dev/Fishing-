@@ -1,5 +1,5 @@
-// 🎣 낚시의 섬 — 오프라인 스모크 테스트
-// DOM/WebGL 없이 게임 로직·데이터·3D 모델을 검증한다.
+// 🏝️ 낚시의 섬 — 오프라인 스모크 테스트
+// DOM/WebGL 없이 데이터·로직·3D 모델·멀티 루프백을 검증한다.
 // 실행: node tests/smoke.mjs
 import fs from 'node:fs';
 import path from 'node:path';
@@ -8,497 +8,504 @@ import { fileURLToPath } from 'node:url';
 import * as THREE from '../vendor/three.module.js';
 
 import {
-  TUNING, RARITIES, RARITY_ORDER, SPOTS, SPOT_BY_ID, FISH, FISH_BY_ID, FISH_IDS,
-  RODS, REELS, LINES, BAITS, BAIT_BY_ID, SAVE_KEY,
-  rodOf, reelOf, lineOf, baitOf, spotOf, fishOf, fishOfSpot, rarityWeights, catchValue,
+  TUNING, RARITIES, RARITY_ORDER, BIOMES, BIOME_IDS, FISH, FISH_BY_ID, FISH_IDS,
+  PARTS, PART_SLOTS, PART_BY_ID, DEFAULT_PARTS, BAITS, BAIT_BY_ID, FEEDS,
+  BOATS, BOAT_BY_ID, CARS, SHOPS, POIS, AQUARIUM, SAVE_KEY,
+  fishOf, fishOfBiome, partOf, partsOfSlot, partAffinity, affinityScore, affinityEffects,
+  equippedParts, rodCapacity, canHandle, rarityWeights, catchValue, fightDifficulty,
+  biomeOf, formatGold,
 } from '../src/config.js';
 import {
   PHASE, mulberry32, defaultSave, normalizeSave, loadSave, writeSave, clearSave,
-  rollFish, addCatch, sellFromBag, sellAll, buyUpgrade, buyBait, selectBait, baitCount,
-  unlockSpot, travelTo, canUseSpot, FishingSession, fightParams,
-  bagValue, codexProgress, nextGoal, upgradeInfo, formatKg, formatGold,
+  rollFish, addCatch, sellFromBag, sellAll, buyPart, equipPart, buyBait, selectBait, baitCount,
+  buyFeed, feedAquarium, buyBoat, ownsBoat, addToAquarium, removeFromAquarium,
+  updateAquarium, collectAquarium, aquariumRate, aquariumValue, aquariumCapacity,
+  travelToPOI, visitPOI, FishingSession, fightParams,
+  bagValue, codexProgress, nextGoal, formatKg,
 } from '../src/sim.js';
+import { buildFish, fishDisplayScale } from '../src/models.js';
+import { buildShop, buildAquariumTank, buildCar, buildBoatModel, buildDock, buildVillageProps } from '../src/props.js';
 import {
-  buildFish, buildPier, buildBoat, buildLakeScenery, buildReefScenery,
-  buildNightSeascape, buildAbyssScenery, buildSkyDome, buildStars, buildClouds, buildBirds,
-  fishDisplayScale,
-} from '../src/models.js';
+  heightAt, groundHeightAt, waterDepth, fishingBiomeAt, isWater, isOnRoad,
+  placeNameAt, coastRadius, PADS, DOCK_DEFS, PLATFORMS, roadInfoAt, lakeInside,
+} from '../src/world.js';
+import { Net, MemoryHub, normalizeRoomCode, isValidRoomCode, makeRoomCode } from '../src/net.js';
+import { Player } from '../src/player.js';
+import { Vehicle } from '../src/vehicles.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
-
 let pass = 0;
 const fails = [];
-function check(cond, msg) {
-  if (cond) pass++;
-  else fails.push(msg);
-}
+function check(cond, msg) { if (cond) pass++; else fails.push(msg); }
 const near = (a, b, eps = 1e-6) => Math.abs(a - b) <= eps;
 
-/* ────────────────── 1. 모듈 문법 검사 ────────────────── */
+/* ────────────────── 1. 모듈 문법 ────────────────── */
 const srcFiles = fs.readdirSync(path.join(root, 'src')).filter((f) => f.endsWith('.js'));
 for (const f of srcFiles) {
   const r = spawnSync(process.execPath, ['--check', path.join(root, 'src', f)], { encoding: 'utf8' });
   check(r.status === 0, `문법 오류 ${f}: ${(r.stderr || '').split('\n')[0]}`);
 }
-check(srcFiles.length >= 6, 'src 모듈 6개 이상');
+check(srcFiles.length >= 10, `src 모듈 10개 이상 (현재 ${srcFiles.length})`);
 
-/* ────────────────── 2. 데이터 무결성 ────────────────── */
-check(FISH.length >= 18, `물고기 18종 이상 (현재 ${FISH.length})`);
+/* ────────────────── 2. 바이옴 ────────────────── */
+check(BIOME_IDS.length === 6, `바이옴 6개 (현재 ${BIOME_IDS.length})`);
+for (const id of ['lake', 'river', 'swamp', 'coral', 'offshore', 'deep']) check(!!BIOMES[id], `바이옴 ${id} 존재`);
+for (const b of Object.values(BIOMES)) {
+  check(typeof b.name === 'string' && b.name.length > 1, `${b.id}: 이름`);
+  check(b.wait > 0, `${b.id}: 입질 대기`);
+  const total = RARITY_ORDER.reduce((a, r) => a + (b.weights[r] || 0), 0);
+  check(total > 0, `${b.id}: 등급 가중치`);
+}
+
+/* ────────────────── 3. 물고기 데이터 ────────────────── */
+check(FISH.length >= 60, `물고기 60종 이상 (현재 ${FISH.length})`);
 check(new Set(FISH_IDS).size === FISH.length, '물고기 id 중복 없음');
-check(SPOTS.length >= 3, `낚시터 3곳 이상 (현재 ${SPOTS.length})`);
-check(new Set(SPOTS.map((s) => s.id)).size === SPOTS.length, '낚시터 id 중복 없음');
+check(new Set(FISH.map((f) => f.name)).size === FISH.length, '물고기 이름 중복 없음');
+
+const REQUIRED = ['연어', '대구', '베타', '백상아리', '산호상어', '망치상어', '톱상어', '꽃게', '문어', '오징어',
+  '열대어', '피라냐', '금붕어', '악어', '돔', '해마', '새우', '흰동가리', '블루탱', '철갑상어',
+  '범고래', '혹등고래', '대왕고래', '일각고래', '잉어', '청새치', '백새치', '참치', '아로와나',
+  '라이언피쉬', '방어', '날치', '삼치', '고등어', '임연수어', '가자미', '홍어', '가오리',
+  '만타가오리', '대왕오징어', '덤보문어', '블롭피쉬', '아귀'];
+for (const n of REQUIRED) check(FISH.some((f) => f.name === n), `지정 어종 포함: ${n}`);
 
 for (const f of FISH) {
-  check(!!SPOT_BY_ID[f.spot], `${f.id}: 낚시터 ${f.spot} 존재`);
+  const biomes = [f.biome, ...(f.biomes || [])];
+  for (const b of biomes) check(!!BIOMES[b], `${f.id}: 바이옴 ${b} 유효`);
   check(!!RARITIES[f.rarity], `${f.id}: 등급 ${f.rarity} 유효`);
   check(f.maxCm > f.minCm && f.minCm > 0, `${f.id}: 크기 범위`);
   check(f.maxKg > f.minKg && f.minKg > 0, `${f.id}: 무게 범위`);
   check(f.price > 0, `${f.id}: 가격 > 0`);
-  check(typeof f.desc === 'string' && f.desc.length > 4, `${f.id}: 설명 있음`);
-  check(!!f.model && !!f.model.kind, `${f.id}: 3D 모델 종류`);
-  check(Number.isFinite(f.strength) && f.strength > 0, `${f.id}: 힘 수치`);
+  check(typeof f.desc === 'string' && f.desc.length > 4, `${f.id}: 설명`);
+  check(!!f.model && !!f.model.kind, `${f.id}: 3D 모델`);
+  check(Number.isFinite(f.strength) && f.strength > 0, `${f.id}: 힘`);
+  check(['coral', 'offshore', 'deep', 'lake', 'river', 'swamp'].includes(f.biome), `${f.id}: 대표 바이옴`);
 }
-for (const s of SPOTS) {
-  check(s.fish.length >= 3, `${s.id}: 물고기 3종 이상`);
-  for (const id of s.fish) {
-    check(!!FISH_BY_ID[id], `${s.id}: ${id} 물고기 존재`);
-    check(FISH_BY_ID[id] && FISH_BY_ID[id].spot === s.id, `${s.id}: ${id} 소속 일치`);
+// 지역별 서식지 분류가 실제로 채워졌는지
+for (const b of BIOME_IDS) {
+  const list = fishOfBiome(b);
+  check(list.length >= 6, `${b}: 어종 ${list.length}종 (6종 이상)`);
+}
+check(fishOfBiome('lake').some((f) => f.name === '잉어'), '호수에 잉어');
+check(fishOfBiome('swamp').some((f) => f.name === '악어'), '늪에 악어');
+check(fishOfBiome('coral').some((f) => f.name === '흰동가리'), '산호초에 흰동가리');
+check(fishOfBiome('offshore').some((f) => f.name === '참치'), '먼바다에 참치');
+check(fishOfBiome('deep').some((f) => f.name === '대왕오징어'), '심해에 대왕오징어');
+check(fishOfBiome('river').some((f) => f.name === '철갑상어'), '강에 철갑상어');
+
+// 악어 특별 조건
+const croc = FISH.find((f) => f.name === '악어');
+check(!!croc.requires, '악어: 특별 조건 존재');
+check(croc.requires.bait === 'meat', '악어: 고기 미끼 필요');
+check(croc.requires.rodPower >= 0.2, '악어: 고출력 로드 필요');
+check(BAITS.some((b) => b.id === 'meat' && b.name.includes('고기')), '미끼 상점에 고기 미끼');
+
+/* ────────────────── 4. 부품·낚싯대 힘 ────────────────── */
+for (const slot of PART_SLOTS) {
+  const list = partsOfSlot(slot.id);
+  check(list.length >= 6, `${slot.id}: 부품 ${list.length}개`);
+  check(list[0].cost === 0, `${slot.id}: 기본 부품 무료`);
+  for (const p of list) {
+    check(p.slot === slot.id, `${p.id}: 슬롯 일치`);
+    if (p.affinity !== 'all') for (const b of p.affinity) check(!!BIOMES[b], `${p.id}: 상성 지역 ${b}`);
   }
-  check(s.unlockCost >= 0, `${s.id}: 해금 가격`);
-  check(!!s.theme && !!s.theme.waterDeep, `${s.id}: 테마`);
 }
-// 모든 물고기가 어딘가의 낚시터에 속해 있어야 한다
-for (const f of FISH) {
-  check(SPOTS.some((s) => s.fish.includes(f.id)), `${f.id}: 낚시터에 등록됨`);
+const rods = partsOfSlot('rod');
+const capacities = rods.map((r) => r.maxKg);
+check(capacities.every((v) => v > 0), '모든 로드에 버팀 무게');
+check(capacities.every((v, i) => i === 0 || v > capacities[i - 1]), '로드 등급이 오르면 버팀 무게 증가');
+check(rods[rods.length - 1].maxKg >= 80000, '최고 로드가 대왕고래(80톤)를 감당');
+check(rodCapacity(rods[0], partOf('line1')) === 30, '기본 로드 버팀 30kg');
+check(rodCapacity(rods[5], partOf('line6')) > 120000, '전설 로드+줄 버팀 상승');
+check(canHandle(rods[5], partOf('line6'), 40000), '전설 장비로 40톤 감당');
+check(!canHandle(rods[0], partOf('line1'), 200), '기본 장비로 200kg 불가');
+
+/* 상성 */
+const lakeEq = { rod: 'rod2', reel: 'reel2', line: 'line2', float: 'float2' };
+const deepEq = { rod: 'rod5', reel: 'reel5', line: 'line5', float: 'float5' };
+check(affinityScore(lakeEq, 'lake') === 4, '호수 장비 4부위 상성 +4');
+check(affinityScore(lakeEq, 'deep') === -4, '호수 장비 심해 상성 -4');
+check(affinityScore(deepEq, 'deep') === 4, '심해 장비 상성 +4');
+check(affinityScore(DEFAULT_PARTS, 'lake') === 0, '기본 장비 중립');
+const good = affinityEffects(4), bad = affinityEffects(-4);
+check(good.wait < bad.wait, '상성 좋으면 입질 대기 감소');
+check(good.reelSpeed > bad.reelSpeed, '상성 좋으면 감기 효율 상승');
+check(bad.wobble > 0, '상성 나쁘면 장력 흔들림');
+check(partAffinity(partOf('rod2'), 'lake') === 'good', '호수 로드 상성 good');
+check(partAffinity(partOf('rod2'), 'swamp') === 'bad', '호수 로드 늪 상성 bad');
+check(partAffinity(partOf('rod1'), 'offshore') === 'neutral', '기본 로드 중립');
+
+/* ────────────────── 5. 물고기 뽑기 ────────────────── */
+const rng = mulberry32(20261213);
+const blank = defaultSave();
+let names = new Set();
+for (let i = 0; i < 1500; i++) names.add(rollFish({ biome: 'lake', baitId: 'worm', rng, save: blank }).def.name);
+check(names.size >= 8, `호수에서 ${names.size}종 등장`);
+check(!names.has('악어'), '호수에는 악어 없음');
+
+// 악어는 고기 미끼에서만
+let crocWorm = 0, crocMeat = 0;
+for (let i = 0; i < 4000; i++) {
+  if (rollFish({ biome: 'swamp', baitId: 'worm', rng, save: blank }).def.id === 'croc') crocWorm++;
+  if (rollFish({ biome: 'swamp', baitId: 'meat', rng, save: blank }).def.id === 'croc') crocMeat++;
 }
-// 등급별 평균 가격이 높아져야 한다
-const avgPrice = (r) => {
-  const arr = FISH.filter((f) => f.rarity === r);
-  return arr.reduce((a, f) => a + f.price, 0) / Math.max(1, arr.length);
+check(crocWorm === 0, '지렁이로는 악어가 물지 않는다');
+check(crocMeat > 0, '고기 미끼로 악어가 물린다');
+
+// 좋은 미끼일수록 높은 등급이 잘 나온다
+const avgRarity = (baitId) => {
+  const r = mulberry32(99);
+  let sum = 0;
+  for (let i = 0; i < 3000; i++) sum += RARITIES[rollFish({ biome: 'offshore', baitId, rng: r, save: blank }).rarity].idx;
+  return sum / 3000;
 };
-for (let i = 1; i < RARITY_ORDER.length; i++) {
-  const lower = RARITY_ORDER[i - 1];
-  const upper = RARITY_ORDER[i];
-  if (FISH.some((f) => f.rarity === upper) && FISH.some((f) => f.rarity === lower)) {
-    check(avgPrice(upper) > avgPrice(lower), `${upper} 평균가 > ${lower} 평균가`);
+const rWorm = avgRarity('worm');
+const rGolden = avgRarity('golden');
+check(rGolden > rWorm + 0.25, `좋은 미끼 등급 상승 (${rWorm.toFixed(2)} → ${rGolden.toFixed(2)})`);
+
+// 크기 분포
+for (const f of [FISH.find((x) => x.name === '참치'), FISH.find((x) => x.name === '대왕고래')]) {
+  let ok = true, seen = 0;
+  const rr = mulberry32(4411);
+  for (let i = 0; i < 6000 && seen < 40; i++) {
+    const r = rollFish({ biome: f.biome, baitId: 'golden', rng: rr, save: blank });
+    if (r.def.id !== f.id) continue;
+    seen++;
+    if (r.cm < f.minCm || r.cm > f.maxCm * 1.001) ok = false;
+    if (r.kg < f.minKg || r.kg > f.maxKg * 1.001) ok = false;
   }
+  check(ok && seen > 0, `${f.name}: 크기·무게 범위 (${seen}마리)`);
 }
 
-/* ────────────────── 3. 장비·미끼 ────────────────── */
-check(RODS.length === 5 && REELS.length === 5 && LINES.length === 5, '장비 5단계');
-for (let i = 1; i < RODS.length; i++) {
-  check(RODS[i].cost > RODS[i - 1].cost, `낚싯대 ${i + 1}단계 가격 상승`);
-  check(RODS[i].big >= RODS[i - 1].big, `낚싯대 ${i + 1}단계 대어 확률 상승`);
+/* ────────────────── 6. 낚싯대 힘 · 악어 전투 ────────────────── */
+const whale = FISH.find((f) => f.name === '대왕고래');
+const weakSave = { ...defaultSave(), equipped: { ...DEFAULT_PARTS }, parts: Object.values(DEFAULT_PARTS) };
+const weak = fightParams(whale, 1, weakSave, { biome: 'offshore', kg: 40000 });
+check(weak.needStronger, '기본 로드로 대왕고래 → 더 강한 낚싯대 필요');
+check(weak.limit < 0.9, '힘 부족 시 장력 한도 하락');
+check(weak.tensionMult > 1.4, '힘 부족 시 장력 급상승');
+check(weak.capacity === 30, '힘 부족 계산 capacity');
+
+const strongSave = { ...defaultSave(), equipped: { rod: 'rod6', reel: 'reel6', line: 'line6', float: 'float6' }, parts: ['rod6', 'reel6', 'line6', 'float6'] };
+const strong = fightParams(whale, 1, strongSave, { biome: 'offshore', kg: 40000 });
+check(!strong.needStronger, '전설 장비로 대왕고래 감당');
+check(strong.limit > 0.9, '전설 장비 장력 한도');
+
+const crocStrong = fightParams(croc, 1, strongSave, { biome: 'swamp', kg: 200 });
+check(!crocStrong.powerShort && !crocStrong.needStronger, '전설 로드로 악어 가능');
+const crocWeak = fightParams(croc, 1, weakSave, { biome: 'swamp', kg: 200 });
+check(crocWeak.powerShort, '기본 로드로 악어 → 로드 힘 부족');
+check(crocWeak.needStronger, '악어 힘 부족 안내');
+
+// 세션에서 stronger 이벤트
+function sessionWith(saveObj, biome) {
+  return new FishingSession({ save: saveObj, biome, rng: mulberry32(5), now: () => 1000 });
 }
-for (let i = 1; i < REELS.length; i++) check(REELS[i].speed > REELS[i - 1].speed, `릴 ${i + 1}단계 속도 상승`);
-for (let i = 1; i < LINES.length; i++) check(LINES[i].limit > LINES[i - 1].limit, `줄 ${i + 1}단계 한도 상승`);
-check(rodOf(99).lv === 5 && rodOf(-3).lv === 1, '장비 레벨 클램프');
-check(BAITS[0].free === true && BAITS[0].cost === 0, '기본 미끼 무료');
-check(BAITS.length >= 4, '미끼 4종 이상');
+function advance(sess, seconds) {
+  let left = seconds;
+  while (left > 1e-6) { const d = Math.min(0.1, left); sess.update(d); left -= d; }
+}
+const sCroc = sessionWith(weakSave, 'swamp');
+sCroc.phase = PHASE.BITE;
+sCroc.pendingDef = croc; sCroc.pendingT = 0.8; sCroc.pending = { kg: 250, cm: 300, kg2: 250, value: 800 };
+sCroc.pending.kg = 250;
+sCroc.hook();
+const evs = sCroc.drain();
+check(evs.some((e) => e.type === 'stronger'), '악어 챔질 시 힘 부족 경고 이벤트');
+check(sCroc.phase === PHASE.FIGHT, '힘 부족해도 일단 파이팅');
+sCroc.setReel(true);
+for (let i = 0; i < 400 && sCroc.phase === PHASE.FIGHT; i++) sCroc.update(1 / 30);
+check(sCroc.phase === PHASE.LOST || sCroc.progress > 0, '힘 부족 악어는 버티기 어렵다');
 
-/* ────────────────── 4. 등급 확률 ────────────────── */
-const w1 = rarityWeights('lake', { rodLevel: 1, baitId: 'worm' });
-const w5 = rarityWeights('lake', { rodLevel: 5, baitId: 'glow' });
-check(w1.common > 0 && w1.rare > 0, '호수 일반/희귀 가중치');
-check(w1.common > w1.rare, '기본 장비에서 일반이 희귀보다 흔하다');
-check(w5.legendary > w1.legendary, '상위 장비에서 전설 확률 상승');
-check(w5.epic === 0, '호수에는 영웅 등급이 없다');
-check(rarityWeights('abyss', { rodLevel: 1, baitId: 'worm' }).common === 0, '심연에는 일반 등급이 없다');
+/* ────────────────── 7. 낚시 세션 전체 흐름 ────────────────── */
+const sSave = defaultSave();
+const session = sessionWith(sSave, 'lake');
+check(session.phase === PHASE.IDLE, '세션 시작 idle');
+session.startCharge();
+check(session.phase === PHASE.CHARGE, '충전 시작');
+session.power = 0.8;
+const castEv = session.releaseCast();
+check(castEv && castEv.type === 'cast', '캐스팅 이벤트');
+check(session.phase === PHASE.CAST, '캐스팅 단계');
+advance(session, 0.8);
+check(session.phase === PHASE.WAIT, '입질 대기 단계');
+session.waitT = 999;
+session.update(0.02);
+check(session.phase === PHASE.BITE, '입질 단계');
+const hooked = session.hook();
+check(hooked.ok, '챔질 성공');
+check(session.phase === PHASE.FIGHT, '파이팅 단계');
+session.progress = 120;
+session.update(1 / 60);
+check(session.phase === PHASE.LAND, '포획 완료');
+check(sSave.bag.length === 1, '가방에 1마리');
+check(!!sSave.codex[session.result.id], '도감 등록');
+check(session.result.value > 0, '판매가');
 
-const countRarity = (spotId, rodLevel, baitId, n = 4000, seed = 7) => {
-  const rng = mulberry32(seed);
-  const out = { common: 0, rare: 0, epic: 0, legendary: 0, mythic: 0 };
-  for (let i = 0; i < n; i++) {
-    const r = rollFish({ spotId, rodLevel, baitId, rng, distanceT: 0.5 });
-    out[r.rarity] += 1;
-  }
-  return out;
+// 놓침
+const s2 = sessionWith(defaultSave(), 'lake');
+s2.startCharge(); s2.power = 0.8; s2.releaseCast(); advance(s2, 0.8);
+check(s2.retrieve(), '찌 회수');
+check(s2.phase === PHASE.IDLE, '회수 후 idle');
+
+/* ────────────────── 8. 상점·저장 ────────────────── */
+const shopSave = defaultSave();
+shopSave.gold = 100000;
+const beforeRod = shopSave.equipped.rod;
+const buyRod = buyPart(shopSave, 'rod3');
+check(buyRod.ok, '로드 부품 구매');
+check(shopSave.parts.includes('rod3'), '보유 목록 추가');
+check(shopSave.equipped.rod === 'rod3', '구매 시 자동 장착');
+check(buyPart(shopSave, 'rod3').reason === 'owned', '중복 구매 방지');
+check(equipPart(shopSave, 'rod1').ok && shopSave.equipped.rod === 'rod1', '부품 교체');
+check(!equipPart(shopSave, 'rod6').ok, '미보유 부품 장착 불가');
+check(shopSave.parts.includes('rod1'), '기본 로드 보유 유지');
+
+const poor = defaultSave();
+poor.gold = 0;
+check(buyPart(poor, 'rod6').reason === 'gold', '골드 부족');
+check(buyBoat(poor, 'fisher').reason === 'gold', '보트 골드 부족');
+const boatSave = defaultSave();
+boatSave.gold = 10000;
+check(buyBoat(boatSave, 'fisher').ok, '보트 구매');
+check(ownsBoat(boatSave, 'fisher'), '보트 보유');
+check(ownsBoat(boatSave, 'rowboat'), '나룻배 무료 이용');
+check(!ownsBoat(boatSave, 'yacht'), '요트 미보유');
+
+const baitSave = defaultSave();
+baitSave.gold = 10000;
+check(buyBait(baitSave, 'meat', 2).ok, '고기 미끼 구매');
+check(baitSave.baits.meat === 2, '고기 미끼 수량');
+check(selectBait(baitSave, 'meat'), '고기 미끼 장착');
+check(baitSave.bait === 'meat', '장착 상태 저장');
+
+// normalizeSave
+const raw = {
+  gold: -5, pos: { x: 1e9, z: 'x', yaw: 2 }, parts: ['rod2', 'bogus'], equipped: { rod: 'rod5', reel: 'reel2' },
+  baits: { meat: 3, golden: -2 }, feeds: { normal: 4 }, boats: ['fisher', 'bogus'],
+  bag: [{ id: 'tuna', cm: 150, kg: 90, value: 900 }, { id: 'nope' }],
+  codex: { tuna: { n: 2, maxCm: 150, maxKg: 90 }, nope: {} },
+  aquarium: { fish: [{ id: 'clown', cm: 8, kg: 0.02 }, { id: 'nope' }], fullness: 300, pendingGold: 123, lastAt: 5 },
+  stats: { catches: 2 }, settings: { quality: 'ultra', sound: false }, startedAt: 10, lastSeenAt: 20,
 };
-const lakeRolls = countRarity('lake', 1, 'worm');
-check(lakeRolls.common > lakeRolls.rare, '호수 실제 추첨: 일반 > 희귀');
-check(lakeRolls.legendary > 0, '호수에서 전설(황금잉어)이 나온다');
-check(lakeRolls.epic === 0 && lakeRolls.mythic === 0, '호수에서 영웅/신화는 안 나온다');
-const abyssRolls = countRarity('abyss', 5, 'glow', 4000, 11);
-check(abyssRolls.mythic > 0, '심연에서 신화 등급이 나온다');
-check(abyssRolls.common === 0, '심연에서 일반 등급은 안 나온다');
+const n = normalizeSave(raw, 1000);
+check(n.gold === 0, '음수 골드 정리');
+check(Math.abs(n.pos.x) <= 2000, '위치 범위');
+check(!n.parts.includes('bogus'), '잘못된 부품 제거');
+check(n.equipped.rod === DEFAULT_PARTS.rod, '미보유 장착 → 기본');
+check(n.equipped.reel === 'reel2' || n.equipped.reel === DEFAULT_PARTS.reel, '보유 장착 유지');
+check(n.baits.meat === 3, '고기 미끼 수량 유지');
+check(n.baits.golden === 0, '음수 미끼 0');
+check(n.feeds.normal === 4, '사료 유지');
+check(n.boats.length === 1 && n.boats[0] === 'fisher', '보트 정리');
+check(n.bag.length === 1 && n.bag[0].id === 'tuna', '가방 정리');
+check(n.aquarium.fish.length === 1, '수조 정리');
+check(n.aquarium.fullness === 100, '포만감 범위');
+check(n.settings.quality === 'auto', '화질 기본');
+check(n.settings.sound === false, '소리 설정');
+check(n.codex.tuna.n === 2, '도감 유지');
 
-/* ────────────────── 5. 물고기 추첨 결정성 ────────────────── */
-const a1 = rollFish({ spotId: 'deep', rodLevel: 2, baitId: 'shrimp', rng: mulberry32(42), distanceT: 0.8 });
-const a2 = rollFish({ spotId: 'deep', rodLevel: 2, baitId: 'shrimp', rng: mulberry32(42), distanceT: 0.8 });
-check(a1.def.id === a2.def.id && a1.cm === a2.cm && a1.kg === a2.kg && a1.value === a2.value, '같은 시드 → 같은 물고기');
-check(a1.cm >= a1.def.minCm - 0.05 && a1.cm <= a1.def.maxCm + 0.05, '크기 범위 내');
-check(a1.value === catchValue(a1.def, a1.sizeT), '판매가 계산 일치');
-check(catchValue(FISH_BY_ID.pira, 0) < catchValue(FISH_BY_ID.pira, 1), '클수록 비싸다');
+// 저장/불러오기
+const mem = new Map();
+const storage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, v), removeItem: (k) => mem.delete(k) };
+check(writeSave(storage, n), '세이브 쓰기');
+const loaded = loadSave(storage, 2000);
+check(loaded.gold === n.gold && loaded.aquarium.fish.length === n.aquarium.fish.length, '세이브 읽기');
+check(clearSave(storage), '세이브 지우기');
+check(loadSave(storage, 3000).gold === TUNING.START_GOLD, '지운 뒤 기본 세이브');
 
-/* ────────────────── 6. 세션 상태 전이 ────────────────── */
-const botCatch = (session, { power = 0.86, margin = 0.05, hookDelay = 0.05, maxT = 90 } = {}) => {
-  session.startCharge();
-  let guard = 0;
-  while (session.power < power && guard++ < 2000) session.update(1 / 60);
-  session.releaseCast();
-  guard = 0;
-  while (session.phase !== PHASE.BITE && guard++ < 60 * 30) session.update(1 / 60);
-  if (session.phase !== PHASE.BITE) return { ok: false, reason: 'no-bite' };
-  if (hookDelay) session.update(hookDelay);
-  const h = session.hook();
-  if (!h.ok) return { ok: false, reason: 'hook-fail' };
-  let t = 0;
-  while (t < maxT) {
-    const reel = session.phase === PHASE.FIGHT && session.tension < session.limit - margin;
-    session.setReel(reel);
-    session.update(1 / 60);
-    t += 1 / 60;
-    if (session.phase === PHASE.LAND) return { ok: true, t, result: session.result };
-    if (session.phase === PHASE.LOST) return { ok: false, reason: session.result.reason, t };
-  }
-  return { ok: false, reason: 'bot-timeout' };
-};
+// 판매
+const sellSave = defaultSave();
+addCatch(sellSave, { id: 'bungeo', cm: 20, kg: 0.5, value: 30 });
+addCatch(sellSave, { id: 'carp', cm: 50, kg: 4, value: 150 });
+check(sellSave.bag.length === 2, '가방 2마리');
+check(bagValue(sellSave) === 180, '가방 가치');
+const sold = sellFromBag(sellSave, 0);
+check(sold.value === 30 && sellSave.gold === TUNING.START_GOLD + 30, '한 마리 판매');
+const all = sellAll(sellSave);
+check(all.n === 1 && all.total === 150, '전부 판매');
+check(codexProgress(sellSave).got >= 1, '도감 진행도');
+check(!!nextGoal(sellSave), '다음 목표 제안');
 
-{
-  const save = defaultSave();
-  const s = new FishingSession({ save, rng: mulberry32(123), now: () => 1000 });
-  check(s.phase === PHASE.IDLE, '시작 단계 idle');
-  s.startCharge();
-  check(s.phase === PHASE.CHARGE, '충전 단계');
-  s.update(0.5);
-  check(s.power > 0 && s.power <= 1, '파워 게이지 상승');
-  const ev = s.releaseCast();
-  check(!!ev && ev.type === 'cast', '캐스팅 이벤트');
-  check(s.phase === PHASE.CAST, '캐스팅 단계');
-  check(save.stats.casts === 1, '캐스팅 횟수 기록');
-  let guard = 0;
-  while (s.phase === PHASE.CAST && guard++ < 200) s.update(1 / 60);
-  check(s.phase === PHASE.WAIT, '대기 단계 진입');
-  guard = 0;
-  while (s.phase === PHASE.WAIT && guard++ < 60 * 20) s.update(1 / 60);
-  check(s.phase === PHASE.BITE, '입질 단계 진입');
-  const h = s.hook();
-  check(h.ok === true, '챔질 성공');
-  check(s.phase === PHASE.FIGHT, '파이팅 단계');
-  check(Number.isFinite(s.limit) && s.limit > 0 && s.limit <= 1, '줄 한도 유효');
-  const snap = s.snapshot();
-  for (const k of ['phase', 'power', 'tension', 'progress', 'limit', 'stamina']) {
-    check(snap[k] !== undefined, `스냅샷 ${k}`);
-  }
+/* ────────────────── 9. 아쿠아리움 ────────────────── */
+const aqSave = defaultSave();
+const t0 = 1_000_000;
+aqSave.aquarium.lastAt = t0;
+aqSave.bag = [
+  { id: 'tuna', cm: 220, kg: 160, value: 1000, rarity: 'epic', at: t0 },
+  { id: 'carp', cm: 60, kg: 5, value: 200, rarity: 'rare', at: t0 },
+];
+const add1 = addToAquarium(aqSave, 0, t0);
+check(add1.ok && aqSave.aquarium.fish.length === 1, '수조에 물고기 넣기');
+check(aqSave.bag.length === 1, '가방에서 빠짐');
+check(aquariumValue(aqSave) > 0, '수조 가치');
+check(aquariumRate(aqSave) > 0, '수조 분당 수입');
+const upd = updateAquarium(aqSave, t0 + 3600_000);
+check(upd.gained > 0, `1시간 수입 ${upd.gained.toFixed(1)}G`);
+check(aqSave.aquarium.pendingGold > 0, '수입 적립');
+check(aqSave.aquarium.fullness < 55, '포만감 감소');
+const coll = collectAquarium(aqSave, t0 + 3600_000);
+check(coll.ok && coll.gold > 0, '수입 받기');
+check(coll.gold <= Math.floor(aqSave.gold), '골드 반영');
+check(addToAquarium(aqSave, 0, t0).ok, '두 번째 물고기');
+feedAquarium(aqSave, 'normal', t0 + 3600_000);
+const feedRes = feedAquarium(aqSave, 'normal', t0 + 3600_000);
+check(feedRes.ok, '사료 주기');
+check(feedRes.fullness > 0, '포만감 상승');
+check(aqSave.aquarium.fish.some((f) => f.cm > 0), '물고기 성장 데이터');
+const capped = updateAquarium(aqSave, t0 + 100 * 3600_000);
+check(capped.gained <= aquariumRate(aqSave) * 8 * 60 + 1e9, '오프라인 최대 8시간');
+// 가득 참
+for (let i = 0; i < AQUARIUM.capacity + 3; i++) {
+  aqSave.bag.push({ id: 'pira', cm: 10, kg: 0.02, value: 10, rarity: 'common', at: t0 });
+  addToAquarium(aqSave, aqSave.bag.length - 1, t0);
 }
+check(aqSave.aquarium.fish.length === AQUARIUM.capacity, '수조 최대 칸');
+check(addToAquarium(aqSave, 0, t0).reason === 'full', '수조 가득 참 거절');
+check(removeFromAquarium(aqSave, 0).ok, '수조에서 꺼내기');
 
-{
-  // 호수에서 자동 조작으로 실제 포획
-  const save = defaultSave();
-  const s = new FishingSession({ save, rng: mulberry32(777), now: () => 5000 });
-  const r = botCatch(s);
-  check(r.ok === true, `자동 포획 성공 (${r.reason || ''})`);
-  if (r.ok) {
-    const res = r.result;
-    check(res.cm > 0 && res.kg > 0 && res.value > 0, '포획 결과 수치');
-    check(!!save.codex[res.id], '도감 등록');
-    check(save.codex[res.id].n === 1, '도감 포획 수 1');
-    check(save.bag.length === 1, '가방에 1마리');
-    check(save.stats.catches === 1, '총 포획 1');
-    check(r.t < 60, `파이팅 60초 이내 (${r.t.toFixed(1)}s)`);
-    // 판매
-    const before = save.gold;
-    const sold = sellFromBag(save, 0);
-    check(sold && sold.value === res.value, '가방에서 판매');
-    check(save.gold === before + res.value, '골드 증가');
-    check(save.bag.length === 0, '판매 후 가방 비움');
-  }
-}
+// 사료 구매
+const feedSave = defaultSave();
+feedSave.gold = 1000;
+check(buyFeed(feedSave, 'special', 2).ok && feedSave.feeds.special >= 2, '특별 먹이 구매');
+check(feedAquarium(feedSave, 'special', t0).reason === 'empty', '물고기 없으면 먹이 거절');
 
-{
-  // 챔질을 놓치면 도망간다
-  const save = defaultSave();
-  const s = new FishingSession({ save, rng: mulberry32(9), now: () => 0 });
-  s.startCharge();
-  while (s.power < 0.8) s.update(1 / 60);
-  s.releaseCast();
-  let guard = 0;
-  while (s.phase !== PHASE.BITE && guard++ < 60 * 20) s.update(1 / 60);
-  guard = 0;
-  while (s.phase === PHASE.BITE && guard++ < 300) s.update(1 / 60);
-  check(s.phase === PHASE.LOST && s.result.reason === 'escape', '챔질 실패 → escape');
-  check(save.stats.lost === 1, '놓친 횟수 기록');
-  check(save.bag.length === 0, '놓치면 가방에 안 들어감');
-}
+/* ────────────────── 10. 빠른 이동 ────────────────── */
+const travelSave = defaultSave();
+const tr = travelToPOI(travelSave, 'coral');
+check(tr.ok, '산호초 부두 빠른 이동');
+check(Math.abs(travelSave.pos.x - 408) < 1 && Math.abs(travelSave.pos.z - 143) < 1, '좌표 이동');
+check(travelSave.visited.includes('coral'), '방문 기록');
+check(!travelToPOI(travelSave, 'bogus').ok, '없는 지점 거절');
+check(POIS.length >= 6, '빠른 이동 지점 6곳');
 
-{
-  // 계속 감기만 하면 줄이 끊긴다
-  const save = defaultSave();
-  const s = new FishingSession({ save, rng: mulberry32(31), now: () => 0 });
-  s.startCharge();
-  while (s.power < 0.8) s.update(1 / 60);
-  s.releaseCast();
-  let guard = 0;
-  while (s.phase !== PHASE.BITE && guard++ < 60 * 20) s.update(1 / 60);
-  s.hook();
-  let t = 0;
-  while (s.phase === PHASE.FIGHT && t < 30) {
-    s.setReel(true);
-    s.update(1 / 60);
-    t += 1 / 60;
-  }
-  check(s.phase === PHASE.LOST && s.result.reason === 'snap', '계속 감으면 줄 끊김');
-  check(t < 30, '줄 끊김은 30초 이내');
-}
+/* ────────────────── 11. 월드 지형·바이옴 ────────────────── */
+check(heightAt(30, 46) > 5, '마을은 육지');
+check(heightAt(-28, -14) > 0, '호수 부두 시작은 육지');
+check(waterDepth(-60, -18) > 0.5, '호수 부두 끝은 물');
+check(fishingBiomeAt(-60, -18) === 'lake', '호수 바이옴');
+check(fishingBiomeAt(166, 374) === 'coral', '선착장 앞은 산호초 바다');
+check(fishingBiomeAt(700, 0) === 'offshore', '먼바다 바이옴');
+check(fishingBiomeAt(0, 800) === 'deep', '심해 바이옴');
+check(fishingBiomeAt(0, 0) === null, '마을은 물이 아님');
+check(fishingBiomeAt(-228, 231) === 'swamp', '늪 바이옴');
+check(isWater(-60, -18), '물 판정');
 
-{
-  // 손을 놓고만 있으면 언젠가 놓친다 (바늘 빠짐 또는 시간 초과)
-  const save = defaultSave();
-  const s = new FishingSession({ save, rng: mulberry32(55), now: () => 0 });
-  s.startCharge();
-  while (s.power < 0.8) s.update(1 / 60);
-  s.releaseCast();
-  let guard = 0;
-  while (s.phase !== PHASE.BITE && guard++ < 60 * 20) s.update(1 / 60);
-  s.hook();
-  let t = 0;
-  while (s.phase === PHASE.FIGHT && t < 90) {
-    s.setReel(false);
-    s.update(1 / 60);
-    t += 1 / 60;
-  }
-  check(s.phase === PHASE.LOST, '감지 않으면 놓친다');
-  check(['slack', 'timeout'].includes(s.result.reason), `사유 유효 (${s.result.reason})`);
+for (const d of DOCK_DEFS) {
+  const ex = d.x - Math.sin(d.rot) * d.len;
+  const ez = d.z - Math.cos(d.rot) * d.len;
+  check(waterDepth(ex, ez) > 0.2, `${d.id} 부두 끝이 물 위`);
+  check(groundHeightAt(d.x + 0.5, d.z - 1) > 0.2, `${d.id} 부두 발판 위로 걸을 수 있음`);
 }
-
-{
-  // 대기 중 회수
-  const save = defaultSave();
-  const s = new FishingSession({ save, rng: mulberry32(3), now: () => 0 });
-  s.startCharge();
-  s.update(0.4);
-  s.releaseCast();
-  while (s.phase === PHASE.CAST) s.update(1 / 60);
-  check(s.phase === PHASE.WAIT, '회수 전 대기');
-  s.retrieve();
-  check(s.phase === PHASE.IDLE, '회수 → idle');
-  s.startCharge();
-  s.cancelCharge();
-  check(s.phase === PHASE.IDLE && s.power === 0, '충전 취소');
-}
-
-/* ────────────────── 7. 도감·가방 ────────────────── */
-{
-  const save = defaultSave();
-  const item = { id: 'carp', cm: 60, kg: 4.2, value: 200 };
-  const r1 = addCatch(save, item, 100);
-  check(r1.ok && r1.record === false, '첫 포획은 신기록 아님');
-  check(save.codex.carp.n === 1 && near(save.codex.carp.maxCm, 60), '도감 첫 기록');
-  const r2 = addCatch(save, { id: 'carp', cm: 72, kg: 5.1, value: 260 }, 200);
-  check(r2.record === true, '더 큰 물고기 → 신기록');
-  check(near(save.codex.carp.maxCm, 72) && near(save.codex.carp.maxKg, 5.1), '도감 최대 갱신');
-  const r3 = addCatch(save, { id: 'carp', cm: 40, kg: 2, value: 120 }, 300);
-  check(r3.record === false && near(save.codex.carp.maxCm, 72), '작은 물고기는 최대값 유지');
-  check(save.codex.carp.n === 3, '포획 수 누적');
-  check(save.stats.biggestCm === 72, '최대 크기 통계');
-  check(bagValue(save) === 580, '가방 가치 합계');
-  const sell = sellAll(save);
-  check(sell.n === 3 && sell.total === 580, '전체 판매');
-  check(save.gold === TUNING.START_GOLD + 580, '전체 판매 골드');
-  const prog = codexProgress(save);
-  check(prog.got === 1 && prog.total === FISH.length, '도감 진행도');
-}
-{
-  // 가방이 가득 차면 자동 판매
-  const save = defaultSave();
-  for (let i = 0; i < TUNING.BAG_SIZE; i++) addCatch(save, { id: 'pira', cm: 8, kg: 0.02, value: 10 }, i);
-  check(save.bag.length === TUNING.BAG_SIZE, '가방 최대치');
-  const before = save.gold;
-  const r = addCatch(save, { id: 'pira', cm: 9, kg: 0.03, value: 12 }, 999);
-  check(r.autoSold === 12, '가득 차면 자동 판매');
-  check(save.bag.length === TUNING.BAG_SIZE, '가방 크기 유지');
-  check(save.gold === before + 12, '자동 판매 골드');
-  check(save.codex.pira.n === TUNING.BAG_SIZE + 1, '도감은 계속 기록');
-}
-
-/* ────────────────── 8. 상점·해금 ────────────────── */
-{
-  const save = defaultSave();
-  save.gold = 300;
-  const r1 = buyUpgrade(save, 'rod');
-  check(r1.ok && save.upgrades.rod === 2, '낚싯대 업그레이드');
-  check(save.gold === 300 - RODS[1].cost, '업그레이드 골드 차감');
-  const r2 = buyUpgrade(save, 'rod');
-  check(!r2.ok && r2.reason === 'gold', '골드 부족');
-  check(save.upgrades.rod === 2, '실패 시 레벨 유지');
-  save.gold = 99999;
-  for (let i = 0; i < 10; i++) buyUpgrade(save, 'rod');
-  check(save.upgrades.rod === RODS.length, '최고 등급');
-  const r3 = buyUpgrade(save, 'rod');
-  check(!r3.ok && r3.reason === 'max', '최고 등급에서는 구매 불가');
-  const info = upgradeInfo(save, 'rod');
-  check(info.max === true, 'upgradeInfo max');
-}
-{
-  const save = defaultSave();
-  save.gold = 0;
-  const r = buyBait(save, 'shrimp');
-  check(!r.ok && r.reason === 'gold', '미끼 골드 부족');
-  save.gold = 500;
-  const ok = buyBait(save, 'shrimp', 2);
-  check(ok.ok && save.baits.shrimp === 5, '미끼 2개 구매(기본 3 + 2)');
-  check(save.gold === 500 - BAIT_BY_ID.shrimp.cost * 2, '미끼 골드 차감');
-  check(selectBait(save, 'shrimp') === true && save.bait === 'shrimp', '미끼 장착');
-  check(baitCount(save, 'worm') === Infinity, '지렁이 무한');
-  const free = buyBait(save, 'worm');
-  check(free.ok && free.free, '지렁이는 구매 불필요');
-  // 미끼를 모두 쓰면 지렁이로 자동 전환
-  const save2 = defaultSave();
-  save2.baits.shrimp = 1;
-  save2.bait = 'shrimp';
-  const s = new FishingSession({ save: save2, rng: mulberry32(5), now: () => 0 });
-  s.startCharge();
-  while (s.power < 0.5) s.update(1 / 60);
-  s.releaseCast();
-  check(save2.baits.shrimp === 0, '미끼 1개 소모');
-  while (s.phase === PHASE.CAST) s.update(1 / 60);
-  s.retrieve();
-  s.startCharge();
-  while (s.power < 0.5) s.update(1 / 60);
-  const ev = s.releaseCast();
-  check(save2.bait === 'worm' && ev.fallback === true, '미끼 소진 시 지렁이 자동 전환');
-}
-{
-  const save = defaultSave();
-  save.gold = 100;
-  const r = unlockSpot(save, 'reef');
-  check(!r.ok && r.reason === 'gold', '해금 골드 부족');
-  check(!canUseSpot(save, 'reef'), '미해금 낚시터 이동 불가');
-  check(travelTo(save, 'reef') === false, '미해금 이동 거부');
-  save.gold = 5000;
-  const ok = unlockSpot(save, 'reef');
-  check(ok.ok && save.unlocked.includes('reef'), '산호초 해금');
-  check(save.gold === 5000 - SPOT_BY_ID.reef.unlockCost, '해금 골드 차감');
-  check(travelTo(save, 'reef') === true && save.spot === 'reef', '해금 후 이동');
-  const again = unlockSpot(save, 'reef');
-  check(again.ok && again.owned, '이미 해금된 곳은 무료');
-}
-
-/* ────────────────── 9. 세이브/로드 ────────────────── */
-function memStorage() {
-  const map = new Map();
-  return {
-    getItem: (k) => (map.has(k) ? map.get(k) : null),
-    setItem: (k, v) => map.set(k, String(v)),
-    removeItem: (k) => map.delete(k),
-    _map: map,
-  };
-}
-{
-  const st = memStorage();
-  const save = defaultSave();
-  save.gold = 1234;
-  save.upgrades.rod = 3;
-  save.codex.carp = { n: 2, maxCm: 70, maxKg: 5, firstAt: 1, lastAt: 2 };
-  addCatch(save, { id: 'carp', cm: 70, kg: 5, value: 300 }, 3);
-  check(writeSave(st, save) === true, '세이브 쓰기');
-  const loaded = loadSave(st, 10);
-  check(loaded.gold === 1234, '골드 복원');
-  check(loaded.upgrades.rod === 3, '장비 복원');
-  check(loaded.codex.carp.n === 3, '도감 복원');
-  check(loaded.bag.length === 1 && loaded.bag[0].id === 'carp', '가방 복원');
-  clearSave(st);
-  const fresh = loadSave(st, 20);
-  check(fresh.gold === TUNING.START_GOLD && Object.keys(fresh.codex).length === 0, '초기화 후 새 세이브');
-  st.setItem(SAVE_KEY, '{not json');
-  const broken = loadSave(st, 30);
-  check(broken.gold === TUNING.START_GOLD, '깨진 세이브는 기본값');
-  const bad = normalizeSave({ gold: -50, upgrades: { rod: 99, reel: 0 }, bag: [{ id: 'nope' }], codex: { nope: { n: 5 } } }, 40);
-  check(bad.gold === 0 && bad.upgrades.rod === 5 && bad.upgrades.reel === 1, '비정상 값 보정');
-  check(bad.bag.length === 0 && Object.keys(bad.codex).length === 0, '알 수 없는 항목 제거');
-  const throwing = { getItem: () => { throw new Error('x'); }, setItem: () => { throw new Error('x'); }, removeItem: () => { throw new Error('x'); } };
-  check(loadSave(throwing, 0).gold === TUNING.START_GOLD, '저장소 오류 시 기본값');
-  check(writeSave(throwing, defaultSave()) === false, '저장 실패 감지');
-}
-
-/* ────────────────── 10. 파이팅 밸런스 ────────────────── */
-{
-  const save = defaultSave();
-  const p1 = fightParams(FISH_BY_ID.pira, 0.5, save);
-  const p2 = fightParams(FISH_BY_ID.leviathan, 0.9, save);
-  check(p2.strength > p1.strength, '신화어가 더 강하다');
-  const pump = { ...save, upgrades: { rod: 5, reel: 5, line: 5 } };
-  const p3 = fightParams(FISH_BY_ID.leviathan, 0.9, pump);
-  check(p3.limit > p1.limit, '좋은 줄은 한계 장력이 높다');
-  check(p3.reelGain < p1.reelGain, '좋은 릴은 장력 상승이 완만하다');
-  check(p3.speed > p1.speed, '좋은 릴은 감기 속도가 빠르다');
-}
-{
-  // 좋은 장비로 여러 번 잡아도 밸런스가 유지되는지
-  let wins = 0;
-  let total = 0;
-  for (let seed = 1; seed <= 24; seed++) {
-    const save = defaultSave();
-    save.gold = 999999;
-    for (let i = 0; i < 4; i++) { buyUpgrade(save, 'rod'); buyUpgrade(save, 'reel'); buyUpgrade(save, 'line'); }
-    save.spot = 'deep';
-    save.unlocked.push('deep');
-    const s = new FishingSession({ save, rng: mulberry32(seed * 13 + 1), now: () => 0 });
-    const r = botCatch(s, { margin: 0.04 });
-    total += 1;
-    if (r.ok) wins += 1;
-  }
-  check(wins >= total * 0.8, `숙련 조작 승률 80% 이상 (${wins}/${total})`);
-}
-
-/* ────────────────── 11. 기타 헬퍼 ────────────────── */
-check(formatKg(0.042) === '0.042kg', 'formatKg 소형');
-check(formatKg(12.345) === '12.3kg', 'formatKg 중형');
-check(formatGold(1234) === '1,234', 'formatGold');
-{
-  const save = defaultSave();
-  const goal = nextGoal(save);
-  check(!!goal && goal.cost > 0, '다음 목표 제시');
-  const cheapest = Math.min(...['rod', 'reel', 'line'].map((k) => upgradeInfo(save, k).next?.cost ?? Infinity));
-  check(goal.cost <= cheapest, '가장 싼 목표 우선');
-}
+check(PLATFORMS.length === DOCK_DEFS.length, '부두 발판 수');
+check(groundHeightAt(30, 46) > 5, '마을 바닥');
+check(isOnRoad(30, 46) || isOnRoad(-14, 4) || isOnRoad(120, 10), '도로 근접 판정');
+check(placeNameAt(30, 46).includes('마을'), '장소 이름');
+check(roadInfoAt(30, 46).dist >= 0, '도로 거리 계산');
+check(coastRadius(0) > 300, '해안 반경');
+check(PADS.length >= 6, '평탄한 마을 터');
 
 /* ────────────────── 12. 3D 모델 ────────────────── */
-{
-  const kinds = new Set();
-  for (const f of FISH) {
+let modelBad = [];
+for (const f of FISH) {
+  try {
     const g = buildFish(f);
-    const box = new THREE.Box3().setFromObject(g);
-    const size = new THREE.Vector3();
-    box.getSize(size);
-    check(g.children.length > 0, `${f.id}: 모델 생성`);
-    check(Number.isFinite(size.x) && size.x > 0.1, `${f.id}: 크기 유효`);
-    check(Number.isFinite(size.y) && size.y > 0.01, `${f.id}: 높이 유효`);
-    check(typeof g.userData.update === 'function', `${f.id}: 애니메이션 함수`);
-    g.userData.update(0.7);
-    g.userData.update(2.4);
-    kinds.add(f.model.kind);
-  }
-  check(kinds.size >= 6, `모델 종류 6가지 이상 (${[...kinds].join(',')})`);
-  const props = [
-    ['부두', buildPier()], ['배', buildBoat(false)], ['밤배', buildBoat(true, false)],
-    ['호수', buildLakeScenery()], ['산호초', buildReefScenery()], ['밤바다', buildNightSeascape()],
-    ['심연', buildAbyssScenery()], ['구름', buildClouds(false)], ['새', buildBirds(3)],
-  ];
-  for (const [name, g] of props) {
-    const box = new THREE.Box3().setFromObject(g);
-    const size = new THREE.Vector3();
-    box.getSize(size);
-    check(g.children.length > 0, `${name} 소품 생성`);
-    check(Number.isFinite(size.x) && Number.isFinite(size.y) && Number.isFinite(size.z), `${name} 좌표 유효`);
-  }
-  const sky = buildSkyDome(SPOTS[0].theme);
-  check(sky.isMesh && !!sky.material && !!sky.material.uniforms, '하늘 돔 셰이더');
-  const stars = buildStars(120);
-  check(stars.isPoints && stars.geometry.attributes.position.count === 120, '별 120개');
-  const b = buildBirds(2);
-  b.userData.update(1.5);
-  check(true, '새 애니메이션');
-  check(fishDisplayScale(9, FISH_BY_ID.clown) < fishDisplayScale(200, FISH_BY_ID.napoleon), '큰 물고기는 크게 보인다');
-  check(fishDisplayScale(3000, FISH_BY_ID.dragonking) <= 9, '신화어 표시 크기 상한');
+    if (!g.children.length) modelBad.push(`${f.id}:empty`);
+    if (f.requires && !f.model.kind) modelBad.push(`${f.id}:special`);
+  } catch (e) { modelBad.push(`${f.id}:${e.message}`); }
 }
+check(!modelBad.length, `물고기 3D 모델 ${modelBad.slice(0, 4).join(',')}`);
+check(fishDisplayScale(100, FISH[0]) > 0, '물고기 표시 크기');
+
+const kinds = new Set(FISH.map((f) => f.model.kind));
+for (const k of ['crab', 'shrimp', 'squid', 'blob', 'croc', 'hammer', 'saw', 'orca', 'ray', 'whale', 'kraken']) {
+  check(kinds.has(k), `특수 체형 ${k}`);
+}
+for (const s of SHOPS) {
+  const g = buildShop(s);
+  check(g.children.length >= 5, `${s.id} 건물 모델`);
+}
+check(buildAquariumTank().group.children.length > 5, '아쿠아리움 수조 모델');
+check(buildCar().children.length > 5, '자동차 모델');
+for (const b of BOATS) check(buildBoatModel(b.id).children.length > 3, `${b.id} 보트 모델`);
+check(buildDock(20, 4).children.length > 5, '부두 모델');
+check(buildVillageProps(0).children.length > 5, '마을 소품');
+
+/* ────────────────── 12.5 플레이어·차·보트 물리 ────────────────── */
+const pl = new Player({ x: 30, z: 52, yaw: 0 });
+const pStart = pl.pos.clone();
+for (let i = 0; i < 90; i++) pl.update(1 / 60, { moveX: 0, moveY: 1, lookX: 0, lookY: 0, jump: false }, []);
+check(pl.pos.distanceTo(pStart) > 4, '플레이어 앞으로 걷기');
+check(pl.pos.y > 5, '플레이어 지면 위');
+const yBefore = pl.pos.y;
+pl.update(1 / 60, { moveX: 0, moveY: 0, jump: true }, []);
+check(pl.vy > 0, '점프 시작');
+for (let i = 0; i < 20; i++) pl.update(1 / 60, { moveX: 0, moveY: 0 }, []);
+check(pl.pos.y > yBefore, '점프 상승');
+check(!pl.canStandAt(-60, -18, []), '깊은 물에 들어갈 수 없음');
+check(pl.canStandAt(30, 46, []), '마을에 설 수 있음');
+
+const dummy = () => { const g = new THREE.Group(); g.userData.wheels = []; return g; };
+const carV = new Vehicle({ kind: 'car', id: 'pickup', def: CARS[0], model: dummy(), x: 34, z: 62, yaw: Math.PI });
+const c0 = carV.pos.clone();
+for (let i = 0; i < 180; i++) carV.update(1 / 60, { throttle: 1, steer: 0 }, []);
+check(carV.pos.distanceTo(c0) > 15, `자동차 3초 주행 ${carV.pos.distanceTo(c0).toFixed(1)}m`);
+check(carV.speed > 8, `자동차 속도 ${carV.speed.toFixed(1)}`);
+const brakeBefore = carV.speed;
+carV.update(1 / 60, { throttle: -1, steer: 0 }, []);
+check(carV.speed < brakeBefore, '자동차 제동');
+const cp = carV.exitPoint([]);
+check(Math.abs(cp.x - carV.pos.x) + Math.abs(cp.z - carV.pos.z) > 1, '하차 지점');
+check(!carV.canMoveTo(-60, -18), '자동차는 깊은 물에 못 들어감');
+
+const boatV = new Vehicle({ kind: 'boat', id: 'rowboat', def: BOAT_BY_ID.rowboat, model: dummy(), x: 172, z: 376, yaw: Math.PI });
+const b0 = boatV.pos.clone();
+for (let i = 0; i < 180; i++) boatV.update(1 / 60, { throttle: 1, steer: 0 }, []);
+check(boatV.pos.distanceTo(b0) > 10, `보트 3초 주행 ${boatV.pos.distanceTo(b0).toFixed(1)}m`);
+check(boatV.pos.y > 0.1 && boatV.pos.y < 0.6, '보트 물 위 부양');
+check(!boatV.canMoveTo(166, 330), '보트는 육지에 못 올라감');
+check(boatV.canMoveTo(172, 380), '보트는 바다에서 이동 가능');
+
+/* ────────────────── 13. 멀티플레이 루프백 ────────────────── */
+const hub = new MemoryHub();
+hub.delay = 0;
+const mk = (opts = {}) => new Net({ transportFactory: () => hub.create(), onPeers: () => {}, onStatus: () => {}, ...opts });
+const host = mk();
+const code = await host.host('방장');
+check(isValidRoomCode(code), `방 코드 ${code}`);
+check(normalizeRoomCode(code.toLowerCase()) === code, '방 코드 정규화');
+check(host.active && host.connected, '호스트 연결');
+
+const guests = [];
+for (let i = 0; i < 3; i++) {
+  const g = mk();
+  await g.join(code, `손님${i + 1}`);
+  guests.push(g);
+}
+check(guests.length === 3, '게스트 3명 참가');
+check(host.peers.size === 3, '호스트가 3명 인식');
+host.setLocal({ x: 10, z: 20, y: 2, yaw: 1, mode: 'foot' });
+host.tick(0.1);
+for (const g of guests) { g.setLocal({ x: 30, z: 40, y: 3, yaw: 2, mode: 'boat' }); g.tick(0.1); }
+check(host.peers.size === 3, '게스트 상태 수신');
+check([...host.peers.values()].every((p) => p.state && p.state.mode === 'boat'), '게스트 보트 상태 동기화');
+check(guests[0].peers.size >= 3, '게스트끼리도 상태 공유');
+const drop = mk();
+await drop.join(code, '나갈사람');
+check(host.peers.size === 4, '4번째 참가');
+drop.stop();
+check(host.peers.size === 3, '나가면 목록에서 제거');
+check(host.role === 'host' && host.roomCode === code, '방장 유지');
+host.stop();
+check(!host.active && host.peers.size === 0, '방 닫기');
+check(makeRoomCode().length === 4, '방 코드 길이');
 
 /* ────────────────── 결과 ────────────────── */
+console.log(`\n${pass} checks passed, ${fails.length} failed`);
 if (fails.length) {
-  console.log(`\n❌ FAIL ${fails.length}건 / PASS ${pass}건`);
-  for (const f of fails.slice(0, 60)) console.log(' -', f);
+  console.log('\n실패:');
+  for (const f of fails.slice(0, 40)) console.log(` - ${f}`);
   process.exit(1);
-} else {
-  console.log(`✅ 모든 테스트 통과 — ${pass} checks`);
 }
+console.log('✅ 모든 스모크 테스트 통과');

@@ -1,40 +1,39 @@
-// 🎣 낚시의 섬 — UI (DOM 전용, THREE 비의존)
+// 🏝️ 낚시의 섬 — UI (DOM 전용, THREE 비의존)
 // tests/ui.mjs 가 jsdom 에서 그대로 불러 검증한다.
-
 import {
-  RARITIES, RARITY_ORDER, SPOTS, FISH_BY_ID, RODS, REELS, LINES, BAITS, baitOf, fishOfSpot,
+  RARITIES, RARITY_ORDER, BIOMES, BIOME_IDS, FISH, PART_SLOTS, PARTS, partsOfSlot,
+  BAITS, FEEDS, BOATS, CARS, POIS, AQUARIUM, fishOfBiome, partOf, partAffinity,
+  affinityScore, formatGold,
 } from './config.js';
 import {
-  upgradeInfo, bagValue, baitCount, codexProgress, nextGoal, formatGold, formatKg, formatCm,
+  bagValue, codexProgress, aquariumRate, aquariumValue, aquariumCapacity,
+  ownsPart, ownsBoat, baitCount, formatKg, formatCm, nextGoal, TUNING,
 } from './sim.js';
+
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-
-const RARITY_LABEL = Object.fromEntries(RARITY_ORDER.map((r) => [r, RARITIES[r].name]));
-const SPOT_EMOJI = { lake: '🌅', reef: '🐠', deep: '🌙', abyss: '🕳️' };
-const ACTION = {
-  idle: { icon: '🎣', label: '길게 눌러 캐스팅', cls: 'ready' },
-  charge: { icon: '💪', label: '놓으면 캐스팅!', cls: 'pressed' },
-  cast: { icon: '🎣', label: '날아가는 중…', cls: '' },
-  wait: { icon: '👀', label: '입질을 기다리는 중', cls: '' },
-  bite: { icon: '❗', label: '챔질! 지금 탭!', cls: 'bite' },
-  fight: { icon: '🌀', label: '꾹 눌러 감기', cls: 'reel' },
-  land: { icon: '✨', label: '다시 던지기', cls: 'ready' },
-  lost: { icon: '🎣', label: '다시 던지기', cls: 'ready' },
-};
+const g = (n) => formatGold(n);
+const AFF_ICON = { good: '◎', neutral: '○', bad: '✕' };
+const AFF_TEXT = { good: '잘 맞음', neutral: '무난', bad: '안 맞음' };
+const SCORE_LABEL = (s) => (s >= 3 ? '최적' : s >= 1 ? '좋음' : s === 0 ? '보통' : s >= -2 ? '나쁨' : '최악');
+const SCORE_CLASS = (s) => (s >= 2 ? 'good' : s >= 0 ? 'ok' : 'bad');
 
 export class UI {
   constructor(handlers = {}) {
     this.h = handlers;
-    this.sheet = null;
+    this.sheetKind = null;
+    this.sheetTitle = '';
+    this.ctx = null;
+    this.partTab = 'rod';
     this.toastTimer = null;
-    this.last = { gold: -1, phase: null, tension: -1, progress: -1, bag: -1, bait: null };
+    this.last = { gold: -1, phase: null, tension: -1, progress: -1, bag: -1 };
     this.bind();
   }
 
   bind() {
     this.el = {
+      app: $('#app'),
       canvas: $('#scene'),
       topbar: $('#topbar'),
       goldValue: $('#gold-value'),
@@ -43,18 +42,17 @@ export class UI {
       btnBag: $('#btn-bag'),
       btnCodex: $('#btn-codex'),
       btnMap: $('#btn-map'),
+      btnParty: $('#btn-party'),
       btnSound: $('#btn-sound'),
-      spotSub: $('#spot-sub'),
-      spotIcon: $('#spot-icon'),
-      spotName: $('#spot-name'),
-      spotDesc: $('#spot-desc'),
-      spotGoal: $('#spot-goal'),
-      baitBar: $('#bait-bar'),
-      btnBait: $('#btn-bait'),
-      baitIcon: $('#bait-icon'),
-      baitName: $('#bait-name'),
-      baitCount: $('#bait-count'),
-      dock: $('#dock'),
+      btnMenu: $('#btn-menu'),
+      placeName: $('#place-name'),
+      biomeChip: $('#biome-chip'),
+      affinityChip: $('#affinity-chip'),
+      partyChip: $('#party-chip'),
+      minimap: $('#minimap'),
+      prompt: $('#prompt'),
+      promptKey: $('#prompt-key'),
+      promptText: $('#prompt-text'),
       powerWrap: $('#power-wrap'),
       powerFill: $('#power-fill'),
       powerNum: $('#power-num'),
@@ -65,24 +63,34 @@ export class UI {
       tensionLimit: $('#tension-limit'),
       tensionNum: $('#tension-num'),
       fightHint: $('#fight-hint'),
-      btnCancel: $('#btn-cancel'),
-      btnAction: $('#btn-action'),
-      actionIcon: $('#action-icon'),
-      actionLabel: $('#action-label'),
-      btnHelp: $('#btn-help'),
+      dock: $('#dock'),
+      btnVehicle: $('#btn-vehicle'),
+      btnCast: $('#btn-cast'),
+      castIcon: $('#cast-icon'),
+      castLabel: $('#cast-label'),
+      btnInteract: $('#btn-interact'),
+      btnJump: $('#btn-jump'),
       dockHint: $('#dock-hint'),
+      vehiclePanel: $('#vehicle-panel'),
+      vehicleName: $('#vehicle-name'),
+      vehicleSpeed: $('#vehicle-speed'),
+      joystick: $('#joystick'),
+      stick: $('#stick'),
+      pedalFwd: $('#pedal-fwd'),
+      pedalBack: $('#pedal-back'),
       catchModal: $('#catch-modal'),
       catchCard: $('#catch-card'),
       catchRarity: $('#catch-rarity'),
       catchName: $('#catch-name'),
+      catchBiome: $('#catch-biome'),
       catchCm: $('#catch-cm'),
       catchKg: $('#catch-kg'),
-      catchKgUnit: $('#catch-kg-unit'),
-      catchValue: $('#catch-value'),
       catchRecord: $('#catch-record'),
+      catchValue: $('#catch-value'),
       catchNote: $('#catch-note'),
       btnKeep: $('#btn-keep'),
       btnSellCaught: $('#btn-sell-caught'),
+      btnTankCaught: $('#btn-tank-caught'),
       sheetModal: $('#sheet-modal'),
       sheetTitle: $('#sheet-title'),
       sheetBody: $('#sheet-body'),
@@ -91,472 +99,625 @@ export class UI {
       loading: $('#loading'),
       loadFill: $('#load-fill'),
       loadText: $('#load-text'),
-      flash: $('#flash'),
+      crosshair: $('#crosshair'),
     };
 
-    const press = (fn) => (e) => {
-      if (e && e.preventDefault) e.preventDefault();
-      fn && fn();
-    };
+    const el = this.el;
+    const open = (name) => () => this.h.onOpen && this.h.onOpen(name);
+    el.btnBag.addEventListener('click', open('bag'));
+    el.btnCodex.addEventListener('click', open('codex'));
+    el.btnMap.addEventListener('click', open('map'));
+    el.btnParty.addEventListener('click', open('party'));
+    el.btnMenu.addEventListener('click', open('menu'));
+    el.btnSound.addEventListener('click', () => this.h.onToggleSound && this.h.onToggleSound());
+    el.sheetClose.addEventListener('click', () => this.closeSheet(true));
 
-    if (this.el.btnAction) {
-      this.el.btnAction.addEventListener('pointerdown', (e) => {
-        e.preventDefault();
-        try { this.el.btnAction.setPointerCapture(e.pointerId); } catch (_) { /* noop */ }
-        this.el.btnAction.classList.add('pressed');
-        this.h.onActionDown && this.h.onActionDown();
-      });
-      const up = (e) => {
-        if (e && e.cancelable) e.preventDefault();
-        this.el.btnAction.classList.remove('pressed');
-        this.h.onActionUp && this.h.onActionUp();
-      };
-      this.el.btnAction.addEventListener('pointerup', up);
-      this.el.btnAction.addEventListener('pointercancel', up);
-      this.el.btnAction.addEventListener('lostpointercapture', up);
-      this.el.btnAction.addEventListener('contextmenu', (e) => e.preventDefault());
-      // 키보드 (데스크톱)
-      this.el.btnAction.addEventListener('keydown', (e) => {
-        if ((e.code === 'Space' || e.code === 'Enter') && !e.repeat) {
-          e.preventDefault();
-          this.h.onActionDown && this.h.onActionDown();
-        }
-      });
-      this.el.btnAction.addEventListener('keyup', (e) => {
-        if (e.code === 'Space' || e.code === 'Enter') {
-          e.preventDefault();
-          this.h.onActionUp && this.h.onActionUp();
-        }
-      });
-    }
-    if (this.el.btnCancel) {
-      this.el.btnCancel.addEventListener('click', (e) => { e.preventDefault(); this.h.onCancel && this.h.onCancel(); });
-    }
-    if (this.el.btnBag) this.el.btnBag.addEventListener('click', () => this.h.onOpenBag && this.h.onOpenBag());
-    if (this.el.btnCodex) this.el.btnCodex.addEventListener('click', () => this.h.onOpenCodex && this.h.onOpenCodex());
-    if (this.el.btnMap) this.el.btnMap.addEventListener('click', () => this.h.onOpenMap && this.h.onOpenMap());
-    if (this.el.btnSound) this.el.btnSound.addEventListener('click', () => this.h.onToggleSound && this.h.onToggleSound());
-    if (this.el.btnBait) this.el.btnBait.addEventListener('click', () => this.h.onOpenBaits && this.h.onOpenBaits());
-    if (this.el.btnHelp) this.el.btnHelp.addEventListener('click', () => this.h.onOpenHelp && this.h.onOpenHelp());
-    if (this.el.sheetClose) this.el.sheetClose.addEventListener('click', () => this.closeSheet());
-    if (this.el.sheetModal) {
-      this.el.sheetModal.addEventListener('click', (e) => { if (e.target === this.el.sheetModal) this.closeSheet(); });
-    }
-    if (this.el.btnKeep) this.el.btnKeep.addEventListener('click', () => this.h.onKeepCatch && this.h.onKeepCatch());
-    if (this.el.btnSellCaught) this.el.btnSellCaught.addEventListener('click', () => this.h.onSellCaught && this.h.onSellCaught());
-    // 시트 안 버튼은 위임으로 처리
-    if (this.el.sheetBody) {
-      this.el.sheetBody.addEventListener('click', (e) => {
-        const btn = e.target.closest('[data-act]');
-        if (!btn) return;
-        const act = btn.dataset.act;
-        const id = btn.dataset.id;
-        const idx = btn.dataset.idx != null ? Number(btn.dataset.idx) : null;
-        switch (act) {
-          case 'upgrade': this.h.onUpgrade && this.h.onUpgrade(id); break;
-          case 'bait-buy': this.h.onBuyBait && this.h.onBuyBait(id, Number(btn.dataset.qty || 1)); break;
-          case 'bait-select': this.h.onSelectBait && this.h.onSelectBait(id); break;
-          case 'spot-travel': this.h.onTravel && this.h.onTravel(id); break;
-          case 'spot-unlock': this.h.onUnlockSpot && this.h.onUnlockSpot(id); break;
-          case 'sell-bag': this.h.onSellBag && this.h.onSellBag(idx); break;
-          case 'sell-all': this.h.onSellAll && this.h.onSellAll(); break;
-          case 'reset': this.h.onReset && this.h.onReset(); break;
-          case 'quality': this.h.onQuality && this.h.onQuality(btn.dataset.q || 'auto'); break;
-          default: break;
-        }
-      });
-    }
-    // 텍스트 선택/확대 방지
-    document.addEventListener('gesturestart', (e) => e.preventDefault());
-    document.addEventListener('contextmenu', (e) => {
-      if (e.target.closest && e.target.closest('#app')) e.preventDefault();
+    // 잡기/낚시 버튼: 누르고 있기
+    const down = (e) => { e.preventDefault(); this.h.onActionDown && this.h.onActionDown(); };
+    const up = (e) => { e.preventDefault(); this.h.onActionUp && this.h.onActionUp(); };
+    el.btnCast.addEventListener('pointerdown', down);
+    el.btnCast.addEventListener('pointerup', up);
+    el.btnCast.addEventListener('pointercancel', up);
+    el.btnCast.addEventListener('pointerleave', up);
+    el.btnCast.addEventListener('contextmenu', (e) => e.preventDefault());
+    el.btnInteract.addEventListener('click', () => this.h.onInteract && this.h.onInteract());
+    el.btnVehicle.addEventListener('click', () => this.h.onVehicle && this.h.onVehicle());
+    el.btnJump.addEventListener('click', () => this.h.onJump && this.h.onJump());
+    el.btnKeep.addEventListener('click', () => this.h.onCatch && this.h.onCatch('keep'));
+    el.btnSellCaught.addEventListener('click', () => this.h.onCatch && this.h.onCatch('sell'));
+    el.btnTankCaught.addEventListener('click', () => this.h.onCatch && this.h.onCatch('tank'));
+
+    // 페달
+    const pedal = (btn, value) => {
+      const start = (e) => { e.preventDefault(); btn.dataset.on = '1'; this.h.onPedal && this.h.onPedal(value); };
+      const end = (e) => { e.preventDefault(); btn.dataset.on = ''; this.h.onPedal && this.h.onPedal(0); };
+      btn.addEventListener('pointerdown', start);
+      btn.addEventListener('pointerup', end);
+      btn.addEventListener('pointercancel', end);
+      btn.addEventListener('pointerleave', end);
+    };
+    pedal(el.pedalFwd, 1);
+    pedal(el.pedalBack, -1);
+
+    // 시트 내부 버튼 위임
+    el.sheetBody.addEventListener('click', (e) => {
+      const t = e.target.closest('[data-act]');
+      if (!t) return;
+      const act = t.getAttribute('data-act');
+      const data = { ...t.dataset };
+      if (act === 'part-tab') {
+        this.partTab = data.slot;
+        if (this.ctx) this.renderParts(this.ctx);
+        return;
+      }
+      if (act === 'close') { this.closeSheet(true); return; }
+      this.h.onAction && this.h.onAction(act, data);
     });
   }
 
-  /* ── 기본 표시 ── */
+  /* ── 상단·상태 ── */
   setGold(gold, bump = false) {
-    if (!this.el.goldValue) return;
-    const v = Math.max(0, Math.floor(gold));
-    if (v === this.last.gold) return;
-    this.last.gold = v;
-    this.el.goldValue.textContent = formatGold(v);
-    if (bump && this.el.goldPill) {
+    if (gold === this.last.gold) return;
+    this.last.gold = gold;
+    this.el.goldValue.textContent = g(gold);
+    if (bump) {
       this.el.goldPill.classList.remove('bump');
       void this.el.goldPill.offsetWidth;
       this.el.goldPill.classList.add('bump');
     }
   }
-
-  setSpot(spot, save) {
-    if (!this.el.spotName) return;
-    this.el.spotIcon.textContent = SPOT_EMOJI[spot.id] || '🎣';
-    this.el.spotName.textContent = spot.name;
-    this.el.spotDesc.textContent = spot.desc;
-    this.el.spotSub.textContent = `${spot.name} · ${spot.sub}`;
-    if (this.el.spotGoal && save) {
-      const goal = nextGoal(save);
-      this.el.spotGoal.textContent = goal ? `다음 목표 · ${goal.label} ${formatGold(goal.cost)}G` : '모든 장비 최고 등급!';
-    }
-  }
-
-  setBait(save) {
-    if (!this.el.baitIcon) return;
-    const bait = baitOf(save.bait);
-    const n = baitCount(save, bait.id);
-    this.el.baitIcon.textContent = bait.icon;
-    this.el.baitName.textContent = bait.name;
-    this.el.baitCount.textContent = n === Infinity ? '∞' : `${n}`;
-    this.el.btnBait.classList.toggle('empty', n === 0);
-  }
-
   setBagCount(n) {
-    if (!this.el.bagBadge) return;
+    if (n === this.last.bag) return;
+    this.last.bag = n;
     this.el.bagBadge.textContent = String(n);
-    this.el.bagBadge.classList.toggle('zero', n <= 0);
-    this.el.btnBag.classList.toggle('has', n > 0);
+    this.el.bagBadge.style.display = n > 0 ? '' : 'none';
   }
-
   setSound(on) {
-    if (this.el.btnSound) this.el.btnSound.textContent = on ? '🔊' : '🔇';
+    this.el.btnSound.textContent = on ? '🔊' : '🔇';
+  }
+  setLoading(pct, text) {
+    this.el.loadFill.style.width = `${Math.max(0, Math.min(100, pct))}%`;
+    if (text) this.el.loadText.textContent = text;
+  }
+  finishLoading() {
+    this.el.loading.classList.add('done');
+    setTimeout(() => { if (this.el.loading) this.el.loading.style.display = 'none'; }, 620);
   }
 
-  setGoalText(text) {
-    if (this.el.spotGoal) this.el.spotGoal.textContent = text;
-  }
-
-  /* ── 단계 표시 ── */
-  setPhase(phase, snap = {}) {
-    const a = ACTION[phase] || ACTION.idle;
-    if (this.el.actionIcon) this.el.actionIcon.textContent = a.icon;
-    if (this.el.actionLabel) this.el.actionLabel.textContent = a.label;
-    const btn = this.el.btnAction;
-    if (btn) {
-      btn.className = `round-btn main ${a.cls || ''}`;
-    }
-    const charging = phase === 'charge';
-    const fighting = phase === 'fight';
-    this.el.powerWrap.classList.toggle('hidden', !charging);
-    this.el.fightWrap.classList.toggle('hidden', !fighting);
-    this.el.btnCancel.classList.toggle('hidden', !(phase === 'charge' || phase === 'wait' || phase === 'bite'));
-    if (this.el.dockHint) {
-      this.el.dockHint.textContent = {
-        idle: '길게 눌렀다 놓으면 멀리 던집니다',
-        charge: '파워가 클수록 멀리 · 큰 물고기',
-        cast: '',
-        wait: '찌가 흔들리면 곧 입질이에요',
-        bite: '❗ 지금! 화면을 탭!',
-        fight: '빨간 구간에서는 손을 놓으세요',
-        land: '', lost: '',
-      }[phase] || '';
-    }
-    if (charging) this.setPower(snap.power || 0);
-    if (fighting) this.setFight(snap);
-    this.last.phase = phase;
-  }
-
-  setPower(power) {
-    const p = Math.max(0, Math.min(1, power));
-    if (this.el.powerFill) this.el.powerFill.style.width = `${(p * 100).toFixed(1)}%`;
-    if (this.el.powerNum) this.el.powerNum.textContent = `${Math.round(p * 100)}%`;
-  }
-
-  setFight(snap) {
-    const tension = Math.max(0, Math.min(1.08, snap.tension || 0));
-    const limit = snap.limit || 0.9;
-    const prog = Math.max(0, Math.min(100, snap.progress || 0));
-    if (this.el.fishFill) this.el.fishFill.style.width = `${prog.toFixed(1)}%`;
-    if (this.el.progressNum) this.el.progressNum.textContent = `${Math.round(prog)}%`;
-    if (this.el.tensionNeedle) {
-      this.el.tensionNeedle.style.left = `${(Math.min(1, tension) * 100).toFixed(1)}%`;
-      this.el.tensionNeedle.classList.toggle('danger', tension >= limit);
-      this.el.tensionNeedle.classList.toggle('warn', tension < limit && tension >= limit - 0.16);
-    }
-    if (this.el.tensionLimit) this.el.tensionLimit.style.left = `${(limit * 100).toFixed(1)}%`;
-    if (this.el.tensionNum) this.el.tensionNum.textContent = `${Math.round(Math.min(1, tension) * 100)}%`;
-    if (this.el.fightHint) {
-      let hint = '릴을 감아 물고기를 끌어오세요';
-      if (tension >= limit) hint = '🔥 줄이 끊어져요! 손을 놓으세요!';
-      else if (tension >= limit - 0.16) hint = '⚠️ 곧 위험! 감았다 놓았다';
-      else if (tension < 0.12) hint = '줄이 처지고 있어요 — 감으세요';
-      else if ((snap.stamina || 1) < 0.4) hint = '물고기가 지쳤어요! 지금 감으세요';
-      this.el.fightHint.textContent = hint;
-    }
-  }
-
-  /* ── 포획 카드 ── */
-  showCatch(result, def) {
-    const rar = RARITIES[result.rarity] || RARITIES.common;
-    this.el.catchCard.style.setProperty('--rarity', rar.color);
-    this.el.catchRarity.textContent = rar.name;
-    this.el.catchRarity.style.background = rar.color;
-    this.el.catchName.textContent = def.name;
-    this.el.catchCm.textContent = result.cm.toFixed(result.cm < 100 ? 1 : 0);
-    const kgText = formatKg(result.kg);
-    const kgMatch = kgText.match(/^(.*?)(kg|톤)$/);
-    this.el.catchKg.textContent = kgMatch ? kgMatch[1] : kgText;
-    if (this.el.catchKgUnit) this.el.catchKgUnit.textContent = kgMatch ? kgMatch[2] : 'kg';
-    this.el.catchValue.textContent = formatGold(result.value);
-    const isRecord = !!result.record;
-    this.el.catchRecord.classList.toggle('hidden', !isRecord);
-    const note = this.el.catchNote;
-    note.classList.add('hidden');
-    note.textContent = '';
-    if (result.autoSold) {
-      note.classList.remove('hidden');
-      note.textContent = `가방이 가득 차서 자동으로 팔렸어요 (+${formatGold(result.autoSold)}G)`;
-      this.el.btnKeep.classList.add('hidden');
-      this.el.btnSellCaught.classList.remove('hidden');
-      this.el.btnSellCaught.textContent = '확인';
+  setPlace(name, biomeId = null, score = null, peers = 0) {
+    this.el.placeName.textContent = name;
+    if (biomeId && BIOMES[biomeId]) {
+      const b = BIOMES[biomeId];
+      this.el.biomeChip.textContent = `${b.icon} ${b.name}`;
+      this.el.biomeChip.className = 'chip';
     } else {
-      this.el.btnKeep.classList.remove('hidden');
-      this.el.btnSellCaught.classList.remove('hidden');
-      this.el.btnSellCaught.textContent = `바로 팔기 +${formatGold(result.value)}`;
+      this.el.biomeChip.textContent = `🏝️ ${name}`;
+      this.el.biomeChip.className = 'chip';
     }
-    this.el.catchModal.classList.remove('hidden');
-    this.el.dock.classList.add('hidden');
-  }
-
-  hideCatch() {
-    this.el.catchModal.classList.add('hidden');
-    this.el.dock.classList.remove('hidden');
-  }
-
-  /* ── 시트 ── */
-  openSheet(title, html) {
-    this.sheet = title;
-    this.el.sheetTitle.textContent = title;
-    this.el.sheetBody.innerHTML = html;
-    this.el.sheetBody.scrollTop = 0;
-    this.el.sheetModal.classList.remove('hidden');
-  }
-
-  closeSheet() {
-    this.sheet = null;
-    this.el.sheetModal.classList.add('hidden');
-    if (this.h.onSheetClosed) this.h.onSheetClosed();
-  }
-
-  isSheetOpen() { return !this.el.sheetModal.classList.contains('hidden'); }
-
-  renderShop(save) {
-    const parts = [];
-    parts.push(`<div class="shop-gold"><span>🪙 보유 골드</span><b>${formatGold(save.gold)} G</b></div>`);
-
-    parts.push('<div class="section-title"><span>낚싯대 · 릴 · 낚싯줄</span><span>업그레이드</span></div>');
-    for (const kind of ['rod', 'reel', 'line']) {
-      const info = upgradeInfo(save, kind);
-      const cur = info.current;
-      const next = info.next;
-      const icon = kind === 'rod' ? '🎣' : kind === 'reel' ? '🌀' : '🧵';
-      const list = kind === 'rod' ? RODS : kind === 'reel' ? REELS : LINES;
-      const dots = list.map((it) => `<i class="lv-dot ${it.lv <= (save.upgrades[kind] || 1) ? 'on' : ''}"></i>`).join('');
-      const effect = kind === 'rod'
-        ? `대어 확률 +${Math.round((cur.big || 0) * 100)}%` + (next ? ` → +${Math.round(next.big * 100)}%` : '')
-        : kind === 'reel'
-          ? `감기 ${cur.speed.toFixed(2)}×` + (next ? ` → ${next.speed.toFixed(2)}×` : '')
-          : `한계 장력 ${Math.round(cur.limit * 100)}%` + (next ? ` → ${Math.round(next.limit * 100)}%` : '');
-      const affordable = next && save.gold >= next.cost;
-      const btn = !next
-        ? '<span class="buy-btn max">MAX</span>'
-        : `<button class="buy-btn ${affordable ? '' : 'off'}" data-act="upgrade" data-id="${kind}">${formatGold(next.cost)} G</button>`;
-      parts.push(`
-        <div class="up-card">
-          <div class="up-icon">${icon}</div>
-          <div class="up-info">
-            <b>${esc(cur.name)}${next ? ` → ${esc(next.name)}` : ' (최고 등급)'}</b>
-            <small>${effect}</small>
-            <div class="up-lv">${dots}</div>
-          </div>
-          ${btn}
-        </div>`);
-    }
-
-    parts.push('<div class="section-title"><span>미끼</span><span>눌러서 장착</span></div>');
-    for (const bait of BAITS) {
-      const n = baitCount(save, bait.id);
-      const selected = save.bait === bait.id;
-      const buy = bait.free
-        ? '<span class="bait-count-chip">무료</span>'
-        : `<div class="bait-buy">
-             <button class="buy-btn ${save.gold >= bait.cost ? '' : 'off'}" data-act="bait-buy" data-id="${bait.id}" data-qty="1">${bait.cost}G</button>
-             <button class="buy-btn ${save.gold >= bait.cost * 10 ? '' : 'off'}" data-act="bait-buy" data-id="${bait.id}" data-qty="10">×10</button>
-           </div>`;
-      parts.push(`
-        <div class="bait-card ${selected ? 'selected' : ''}" data-act="bait-select" data-id="${bait.id}">
-          <div class="bait-icon">${bait.icon}</div>
-          <div class="bait-info">
-            <b>${esc(bait.name)} <span class="bait-count-chip">${n === Infinity ? '∞' : n}</span></b>
-            <small>${esc(bait.desc)}</small>
-          </div>
-          ${buy}
-        </div>`);
-    }
-
-    parts.push(`<div class="section-title"><span>가방 (${save.bag.length}/24)</span><span>${formatGold(bagValue(save))} G</span></div>`);
-    if (!save.bag.length) {
-      parts.push('<div class="empty">가방이 비어 있어요. 물고기를 잡아 보세요!</div>');
+    if (score == null) {
+      this.el.affinityChip.classList.add('hidden');
     } else {
-      save.bag.forEach((it, i) => {
-        const def = FISH_BY_ID[it.id];
-        const rar = RARITIES[it.rarity] || RARITIES.common;
-        parts.push(`
-          <div class="bag-row" style="--rarity:${rar.color}">
-            <div class="bag-rar"></div>
-            <div class="bag-info">
-              <b>${esc(def ? def.name : it.id)}</b>
-              <small>${formatCm(it.cm)} · ${formatKg(it.kg)} · ${rar.name}</small>
-            </div>
-            <span class="bag-gold">+${formatGold(it.value)}</span>
-            <button class="buy-btn" data-act="sell-bag" data-idx="${i}">팔기</button>
-          </div>`);
-      });
-      parts.push(`<div class="footer-actions">
-        <button class="btn primary" data-act="sell-all">가방 전부 팔기 (+${formatGold(bagValue(save))} G)</button>
-      </div>`);
+      this.el.affinityChip.classList.remove('hidden');
+      this.el.affinityChip.textContent = `상성 ${AFF_ICON[SCORE_CLASS(score)] || '○'} ${SCORE_LABEL(score)} (${score > 0 ? '+' : ''}${score})`;
+      this.el.affinityChip.className = `chip ${SCORE_CLASS(score)}`;
     }
-    this.openSheet('상점 · 가방', parts.join(''));
-  }
-
-  renderBaits(save) {
-    const parts = ['<div class="section-title"><span>미끼 고르기</span><span>물고기가 잘 물리는 미끼</span></div>'];
-    for (const bait of BAITS) {
-      const n = baitCount(save, bait.id);
-      const selected = save.bait === bait.id;
-      const buy = bait.free
-        ? '<span class="bait-count-chip">무료</span>'
-        : `<div class="bait-buy">
-             <button class="buy-btn ${save.gold >= bait.cost ? '' : 'off'}" data-act="bait-buy" data-id="${bait.id}" data-qty="1">${bait.cost}G</button>
-           </div>`;
-      parts.push(`
-        <div class="bait-card ${selected ? 'selected' : ''}" data-act="bait-select" data-id="${bait.id}">
-          <div class="bait-icon">${bait.icon}</div>
-          <div class="bait-info">
-            <b>${esc(bait.name)} <span class="bait-count-chip">${n === Infinity ? '∞' : n}</span></b>
-            <small>${esc(bait.desc)}</small>
-          </div>
-          ${buy}
-        </div>`);
+    if (peers > 0) {
+      this.el.partyChip.classList.remove('hidden');
+      this.el.partyChip.textContent = `🤝 ${peers + 1}명`;
+    } else {
+      this.el.partyChip.classList.add('hidden');
     }
-    parts.push('<div class="help-tip">미끼는 캐스팅할 때마다 1개씩 사용됩니다. 다 쓰면 지렁이로 자동 전환돼요.</div>');
-    this.openSheet('미끼', parts.join(''));
   }
 
-  renderCodex(save) {
-    const prog = codexProgress(save);
-    const parts = [];
-    parts.push(`<div class="codex-progress"><span>도감 ${prog.got}/${prog.total}</span><div class="codex-bar"><div style="width:${prog.pct}%"></div></div><b>${prog.pct}%</b></div>`);
-    for (const spot of SPOTS) {
-      const fish = fishOfSpot(spot.id);
-      const gotN = fish.filter((f) => save.codex[f.id]?.n > 0).length;
-      parts.push(`<div class="codex-group-title">${SPOT_EMOJI[spot.id]} ${esc(spot.name)} <span style="color:#7d95a8;font-weight:600">${gotN}/${fish.length}</span></div>`);
-      parts.push('<div class="codex-grid">');
-      for (const f of fish) {
-        const e = save.codex[f.id];
-        const caught = e && e.n > 0;
-        const rar = RARITIES[f.rarity];
-        if (!caught) {
-          parts.push(`
-            <div class="codex-card locked" style="--rarity:${rar.color}" title="아직 잡지 못한 물고기">
-              <span class="cc-emoji">❓</span>
-              <span class="cc-rar">${rar.name}</span>
-              <span class="cc-name">???</span>
-              <span class="cc-meta">미포획</span>
-            </div>`);
-        } else {
-          parts.push(`
-            <div class="codex-card caught" style="--rarity:${rar.color}" title="${esc(f.desc)}">
-              <span class="cc-count">×${e.n}</span>
-              <span class="cc-emoji">${f.rarity === 'mythic' ? '🔥' : f.rarity === 'legendary' ? '⭐' : '🐟'}</span>
-              <span class="cc-rar">${rar.name}</span>
-              <span class="cc-name">${esc(f.name)}</span>
-              <span class="cc-meta">최대 ${formatCm(e.maxCm)} · ${formatKg(e.maxKg)}</span>
-            </div>`);
-        }
-      }
-      parts.push('</div>');
-    }
-    this.openSheet('물고기 도감', parts.join(''));
-  }
-
-  renderMap(save) {
-    const parts = [];
-    for (const spot of SPOTS) {
-      const owned = save.unlocked.includes(spot.id);
-      const current = save.spot === spot.id;
-      const fish = fishOfSpot(spot.id);
-      const gotN = fish.filter((f) => save.codex[f.id]?.n > 0).length;
-      const action = current
-        ? '<span class="tag now">낚시 중</span>'
-        : owned
-          ? '<button class="buy-btn" data-act="spot-travel" data-id="' + spot.id + '">이동</button>'
-          : `<button class="buy-btn ${save.gold >= spot.unlockCost ? '' : 'off'}" data-act="spot-unlock" data-id="${spot.id}">${formatGold(spot.unlockCost)} G 해금</button>`;
-      parts.push(`
-        <div class="spot-card ${current ? 'current' : ''} ${owned ? '' : 'locked'}">
-          <div class="spot-thumb">${SPOT_EMOJI[spot.id]}</div>
-          <div class="spot-info">
-            <b>${esc(spot.name)}</b>
-            <small>${esc(spot.desc)}</small>
-            <span class="spot-fish">🐟 ${fish.length}종 · 도감 ${gotN}/${fish.length} · 입질 ${spot.wait.toFixed(1)}s</span>
-          </div>
-          <div class="spot-state">${action}</div>
-        </div>`);
-    }
-    parts.push('<div class="help-tip">낚시터마다 나오는 물고기가 달라요. 심해로 갈수록 큰 물고기가 기다립니다.</div>');
-    this.openSheet('낚시터', parts.join(''));
-  }
-
-  renderHelp(save) {
-    const parts = [];
-    parts.push(`
-      <div class="help-list">
-        <div class="help-item"><div class="help-emoji">1️⃣</div><div><b>캐스팅</b><p>큰 버튼을 <b>길게 눌러</b> 파워를 채우고 놓으세요. 파워가 클수록 멀리 날아가고 큰 물고기가 걸립니다.</p></div></div>
-        <div class="help-item"><div class="help-emoji">2️⃣</div><div><b>입질과 챔질</b><p>찌가 흔들리다가 <b>쑥 잠기면 ❗</b>가 뜹니다. 그 순간 화면을 <b>탭</b>해 챔질하세요. 늦으면 도망가요.</p></div></div>
-        <div class="help-item"><div class="help-emoji">3️⃣</div><div><b>파이팅(릴링)</b><p>버튼을 <b>꾹 눌러</b> 감으면 장력이 올라갑니다. 오른쪽 <b>빨간 구간</b>에 닿으면 줄이 끊어지니, 그 전에 손을 놓아 장력을 낮추세요.</p></div></div>
-        <div class="help-item"><div class="help-emoji">4️⃣</div><div><b>판매와 업그레이드</b><p>잡은 물고기는 상점에서 팔아 골드를 얻고, 낚싯대·릴·낚싯줄을 업그레이드하거나 새 낚시터를 해금하세요.</p></div></div>
-      </div>
-      <div class="help-tip">💡 무리하지 말고 감았다 놓았다! 물고기가 달아날 때(화면이 흔들릴 때)는 놓아 주는 게 좋아요.<br />📖 도감 25종을 모두 모아 보세요.</div>
-      <div class="section-title"><span>화질 설정</span><span>느리면 낮춰 보세요</span></div>
-      <div class="footer-actions">
-        <button class="btn ghost" data-act="quality" data-q="auto">자동</button>
-        <button class="btn ghost" data-act="quality" data-q="high">높음</button>
-        <button class="btn ghost" data-act="quality" data-q="low">낮음</button>
-      </div>
-      <div class="danger-row"><button class="btn ghost" data-act="reset">처음부터 다시 시작</button></div>
-    `);
-    this.openSheet('도움말', parts.join(''));
-  }
-
-  /* ── 토스트/연출 ── */
   toast(msg, kind = '') {
-    if (!this.el.toast) return;
-    this.el.toast.textContent = msg;
-    this.el.toast.className = `toast show ${kind}`;
+    const el = this.el.toast;
+    if (!el) return;
+    el.textContent = msg;
+    el.className = `toast show ${kind || ''}`;
     clearTimeout(this.toastTimer);
-    this.toastTimer = setTimeout(() => {
-      this.el.toast.className = `toast ${kind}`;
-    }, 2200);
+    this.toastTimer = setTimeout(() => { el.className = 'toast'; }, 2600);
   }
 
   flash() {
-    if (!this.el.flash) return;
-    this.el.flash.classList.add('on');
-    setTimeout(() => this.el.flash.classList.remove('on'), 90);
+    const el = this.el.app;
+    if (!el) return;
+    el.style.transition = 'filter 0.08s';
+    el.style.filter = 'brightness(1.5)';
+    setTimeout(() => { el.style.filter = ''; }, 90);
   }
 
-  setLoading(pct, text) {
-    if (this.el.loadFill) this.el.loadFill.style.width = `${Math.max(4, Math.min(100, pct))}%`;
-    if (text && this.el.loadText) this.el.loadText.textContent = text;
+  setPrompt(text, key = 'E') {
+    if (!text) { this.el.prompt.classList.add('hidden'); return; }
+    this.el.prompt.classList.remove('hidden');
+    this.el.promptKey.textContent = key;
+    this.el.promptText.textContent = text;
   }
 
-  finishLoading() {
-    if (!this.el.loading) return;
-    this.el.loading.classList.add('done');
-    setTimeout(() => {
-      if (this.el.loading && this.el.loading.classList.contains('done')) {
-        this.el.loading.style.display = 'none';
-      }
-    }, 650);
+  setMode(mode) {
+    this.el.app.className = `mode-${mode}`;
+    this.el.crosshair.classList.toggle('hidden', mode !== 'fishing');
+    if (mode === 'car') { this.el.btnVehicle.textContent = '🚪'; this.el.btnVehicle.title = '내리기'; }
+    else if (mode === 'boat') { this.el.btnVehicle.textContent = '⚓'; this.el.btnVehicle.title = '내리기'; }
+    else { this.el.btnVehicle.textContent = '🚗'; this.el.btnVehicle.title = '타기'; }
+    this.el.vehiclePanel.classList.toggle('hidden', !(mode === 'car' || mode === 'boat'));
   }
+
+  setVehicle(name, speedKmh) {
+    this.el.vehicleName.textContent = name;
+    this.el.vehicleSpeed.textContent = `${Math.round(speedKmh)} km/h`;
+  }
+
+  /* ── 낚시 단계 ── */
+  setPhase(phase, snap = {}) {
+    this.last.phase = phase;
+    const el = this.el;
+    const big = phase === 'fight';
+    el.powerWrap.classList.toggle('hidden', phase !== 'charge');
+    el.fightWrap.classList.toggle('hidden', !big);
+    const map = {
+      idle: { icon: '🎣', label: '캐스팅', cls: '' },
+      charge: { icon: '💪', label: '놓으면 캐스팅', cls: 'charge' },
+      cast: { icon: '🎣', label: '날아가는 중', cls: '' },
+      wait: { icon: '👀', label: '입질 대기', cls: '' },
+      bite: { icon: '❗', label: '지금 챔질!', cls: 'bite' },
+      fight: { icon: '🌀', label: '꾹 눌러 감기', cls: 'reel' },
+      land: { icon: '✨', label: '다시 던지기', cls: '' },
+      lost: { icon: '🎣', label: '다시 던지기', cls: '' },
+    };
+    const m = map[phase] || map.idle;
+    el.castIcon.textContent = m.icon;
+    el.castLabel.textContent = m.label;
+    el.btnCast.className = `round-btn main ${m.cls}`;
+    if (big) el.fightHint.textContent = snap.reelOn ? '감는 중 — 빨간 구간에 닿기 전에 놓으세요' : '릴을 감아 물고기를 끌어오세요';
+  }
+  setPower(p) {
+    this.el.powerFill.style.width = `${Math.round(p * 100)}%`;
+    this.el.powerNum.textContent = `${Math.round(p * 100)}%`;
+  }
+  setFight(snap) {
+    this.el.fishFill.style.width = `${Math.round(snap.progress)}%`;
+    this.el.progressNum.textContent = `${Math.round(snap.progress)}%`;
+    const t = Math.max(0, Math.min(1.08, snap.tension));
+    this.el.tensionNeedle.style.left = `${Math.min(100, (t / 1.08) * 100)}%`;
+    this.el.tensionNum.textContent = `${Math.round(t * 100)}%`;
+    this.el.tensionLimit.style.left = `${Math.min(100, ((snap.limit || 0.9) / 1.08) * 100)}%`;
+  }
+
+  /* ── 포획 ── */
+  showCatch(res, def, save = null) {
+    const rar = RARITIES[res.rarity] || RARITIES.common;
+    this.el.catchName.textContent = def.name;
+    this.el.catchRarity.textContent = rar.name;
+    this.el.catchRarity.style.color = rar.color;
+    this.el.catchRarity.style.borderColor = rar.color;
+    this.el.catchBiome.textContent = BIOMES[def.biome].icon + ' ' + BIOMES[def.biome].name;
+    this.el.catchCm.textContent = res.cm < 100 ? res.cm.toFixed(1) : Math.round(res.cm);
+    this.el.catchKg.textContent = formatKg(res.kg).replace('kg', '').replace('톤', 't');
+    this.el.catchValue.textContent = g(res.value);
+    this.el.catchRecord.classList.toggle('hidden', !res.record);
+    this.el.catchCard.style.boxShadow = `0 20px 60px rgba(0,0,0,0.6), 0 0 0 1px ${rar.color}55, inset 0 1px 0 rgba(255,255,255,0.15)`;
+    this.el.catchName.style.color = rar.color;
+    let note = '';
+    if (res.autoSold) note = `가방이 가득 차 자동 판매 +${g(res.autoSold)} G`;
+    else if (res.difficulty > 1.2) note = '좋은 미끼의 대어! 힘겨운 싸움이었어요';
+    this.el.catchNote.textContent = note;
+    this.el.catchNote.classList.toggle('hidden', !note);
+    const full = save && save.aquarium.fish.length >= AQUARIUM.capacity;
+    this.el.btnTankCaught.disabled = !!full;
+    this.el.btnTankCaught.textContent = full ? '수조가 가득 참' : '수조에 넣기';
+    this.el.catchModal.classList.remove('hidden');
+  }
+  hideCatch() { this.el.catchModal.classList.add('hidden'); }
+  catchOpen() { return !this.el.catchModal.classList.contains('hidden'); }
+
+  /* ── 시트 ── */
+  openSheet(kind, title, html) {
+    this.sheetKind = kind;
+    this.sheetTitle = title;
+    this.el.sheetTitle.textContent = title;
+    this.el.sheetBody.innerHTML = html;
+    this.el.sheetModal.classList.remove('hidden');
+    this.el.sheetBody.scrollTop = 0;
+  }
+  closeSheet(notify = false) {
+    this.el.sheetModal.classList.add('hidden');
+    this.sheetKind = null;
+    this.ctx = null;
+    if (notify && this.h.onSheetClosed) this.h.onSheetClosed();
+  }
+  isSheetOpen() { return !this.el.sheetModal.classList.contains('hidden'); }
+
+  /* ── 공통 조각 ── */
+  affBadge(part, biome) {
+    if (!part) return '';
+    const a = partAffinity(part, biome);
+    const label = part.affinity === 'all'
+      ? '○ 모든 지역'
+      : `◎ ${part.affinity.map((id) => BIOMES[id].short).join('·')}`;
+    return `<span class="aff ${a}">${label} · ${AFF_TEXT[a]}</span>`;
+  }
+
+  statLine(part) {
+    const s = [];
+    if (part.slot === 'rod') {
+      if (part.power) s.push(`캐스팅 <b>+${Math.round(part.power * 100)}%</b>`);
+      if (part.big) s.push(`대어 <b>+${Math.round(part.big * 100)}%</b>`);
+      if (part.maxKg) s.push(`버팀 <b>${part.maxKg >= 1000 ? (part.maxKg / 1000) + '톤' : part.maxKg + 'kg'}</b>`);
+    } else if (part.slot === 'reel') {
+      s.push(`감기 <b>×${part.speed.toFixed(2)}</b>`);
+      s.push(`장력 제어 <b>${Math.round(part.control * 100)}%</b>`);
+    } else if (part.slot === 'line') {
+      s.push(`한계 장력 <b>${Math.round(part.limit * 100)}%</b>`);
+      s.push(`버팀 보정 <b>+${Math.round(Math.max(0, part.limit - 0.9) * 1200)}%</b>`);
+    } else if (part.slot === 'float') {
+      s.push(`대기 <b>-${Math.round(part.wait * 100)}%</b>`);
+      s.push(`챔질 여유 <b>+${Math.round(part.window * 100)}%</b>`);
+      if (part.rare) s.push(`희귀 <b>+${Math.round(part.rare * 100)}%</b>`);
+    }
+    return s.map((x) => `<span>${x}</span>`).join('');
+  }
+
+  /* ── 상점: 부품 ── */
+  renderParts(ctx) {
+    this.ctx = ctx;
+    this.sheetKind = 'parts';
+    const { save, biome } = ctx;
+    const slot = this.partTab;
+    const tabs = PART_SLOTS.map((s) => `<button class="tab ${s.id === slot ? 'on' : ''}" data-act="part-tab" data-slot="${s.id}">${s.icon} ${s.name}</button>`).join('');
+    const score = affinityScore(save.equipped, biome);
+    const list = partsOfSlot(slot).map((p) => {
+      const owned = ownsPart(save, p.id);
+      const equipped = save.equipped[p.slot] === p.id;
+      const can = save.gold >= p.cost;
+      const aff = this.affBadge(p, biome);
+      const btn = equipped
+        ? '<button class="btn" disabled>장착 중</button>'
+        : owned
+          ? `<button class="btn primary" data-act="equip-part" data-id="${p.id}">장착</button>`
+          : `<button class="btn gold" data-act="buy-part" data-id="${p.id}" ${can ? '' : 'disabled'}>구매</button>`;
+      return `<div class="card ${owned ? 'owned' : ''} ${equipped ? 'equipped' : ''}">
+        <div class="card-head">
+          <div class="card-icon">${PART_SLOTS.find((s) => s.id === p.slot).icon}</div>
+          <div class="card-title"><b>${esc(p.name)}</b><small>${p.tier}등급 · ${esc(p.desc)}</small></div>
+          ${aff}
+        </div>
+        <div class="card-stats">${this.statLine(p)}</div>
+        <div class="card-foot">
+          <span class="price ${can || owned ? '' : 'poor'}">${owned ? '보유 중' : '🪙 ' + g(p.cost)}</span>
+          ${btn}
+        </div>
+      </div>`;
+    }).join('');
+    this.openSheet('parts', `🎣 낚싯대 상점`, `
+      <div class="tabs">${tabs}</div>
+      <div class="note">지역 상성 합계 <b style="color:#fff">${score > 0 ? '+' : ''}${score}</b> · ${SCORE_LABEL(score)} — 지금 서 있는 지역(${BIOMES[biome].name}) 기준이에요. 부품을 지역에 맞추면 입질이 빨라지고 장력이 안정됩니다.<br>큰 물고기일수록 <b style="color:#fff">로드의 '버팀(kg)'</b>과 낚싯줄이 중요합니다. 힘이 부족하면 줄이 끊어져요.</div>
+      <div class="grid">${list}</div>
+    `);
+  }
+
+  renderBait(ctx) {
+    this.ctx = ctx;
+    const { save } = ctx;
+    this.openSheet('bait', '🪱 미끼 상점', `
+      <div class="note">미끼 등급이 높을수록 <b style="color:#fff">희귀·전설·신화어</b>가 잘 걸리지만, 그만큼 <b style="color:#ffb6b6">잡기 어려워집니다</b>.</div>
+      <div class="grid">${BAITS.map((b) => {
+        const cnt = baitCount(save, b.id);
+        const equipped = save.bait === b.id;
+        const free = !!b.free;
+        return `<div class="card ${equipped ? 'equipped' : ''}">
+          <div class="card-head">
+            <div class="card-icon">${b.icon}</div>
+            <div class="card-title"><b>${esc(b.name)}</b><small>${esc(b.desc)}</small></div>
+          </div>
+          <div class="card-stats">
+            <span>희귀 <b>×${b.rare.toFixed(2)}</b></span>
+            <span>대어 <b>+${Math.round(b.big * 100)}%</b></span>
+            <span>입질 <b>-${Math.round(b.wait * 100)}%</b></span>
+            <span>난이도 <b>+${Math.round(b.diff * 100)}%</b></span>
+          </div>
+          <div class="card-foot">
+            <span class="price">${free ? '무료' : '🪙 ' + g(b.cost)}</span>
+            <div class="row-btns">
+              ${cnt > 0 || free
+                ? `<button class="btn ${equipped ? '' : 'primary'}" ${equipped ? 'disabled' : ''} data-act="select-bait" data-id="${b.id}">${equipped ? '장착 중' : '장착'} · ${free ? '∞' : cnt}</button>`
+                : '<span class="note" style="margin:0">없음</span>'}
+              ${free ? '' : `<button class="btn ghost" data-act="buy-bait" data-id="${b.id}" data-qty="1" ${save.gold >= b.cost ? '' : 'disabled'}>1개</button>
+              <button class="btn ghost" data-act="buy-bait" data-id="${b.id}" data-qty="5" ${save.gold >= b.cost * 5 ? '' : 'disabled'}>5개</button>`}
+            </div>
+          </div>
+        </div>`;
+      }).join('')}</div>
+    `);
+  }
+
+  renderFeed(ctx) {
+    this.ctx = ctx;
+    const { save } = ctx;
+    this.openSheet('feed', '🌾 사료 상점', `
+      <div class="note">수조 물고기에게 먹이를 주면 <b style="color:#fff">포만감</b>이 올라 수입이 늘고, 물고기가 <b style="color:#fff">성장</b>합니다.</div>
+      <div class="grid">${FEEDS.map((f) => `\
+        <div class="card">
+          <div class="card-head">
+            <div class="card-icon">${f.icon}</div>
+            <div class="card-title"><b>${esc(f.name)}</b><small>${esc(f.desc)}</small></div>
+          </div>
+          <div class="card-stats"><span>포만감 <b>+${f.fullness}</b></span><span>성장 <b>+${Math.round(f.grow * 100)}%</b></span></div>
+          <div class="card-foot">
+            <span class="price">🪙 ${g(f.cost)} · 보유 ${save.feeds[f.id] || 0}</span>
+            <div class="row-btns">
+              <button class="btn ghost" data-act="buy-feed" data-id="${f.id}" data-qty="1" ${save.gold >= f.cost ? '' : 'disabled'}>1개</button>
+              <button class="btn ghost" data-act="buy-feed" data-id="${f.id}" data-qty="5" ${save.gold >= f.cost * 5 ? '' : 'disabled'}>5개</button>
+            </div>
+          </div>
+        </div>`).join('')}</div>
+    `);
+  }
+
+  renderBoat(ctx) {
+    this.ctx = ctx;
+    const { save } = ctx;
+    this.openSheet('boat', '⛵ 보트 상점', `
+      <div class="note">보트를 사면 <b style="color:#fff">선착장</b>에서 탑승해 바다·심해로 직접 나가 낚시할 수 있어요. 나룻배는 누구나 무료로 씁니다.</div>
+      <div class="grid">${BOATS.map((b) => {
+        const owned = ownsBoat(save, b.id);
+        const can = save.gold >= b.cost;
+        return `<div class="card ${owned ? 'owned' : ''}">
+          <div class="card-head">
+            <div class="card-icon">⛵</div>
+            <div class="card-title"><b>${esc(b.name)}</b><small>${esc(b.desc)}</small></div>
+          </div>
+          <div class="card-stats">
+            <span>최고 속도 <b>${b.speed} m/s</b></span>
+            <span>캐스팅 보너스 <b>+${Math.round(b.cast * 100)}%</b></span>
+          </div>
+          <div class="card-foot">
+            <span class="price ${can || owned ? '' : 'poor'}">${b.cost === 0 ? '무료' : '🪙 ' + g(b.cost)}</span>
+            ${owned
+              ? '<button class="btn" disabled>보유 중</button>'
+              : `<button class="btn gold" data-act="buy-boat" data-id="${b.id}" ${can ? '' : 'disabled'}>구매</button>`}
+          </div>
+        </div>`;
+      }).join('')}</div>
+    `);
+  }
+
+  renderMarket(ctx) {
+    this.ctx = ctx;
+    const { save } = ctx;
+    const total = bagValue(save);
+    const rows = save.bag.map((it, i) => {
+      const def = FISH[FISH.findIndex((f) => f.id === it.id)];
+      const rar = RARITIES[it.rarity] || RARITIES.common;
+      return `<div class="bag-row">
+        <span style="font-size:18px">🐟</span>
+        <div class="bn"><b style="color:${rar.color}">${def ? def.name : it.id}</b><small>${formatCm(it.cm)} · ${formatKg(it.kg)} · ${rar.name}</small></div>
+        <span class="bv">🪙 ${g(it.value)}</span>
+        <button class="btn primary" data-act="sell-bag" data-i="${i}">팔기</button>
+      </div>`;
+    }).join('');
+    this.openSheet('market', '🐟 물고기 판매대', `
+      <div class="card" style="margin-bottom:10px">
+        <div class="card-head"><div class="card-icon">🪙</div><div class="card-title"><b>가방 ${save.bag.length}/${TUNING.BAG_SIZE}마리</b><small>전체 판매가 ${g(total)} G</small></div></div>
+        <div class="row-btns" style="justify-content:flex-end"><button class="btn gold" data-act="sell-all" ${save.bag.length ? '' : 'disabled'}>전부 팔기</button></div>
+      </div>
+      <div class="sect"><span>가방 속 물고기</span></div>
+      <div class="grid" style="grid-template-columns:1fr">
+        ${rows || '<div class="empty">가방이 비어 있어요.<br>낚시해서 물고기를 잡아 오세요!</div>'}
+      </div>
+    `);
+  }
+
+  renderBag(ctx) {
+    this.ctx = ctx;
+    const { save } = ctx;
+    const rows = save.bag.map((it) => {
+      const def = FISH.find((f) => f.id === it.id);
+      const rar = RARITIES[it.rarity] || RARITIES.common;
+      return `<div class="bag-row">
+        <span style="font-size:18px">🐟</span>
+        <div class="bn"><b style="color:${rar.color}">${def ? def.name : it.id}</b><small>${formatCm(it.cm)} · ${formatKg(it.kg)} · ${rar.name}</small></div>
+        <span class="bv">🪙 ${g(it.value)}</span>
+      </div>`;
+    }).join('');
+    const aq = save.aquarium.fish.length;
+    this.openSheet('bag', '🎒 가방', `
+      <div class="stat-grid">
+        <div class="stat"><b>${save.bag.length}/${TUNING.BAG_SIZE}</b><small>가방</small></div>
+        <div class="stat"><b>${g(bagValue(save))}</b><small>가방 판매가</small></div>
+        <div class="stat"><b>${aq}/${AQUARIUM.capacity}</b><small>수조</small></div>
+      </div>
+      <div class="note">물고기는 <b style="color:#fff">물고기 판매대</b>에서 팔 수 있고, <b style="color:#fff">아쿠아리움</b> 수조에 넣어 기를 수 있어요.</div>
+      <div class="grid" style="grid-template-columns:1fr">${rows || '<div class="empty">가방이 비어 있어요.<br>낚시해서 물고기를 잡아 보세요!</div>'}</div>
+    `);
+  }
+
+  renderAquarium(ctx) {
+    this.ctx = ctx;
+    const { save } = ctx;
+    const aq = save.aquarium;
+    const rate = aquariumRate(save);
+    const full = aq.fish.length >= AQUARIUM.capacity;
+    const pending = Math.floor(aq.pendingGold);
+    const tankRows = aq.fish.map((it, i) => {
+      const def = FISH.find((f) => f.id === it.id);
+      const rar = RARITIES[it.rarity] || RARITIES.common;
+      return `<div class="bag-row">
+        <span style="font-size:18px">🐠</span>
+        <div class="bn"><b style="color:${def ? rar.color : '#fff'}">${def ? def.name : it.id}</b><small>${formatCm(it.cm)} · ${formatKg(it.kg)}</small></div>
+        <button class="btn ghost" data-act="tank-remove" data-i="${i}">꺼내기</button>
+      </div>`;
+    }).join('');
+    const bagRows = save.bag.map((it, i) => {
+      const def = FISH.find((f) => f.id === it.id);
+      return `<div class="bag-row">
+        <span style="font-size:16px">🐟</span>
+        <div class="bn"><b>${def ? def.name : it.id}</b><small>${formatCm(it.cm)} · ${formatKg(it.kg)}</small></div>
+        <button class="btn tank" data-act="tank-add" data-i="${i}" ${full ? 'disabled' : ''}>수조에</button>
+      </div>`;
+    }).join('');
+    this.openSheet('aquarium', '🐠 아쿠아리움', `
+      <div class="card">
+        <div class="card-head"><div class="card-icon">🐠</div>
+          <div class="card-title"><b>수조 ${aq.fish.length}/${AQUARIUM.capacity}</b><small>분당 ${rate.toFixed(1)} G · 수조 가치 ${g(aquariumValue(save))} G</small></div>
+          <button class="btn gold" data-act="collect-aq" ${pending > 0 ? '' : 'disabled'}>수입 받기 ${g(pending)}</button>
+        </div>
+        <div class="tank-bar"><span>포만감</span><div class="progress-line"><div style="width:${Math.round(aq.fullness)}%"></div></div><b>${Math.round(aq.fullness)}%</b></div>
+        <div class="row-btns" style="margin-top:8px">
+          ${FEEDS.map((f) => `<button class="btn ${f.id === 'special' ? 'tank' : 'primary'}" data-act="feed-aq" data-id="${f.id}" ${(save.feeds[f.id] || 0) > 0 && aq.fish.length ? '' : 'disabled'}>${f.icon} 먹이 주기 · ${save.feeds[f.id] || 0}</button>`).join('')}
+        </div>
+        <div class="note">포만감이 높을수록 수입이 늘고, 먹이를 줄 때마다 물고기가 자랍니다. 수입은 최대 8시간까지 쌓여요.</div>
+      </div>
+      <div class="sect"><span>수조 속 물고기</span><span>${aq.fish.length}마리</span></div>
+      <div class="tank-fish">${tankRows || '<div class="empty">수조가 비어 있어요.<br>가방의 물고기를 넣어 보세요.</div>'}</div>
+      <div class="sect"><span>가방에서 넣기</span><span>${save.bag.length}마리</span></div>
+      <div class="tank-fish">${bagRows || '<div class="empty">가방이 비어 있어요.</div>'}</div>
+    `);
+  }
+
+  renderCodex(ctx) {
+    this.ctx = ctx;
+    const { save } = ctx;
+    const prog = codexProgress(save);
+    const sections = BIOME_IDS.map((bid) => {
+      const b = BIOMES[bid];
+      const list = fishOfBiome(bid).map((f) => {
+        const e = save.codex[f.id];
+        const got = e && e.n > 0;
+        const rar = RARITIES[f.rarity];
+        return `<div class="bag-row">
+          <span style="font-size:16px;color:${rar.color}">${got ? '🐟' : '❔'}</span>
+          <div class="bn"><b style="color:${got ? rar.color : '#8fa4b0'}">${got ? f.name : '???'}</b><small>${rar.name}${got ? ` · ${e.n}마리 · 최대 ${formatCm(e.maxCm)}` : ''}${f.note ? ` · ${f.note}` : ''}</small></div>
+          <span class="bv" style="color:${rar.color}">${f.maxKg >= 1000 ? (f.maxKg / 1000) + 't' : f.maxKg + 'kg'}</span>
+        </div>`;
+      }).join('');
+      return `<div class="sect"><span>${b.icon} ${b.name}</span><span>${fishOfBiome(bid).filter((f) => save.codex[f.id] && save.codex[f.id].n > 0).length}/${fishOfBiome(bid).length}</span></div>
+        <div class="tank-fish">${list}</div>`;
+    }).join('');
+    this.openSheet('codex', '📖 물고기 도감', `
+      <div class="card"><div class="card-head"><div class="card-icon">📖</div>
+        <div class="card-title"><b>${prog.got} / ${prog.total}종 발견</b><small>도감 완성도 ${prog.pct}%</small></div></div>
+        <div class="progress-line"><div style="width:${prog.pct}%"></div></div>
+      </div>
+      ${sections}
+    `);
+  }
+
+  renderMap(ctx) {
+    this.ctx = ctx;
+    const { save } = ctx;
+    const here = save.pos;
+    const buttons = POIS.map((p) => {
+      const d = Math.round(Math.hypot(p.x - here.x, p.z - here.z));
+      return `<button class="poi-btn" data-act="travel" data-id="${p.id}">
+        <span>${p.icon}</span><span>${esc(p.name)}<small>${d}m · 빠른 이동</small></span>
+      </button>`;
+    }).join('');
+    this.openSheet('map', '🗺️ 섬 지도', `
+      <div class="map-wrap"><canvas id="map-canvas" width="512" height="512"></canvas></div>
+      <div class="sect"><span>빠른 이동</span><span>가까운 곳부터</span></div>
+      <div class="poi-grid">${buttons}</div>
+      <div class="note">지도를 누르지 않아도, 이정표와 가로등을 따라 걸어가거나 차·보트를 몰아 이동할 수 있어요.</div>
+    `);
+    if (typeof ctx.drawMap === 'function') {
+      const cv = $('#map-canvas', this.el.sheetBody);
+      if (cv) ctx.drawMap(cv, ctx);
+    }
+  }
+
+  renderParty(ctx) {
+    this.ctx = ctx;
+    const net = ctx.net || {};
+    const inRoom = !!net.active;
+    const nick = save_nick(ctx.save);
+    const players = [{ nick: nick + ' (나)', me: true }, ...(net.players || [])];
+    const list = players.map((p) => `<div class="party-row"><span class="dot"></span><span>${esc(p.nick)}</span>${p.me ? '<span class="me">나</span>' : ''}</div>`).join('');
+    if (inRoom) {
+      this.openSheet('party', '🤝 같이하기', `
+        <div class="card">
+          <div class="card-head"><div class="card-icon">🤝</div>
+            <div class="card-title"><b>방 코드</b><small>${net.role === 'host' ? '내가 방장' : '방장의 방에 참가 중'} · ${players.length}명</small></div>
+          </div>
+          <div class="code-box"><span class="code">${esc(net.code || '')}</span></div>
+          <div class="row-btns" style="justify-content:center">
+            <button class="btn primary" data-act="party-copy">초대 링크 복사</button>
+            <button class="btn ghost" data-act="party-leave">나가기</button>
+          </div>
+          <div class="note">${esc(net.status || '')} 같은 섬에서 친구의 캐릭터·차·보트·낚시 모습이 실시간으로 보입니다.</div>
+        </div>
+        <div class="sect"><span>함께하는 사람</span><span>${players.length}명</span></div>
+        <div class="party-list">${list}</div>
+      `);
+    } else {
+      this.openSheet('party', '🤝 같이하기', `
+        <div class="card">
+          <div class="card-head"><div class="card-icon">🏝️</div>
+            <div class="card-title"><b>친구와 같은 섬에서</b><small>방을 만들거나 코드로 참가하세요</small></div>
+          </div>
+          <div class="note">닉네임</div>
+          <input id="nick-input" class="input nick" maxlength="10" value="${esc(nick)}" placeholder="닉네임" />
+          <div class="row-btns" style="margin-top:10px">
+            <button class="btn primary" data-act="party-host">방 만들기</button>
+          </div>
+          <div class="note" style="margin-top:14px">방 코드로 참가</div>
+          <input id="code-input" class="input" maxlength="6" placeholder="예: 7K2M" />
+          <div class="row-btns" style="margin-top:10px">
+            <button class="btn gold" data-act="party-join">참가하기</button>
+          </div>
+          <div class="note">${esc(net.status || '')}</div>
+        </div>
+      `);
+    }
+  }
+
+  renderMenu(ctx) {
+    this.ctx = ctx;
+    const { save } = ctx;
+    const st = save.stats;
+    const q = save.settings.quality;
+    this.openSheet('menu', '⚙️ 설정·도움말', `
+      <div class="toggle-row"><span>🔊 소리</span>
+        <div class="seg">
+          <button data-act="sound-on" class="${save.settings.sound ? 'on' : ''}">켜기</button>
+          <button data-act="sound-off" class="${save.settings.sound ? '' : 'on'}">끄기</button>
+        </div>
+      </div>
+      <div class="toggle-row"><span>🖼️ 화질</span>
+        <div class="seg">
+          <button data-act="quality" data-q="low" class="${q === 'low' ? 'on' : ''}">낮음</button>
+          <button data-act="quality" data-q="auto" class="${q === 'auto' ? 'on' : ''}">자동</button>
+          <button data-act="quality" data-q="high" class="${q === 'high' ? 'on' : ''}">높음</button>
+        </div>
+      </div>
+      <div class="sect"><span>내 기록</span></div>
+      <div class="stat-grid">
+        <div class="stat"><b>${g(save.gold)}</b><small>골드</small></div>
+        <div class="stat"><b>${st.catches}</b><small>잡은 물고기</small></div>
+        <div class="stat"><b>${st.sold}</b><small>판매</small></div>
+        <div class="stat"><b>${save.bag.length}</b><small>가방</small></div>
+        <div class="stat"><b>${save.aquarium.fish.length}</b><small>수조</small></div>
+        <div class="stat"><b>${st.biggestCm ? formatCm(st.biggestCm) : '-'}</b><small>최대어</small></div>
+      </div>
+      <div class="sect"><span>조작 방법</span></div>
+      <ul class="help-list">
+        <li><b>이동</b> — 왼쪽 조이스틱 / WASD</li>
+        <li><b>시점</b> — 화면 오른쪽 드래그 / 마우스 드래그</li>
+        <li><b>상호작용</b> — ✋ 버튼 / E 키</li>
+        <li><b>점프</b> — 🦘 / Space</li>
+        <li><b>타기·내리기</b> — 🚗 버튼 / C 키</li>
+        <li><b>낚시</b> — 🎣 길게 눌러 캐스팅, ❗에 탭, 꾹 눌러 릴링 / F 키</li>
+        <li><b>지도·빠른 이동</b> — 🗺️ / M 키</li>
+      </ul>
+      <div class="sect"><span>처음부터</span></div>
+      <div class="card"><div class="card-head"><div class="card-icon">🧹</div><div class="card-title"><b>모든 기록 지우기</b><small>골드·도감·가방·수조가 초기화됩니다</small></div></div>
+        <div class="row-btns" style="justify-content:flex-end"><button class="btn ghost" data-act="reset">두 번 눌러 초기화</button></div>
+      </div>
+      <div class="note" style="text-align:center;margin-top:16px">🏝️ 낚시의 섬 v2.0 · 48종의 물고기 · 5개 바이옴</div>
+    `);
+  }
+}
+
+function save_nick(save) {
+  return (save && save.nick) || '지우';
 }
 
 export default UI;

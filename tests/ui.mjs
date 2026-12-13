@@ -1,4 +1,4 @@
-// 🎣 낚시의 섬 — UI 배선 테스트 (jsdom)
+// 🏝️ 낚시의 섬 — UI 배선 테스트 (jsdom)
 // 실행: node tests/ui.mjs   (필요: npm i --no-save jsdom)
 import fs from 'node:fs';
 import path from 'node:path';
@@ -23,10 +23,8 @@ globalThis.HTMLElement = dom.window.HTMLElement;
 globalThis.Node = dom.window.Node;
 
 const { UI } = await import('../src/ui.js');
-const {
-  defaultSave, addCatch, PHASE,
-} = await import('../src/sim.js');
-const { FISH, SPOTS, RODS, BAITS, FISH_BY_ID } = await import('../src/config.js');
+const { defaultSave, addCatch, PHASE } = await import('../src/sim.js');
+const { FISH, BIOMES, PARTS, BOATS, BAITS, FEEDS, SHOPS } = await import('../src/config.js');
 
 let pass = 0;
 const fails = [];
@@ -35,221 +33,243 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 
 const calls = {
-  down: 0, up: 0, cancel: 0, bag: 0, codex: 0, map: 0, help: 0, sound: 0, baits: 0,
-  keep: 0, sellCaught: 0, upgrade: [], baitBuy: [], baitSelect: [], travel: [], unlock: [],
-  sellBag: [], sellAll: 0, reset: 0, quality: [], sheetClosed: 0,
+  actionDown: 0, actionUp: 0, interact: 0, vehicle: 0, jump: 0, toggleSound: 0,
+  open: [], catchChoice: [], action: [], sheetClosed: 0, pedal: [],
 };
 const ui = new UI({
-  onActionDown: () => calls.down++,
-  onActionUp: () => calls.up++,
-  onCancel: () => calls.cancel++,
-  onOpenBag: () => calls.bag++,
-  onOpenCodex: () => calls.codex++,
-  onOpenMap: () => calls.map++,
-  onOpenHelp: () => calls.help++,
-  onToggleSound: () => calls.sound++,
-  onOpenBaits: () => calls.baits++,
-  onKeepCatch: () => calls.keep++,
-  onSellCaught: () => calls.sellCaught++,
-  onUpgrade: (k) => calls.upgrade.push(k),
-  onBuyBait: (id, q) => calls.baitBuy.push([id, q]),
-  onSelectBait: (id) => calls.baitSelect.push(id),
-  onTravel: (id) => calls.travel.push(id),
-  onUnlockSpot: (id) => calls.unlock.push(id),
-  onSellBag: (i) => calls.sellBag.push(i),
-  onSellAll: () => calls.sellAll++,
-  onReset: () => calls.reset++,
-  onQuality: (q) => calls.quality.push(q),
+  onActionDown: () => calls.actionDown++,
+  onActionUp: () => calls.actionUp++,
+  onInteract: () => calls.interact++,
+  onVehicle: () => calls.vehicle++,
+  onJump: () => calls.jump++,
+  onToggleSound: () => calls.toggleSound++,
+  onOpen: (n) => calls.open.push(n),
+  onCatch: (k) => calls.catchChoice.push(k),
+  onAction: (a, d) => calls.action.push({ a, d }),
   onSheetClosed: () => calls.sheetClosed++,
+  onPedal: (v) => calls.pedal.push(v),
 });
 
-/* ── 기본 표시 ── */
 const save = defaultSave();
-ui.setGold(1500);
-check($('#gold-value').textContent === '1,500', '골드 표시 (1,500)');
-ui.setGold(9800, true);
-check($('#gold-value').textContent === '9,800' && $('#gold-pill').classList.contains('bump'), '골드 갱신 + 반짝임');
-ui.setSpot(SPOTS[0], save);
-check($('#spot-name').textContent === SPOTS[0].name, '낚시터 이름');
-check($('#spot-sub').textContent.includes(SPOTS[0].sub), '낚시터 부제');
-check($('#spot-goal').textContent.includes('다음 목표'), '다음 목표 표시');
-ui.setBait(save);
-check($('#bait-name').textContent === '지렁이' && $('#bait-count').textContent === '∞', '기본 미끼 표시');
-save.baits.shrimp = 2; save.bait = 'shrimp';
-ui.setBait(save);
-check($('#bait-count').textContent === '2', '미끼 개수 표시');
-ui.setBagCount(3);
-check($('#bag-badge').textContent === '3' && !$('#bag-badge').classList.contains('zero'), '가방 배지');
-ui.setBagCount(0);
-check($('#bag-badge').classList.contains('zero'), '가방 0이면 배지 숨김');
+save.gold = 50000;
+save.bag = [
+  { id: 'bungeo', cm: 22, kg: 0.4, value: 30, rarity: 'common', at: 1 },
+  { id: 'tuna', cm: 180, kg: 80, value: 900, rarity: 'epic', at: 2 },
+];
+save.codex = { pira: { n: 2, maxCm: 12, maxKg: 0.03, firstAt: 1, lastAt: 2 }, croc: { n: 1, maxCm: 300, maxKg: 200, firstAt: 1, lastAt: 2 } };
+save.aquarium.fish = [{ id: 'clown', cm: 8, kg: 0.02, at: 1 }];
+save.aquarium.fullness = 70;
+save.aquarium.pendingGold = 123;
+save.parts = ['rod1', 'reel1', 'line1', 'float1', 'rod2'];
+save.equipped = { rod: 'rod2', reel: 'reel1', line: 'line1', float: 'float1' };
+save.boats = ['fisher'];
+const ctx = { save, biome: 'lake', drawMap: () => { ctx.mapDrawn = (ctx.mapDrawn || 0) + 1; } };
+
+/* ── 상단 버튼 ── */
+for (const [sel, name] of [['#btn-bag', 'bag'], ['#btn-codex', 'codex'], ['#btn-map', 'map'], ['#btn-party', 'party'], ['#btn-menu', 'menu']]) {
+  $(sel).click();
+  check(calls.open.includes(name), `${sel} → ${name}`);
+}
+$('#btn-sound').click();
+check(calls.toggleSound === 1, '소리 버튼');
+$('#btn-interact').click();
+check(calls.interact === 1, '상호작용 버튼');
+$('#btn-vehicle').click();
+check(calls.vehicle === 1, '차 버튼');
+$('#btn-jump').click();
+check(calls.jump === 1, '점프 버튼');
+
+/* ── 낚시 버튼 눌림/뗌 ── */
+const btn = $('#btn-cast');
+btn.dispatchEvent(new dom.window.PointerEvent('pointerdown', { bubbles: true }));
+btn.dispatchEvent(new dom.window.PointerEvent('pointerup', { bubbles: true }));
+check(calls.actionDown === 1 && calls.actionUp === 1, '캐스팅 버튼 down/up');
+
+/* ── 상단 정보 ── */
+ui.setGold(12345, true);
+check($('#gold-value').textContent === '12,345', '골드 표시');
+ui.setBagCount(7);
+check($('#bag-badge').textContent === '7', '가방 배지');
 ui.setSound(false);
-check($('#btn-sound').textContent === '🔇', '소리 끔 아이콘');
-ui.setSound(true);
+check($('#btn-sound').textContent === '🔇', '소리 아이콘');
+ui.setPlace('섬 마을', 'lake', 4, 2);
+check($('#place-name').textContent === '섬 마을', '장소 표시');
+check($('#biome-chip').textContent.includes('잔잔한 호수'), '바이옴 칩');
+check($('#affinity-chip').textContent.includes('최적'), '상성 칩 최적');
+check($('#party-chip').textContent.includes('3명'), '같이하기 칩');
+ui.setPlace('섬 마을', null, null, 0);
+check($('#affinity-chip').classList.contains('hidden'), '물가 아닐 때 상성 숨김');
+ui.setPrompt('낚싯대 상점 · 열기', 'E');
+check(!$('#prompt').classList.contains('hidden') && $('#prompt-text').textContent.includes('낚싯대'), '상호작용 안내');
+ui.setPrompt(null);
+check($('#prompt').classList.contains('hidden'), '안내 숨김');
+ui.setMode('car');
+check($('#app').className.includes('mode-car'), '차 모드 클래스');
+ui.setVehicle('픽업트럭', 42);
+check($('#vehicle-speed').textContent.includes('42'), '차 속도 표시');
+ui.setMode('fishing');
+check(!$('#crosshair').classList.contains('hidden'), '낚시 조준점');
 
-/* ── 단계별 액션 버튼 ── */
-ui.setPhase(PHASE.IDLE);
-check($('#action-label').textContent.includes('캐스팅'), 'idle 라벨');
-check($('#btn-action').classList.contains('ready'), 'idle 반짝임');
-check($('#power-wrap').classList.contains('hidden'), 'idle엔 파워 게이지 숨김');
-check($('#btn-cancel').classList.contains('hidden'), 'idle엔 취소 숨김');
-
-ui.setPhase(PHASE.CHARGE, { power: 0.72 });
-check(!$('#power-wrap').classList.contains('hidden'), '충전 중 파워 게이지');
-check(Math.abs(parseFloat($('#power-fill').style.width) - 72) < 0.01, '파워 게이지 폭');
-check($('#power-num').textContent === '72%', '파워 숫자');
-check(!$('#btn-cancel').classList.contains('hidden'), '충전 중 취소 버튼');
-
-ui.setPhase(PHASE.BITE);
-check($('#action-label').textContent.includes('챔질'), 'bite 라벨');
-check($('#btn-action').classList.contains('bite'), 'bite 강조');
-
-ui.setPhase(PHASE.FIGHT, { tension: 0.95, limit: 0.9, progress: 55, stamina: 0.3 });
-check(!$('#fight-wrap').classList.contains('hidden'), '파이팅 게이지 표시');
-check(Math.abs(parseFloat($('#fish-fill').style.width) - 55) < 0.01, '물고기 진행도');
-check(Math.abs(parseFloat($('#tension-needle').style.left) - 95) < 0.01, '장력 바늘 위치');
-check(Math.abs(parseFloat($('#tension-limit').style.left) - 90) < 0.01, '줄 한도 표시');
-check($('#tension-needle').classList.contains('danger'), '위험 구간 표시');
-check($('#fight-hint').textContent.includes('끊'), '위험 안내 문구');
-check($('#progress-num').textContent === '55%', '진행도 숫자');
-ui.setPhase(PHASE.FIGHT, { tension: 0.4, limit: 0.9, progress: 20, stamina: 1 });
-check(!$('#tension-needle').classList.contains('danger'), '안전 구간에선 danger 해제');
-check($('#tension-needle').classList.contains('warn') === false, '안전 구간은 warn 아님');
+/* ── 낚시 단계 ── */
+ui.setPhase(PHASE.CHARGE, {});
+check(!$('#power-wrap').classList.contains('hidden'), '파워 게이지 표시');
+ui.setPower(0.55);
+check($('#power-num').textContent === '55%', '파워 수치');
+ui.setPhase(PHASE.BITE, {});
+check($('#btn-cast').className.includes('bite'), '입질 버튼 강조');
+ui.setPhase(PHASE.FIGHT, { reelOn: true });
+check(!$('#fight-wrap').classList.contains('hidden'), '파이팅 게이지');
+ui.setFight({ progress: 62, tension: 0.5, limit: 0.9 });
+check($('#progress-num').textContent === '62%', '진행도');
+check($('#tension-num').textContent === '50%', '장력');
+check(parseFloat($('#tension-limit').style.left) > 40, '장력 한도 표시');
+ui.setPhase(PHASE.IDLE, {});
 
 /* ── 포획 카드 ── */
-const carp = FISH_BY_ID.carp;
-ui.showCatch({ id: 'carp', rarity: 'rare', cm: 62.4, kg: 3.25, value: 480, record: true, autoSold: 0 }, carp);
+const def = FISH.find((f) => f.name === '참치');
+ui.showCatch({ id: def.id, name: def.name, rarity: 'epic', cm: 210, kg: 130, value: 1200, record: true, autoSold: 0, difficulty: 1.3, needStronger: true }, def, save);
 check(!$('#catch-modal').classList.contains('hidden'), '포획 카드 열림');
-check($('#catch-name').textContent === '잉어', '포획 이름');
-check($('#catch-rarity').textContent === '희귀', '포획 등급');
-check($('#catch-cm').textContent === '62.4', '포획 cm');
-check($('#catch-kg').textContent === '3.25' && $('#catch-kg-unit').textContent === 'kg', '포획 kg');
-check($('#catch-value').textContent === '480', '포획 가격');
-check(!$('#catch-record').classList.contains('hidden'), '신기록 표시');
-check($('#dock').classList.contains('hidden'), '카드 열리면 독 숨김');
-$('#btn-keep').dispatchEvent(new dom.window.Event('click', { bubbles: true }));
-check(calls.keep === 1, '가방에 넣기 콜백');
-$('#btn-sell-caught').dispatchEvent(new dom.window.Event('click', { bubbles: true }));
-check(calls.sellCaught === 1, '바로 팔기 콜백');
+check($('#catch-name').textContent === '참치', '포획 이름');
+check($('#catch-rarity').textContent === '영웅', '포획 등급');
+check($('#catch-record').textContent.includes('신기록'), '신기록 표시');
+check($('#catch-biome').textContent.includes('먼바다'), '포획 바이옴');
+check(!$('#btn-tank-caught').disabled, '수조 넣기 버튼 활성');
+$('#btn-keep').click();
+$('#btn-sell-caught').click();
+$('#btn-tank-caught').click();
+check(calls.catchChoice.join(',') === 'keep,sell,tank', '포획 선택 버튼');
 ui.hideCatch();
-check($('#catch-modal').classList.contains('hidden'), '카드 닫힘');
-check(!$('#dock').classList.contains('hidden'), '독 다시 표시');
+check($('#catch-modal').classList.contains('hidden'), '포획 카드 닫힘');
 
-ui.showCatch({ id: 'carp', rarity: 'legendary', cm: 100, kg: 8, value: 3000, record: false, autoSold: 3000 }, carp);
-check(!$('#catch-note').classList.contains('hidden') && $('#catch-note').textContent.includes('자동'), '자동 판매 안내');
-check($('#btn-sell-caught').textContent === '확인', '자동 판매 시 확인 버튼');
-ui.hideCatch();
+/* ── 부품 상점 ── */
+ui.renderParts(ctx);
+check($('#sheet-title').textContent.includes('낚싯대 상점'), '부품 상점 제목');
+check($$('#sheet-body .tab').length === 4, '부품 탭 4개');
+check($('#sheet-body').textContent.includes('버팀'), '로드 버팀 스탯');
+check($('#sheet-body').textContent.includes('30kg'), '기본 로드 30kg');
+check($$('#sheet-body .card').length === 6, '로드 6종');
+const buyBtn = $('[data-act="buy-part"][data-id="rod3"]');
+check(!!buyBtn, '구매 버튼');
+buyBtn.click();
+check(calls.action.some((x) => x.a === 'buy-part' && x.d.id === 'rod3'), '구매 액션 전달');
+// 탭 전환
+const reelTab = $('[data-act="part-tab"][data-slot="reel"]');
+reelTab.click();
+check($('#sheet-body').textContent.includes('스피닝릴'), '릴 탭 전환');
+check(ui.partTab === 'reel', '탭 상태');
+$('[data-act="part-tab"][data-slot="line"]').click();
+check($('#sheet-body').textContent.includes('버팀 보정'), '줄 버팀 보정');
+$('[data-act="part-tab"][data-slot="rod"]').click();
 
-/* ── 상점 ── */
-const shopSave = defaultSave();
-shopSave.gold = 900;
-ui.renderShop(shopSave);
-check(ui.sheet === '상점 · 가방', '상점 시트 열림');
-check($$('#sheet-body .up-card').length === 3, '장비 카드 3개');
-check($$('#sheet-body .bait-card').length === BAITS.length, '미끼 카드 4개');
-check($$('#sheet-body .empty').length === 1, '빈 가방 안내');
-check($('#sheet-body').textContent.includes('보유 골드'), '보유 골드 표시');
-$('[data-act="upgrade"][data-id="rod"]').dispatchEvent(new dom.window.Event('click', { bubbles: true }));
-check(calls.upgrade[0] === 'rod', '낚싯대 업그레이드 콜백');
-$('[data-act="bait-buy"][data-id="shrimp"]').dispatchEvent(new dom.window.Event('click', { bubbles: true }));
-check(calls.baitBuy[0][0] === 'shrimp', '미끼 구매 콜백');
-$('[data-act="bait-select"][data-id="lure"]').dispatchEvent(new dom.window.Event('click', { bubbles: true }));
-check(calls.baitSelect.includes('lure'), '미끼 선택 콜백');
+/* ── 미끼 상점 ── */
+ui.renderBait(ctx);
+check($('#sheet-title').textContent.includes('미끼'), '미끼 상점 제목');
+check($('#sheet-body').textContent.includes('고기 미끼'), '고기 미끼 판매');
+check($('#sheet-body').textContent.includes('잡기 어려'), '미끼 난이도 안내');
+check($$('#sheet-body .card').length === BAITS.length, '미끼 전체 표시');
+$('[data-act="buy-bait"][data-id="glow"]').click();
+check(calls.action.some((x) => x.a === 'buy-bait' && x.d.id === 'glow'), '미끼 구매 액션');
 
-/* 가방 아이템 판매 */
-const bagSave = defaultSave();
-addCatch(bagSave, { id: 'pira', cm: 12, kg: 0.05, value: 18 }, 1);
-addCatch(bagSave, { id: 'carp', cm: 66, kg: 4, value: 260 }, 2);
-ui.renderShop(bagSave);
-check($$('#sheet-body .bag-row').length === 2, '가방 2칸');
-$('[data-act="sell-bag"][data-idx="1"]').dispatchEvent(new dom.window.Event('click', { bubbles: true }));
-check(calls.sellBag[0] === 1, '가방 개별 판매 콜백');
-$('[data-act="sell-all"]').dispatchEvent(new dom.window.Event('click', { bubbles: true }));
-check(calls.sellAll === 1, '전체 판매 콜백');
+/* ── 사료 상점 ── */
+ui.renderFeed(ctx);
+check($('#sheet-body').textContent.includes('특별 영양'), '사료 상점');
+check($('[data-act="buy-feed"]'), '사료 구매 버튼');
+
+/* ── 보트 상점 ── */
+ui.renderBoat(ctx);
+check($('#sheet-body').textContent.includes('낚싯배'), '보트 상점');
+check($('#sheet-body').textContent.includes('보유 중'), '보유 보트 표시');
+check($('#sheet-body').textContent.includes('나룻배') && $('#sheet-body').textContent.includes('무료'), '무료 나룻배');
+
+/* ── 판매대 ── */
+ui.renderMarket(ctx);
+check($('#sheet-body').textContent.includes('가방 2/30'), '판매대 가방 수');
+check($('#sheet-body').textContent.includes('전부 팔기'), '전부 팔기');
+check($$('#sheet-body [data-act="sell-bag"]').length === 2, '물고기별 판매 버튼');
+$('[data-act="sell-bag"][data-i="0"]').click();
+check(calls.action.some((x) => x.a === 'sell-bag' && x.d.i === '0'), '판매 액션');
+$('[data-act="sell-all"]').click();
+check(calls.action.some((x) => x.a === 'sell-all'), '전부 판매 액션');
+
+/* ── 가방 ── */
+ui.renderBag(ctx);
+check($('#sheet-body').textContent.includes('판매대에서'), '가방 안내');
+check($('#sheet-body').textContent.includes('수조'), '가방 수조 안내');
+
+/* ── 아쿠아리움 ── */
+ui.renderAquarium(ctx);
+check($('#sheet-title').textContent.includes('아쿠아리움'), '아쿠아리움 제목');
+check($('#sheet-body').textContent.includes('수조 1/14'), '수조 칸');
+check($('#sheet-body').textContent.includes('수입 받기'), '수입 받기');
+check($$('#sheet-body [data-act="tank-add"]').length === 2, '가방 물고기 넣기 버튼');
+check($$('#sheet-body [data-act="feed-aq"]').length === 2, '먹이 버튼');
+$('[data-act="tank-add"]').click();
+check(calls.action.some((x) => x.a === 'tank-add'), '수조 넣기 액션');
+$('[data-act="feed-aq"][data-id="normal"]').click();
+check(calls.action.some((x) => x.a === 'feed-aq' && x.d.id === 'normal'), '먹이 액션');
+$('[data-act="collect-aq"]').click();
+check(calls.action.some((x) => x.a === 'collect-aq'), '수입 받기 액션');
 
 /* ── 도감 ── */
-const codexSave = defaultSave();
-addCatch(codexSave, { id: 'pira', cm: 12, kg: 0.05, value: 18 }, 1);
-addCatch(codexSave, { id: 'goldcarp', cm: 120, kg: 15, value: 2800 }, 2);
-ui.renderCodex(codexSave);
-check($$('#sheet-body .codex-card').length === FISH.length, `도감 카드 ${FISH.length}장`);
-check($$('#sheet-body .codex-card.locked').length === FISH.length - 2, '미포획 카드 수');
-check($('#sheet-body').textContent.includes('피라미'), '잡은 물고기 이름');
-check($('#sheet-body').textContent.includes('황금잉어'), '전설 물고기 이름');
-check($('#sheet-body').textContent.includes('???'), '미포획 ??? 표시');
-check($$('#sheet-body .codex-group-title').length === SPOTS.length, '낚시터별 그룹');
+ui.renderCodex(ctx);
+check($('#sheet-title').textContent.includes('도감'), '도감 제목');
+check($('#sheet-body').textContent.includes('79'), '도감 전체 종 수');
+check($('#sheet-body').textContent.includes('악어'), '도감 악어');
+check($('#sheet-body').textContent.includes('고기 미끼'), '악어 특별 조건 안내');
+check($('#sheet-body').textContent.includes('먼바다'), '도감 먼바다 섹션');
+check($('#sheet-body').textContent.includes('심해'), '도감 심해 섹션');
 
 /* ── 지도 ── */
-const mapSave = defaultSave();
-mapSave.gold = 800;
-mapSave.unlocked.push('reef');
-mapSave.spot = 'reef';
-ui.renderMap(mapSave);
-check($$('#sheet-body .spot-card').length === SPOTS.length, '낚시터 카드 4개');
-check($$('#sheet-body .tag.now').length === 1, '현재 낚시터 표시');
-check($$('#sheet-body [data-act="spot-travel"]').length === 1, '이동 가능한 곳 1곳');
-check($$('#sheet-body [data-act="spot-unlock"]').length === 2, '미해금 2곳');
-$('[data-act="spot-travel"][data-id="lake"]').dispatchEvent(new dom.window.Event('click', { bubbles: true }));
-check(calls.travel[0] === 'lake', '낚시터 이동 콜백');
-$('[data-act="spot-unlock"][data-id="deep"]').dispatchEvent(new dom.window.Event('click', { bubbles: true }));
-check(calls.unlock[0] === 'deep', '낚시터 해금 콜백');
+ui.renderMap(ctx);
+check($('#sheet-title').textContent.includes('지도'), '지도 제목');
+check(!!$('#map-canvas'), '지도 캔버스');
+check($$('#sheet-body [data-act="travel"]').length >= 6, '빠른 이동 6곳');
+$('[data-act="travel"][data-id="coral"]').click();
+check(calls.action.some((x) => x.a === 'travel' && x.d.id === 'coral'), '빠른 이동 액션');
 
-/* ── 도움말 ── */
-ui.renderHelp();
-check($$('#sheet-body .help-item').length >= 4, '도움말 4단계');
-check(!!$('[data-act="reset"]'), '초기화 버튼');
-$('[data-act="reset"]').dispatchEvent(new dom.window.Event('click', { bubbles: true }));
-check(calls.reset === 1, '초기화 콜백');
-$('[data-act="quality"][data-q="low"]').dispatchEvent(new dom.window.Event('click', { bubbles: true }));
-check(calls.quality[0] === 'low', '화질 설정 콜백');
+/* ── 같이하기 ── */
+ui.renderParty({ ...ctx, net: { active: false, status: '대기', players: [] } });
+check($('#sheet-body').textContent.includes('방 만들기'), '방 만들기');
+check($('#sheet-body').textContent.includes('참가하기'), '방 참가');
+$('#nick-input').value = '지우';
+$('[data-act="party-host"]').click();
+check(calls.action.some((x) => x.a === 'party-host'), '방 만들기 액션');
+ui.renderParty({ ...ctx, net: { active: true, code: 'AB12', role: 'host', status: '연결됨', players: [{ nick: '친구' }] } });
+check($('#sheet-body').textContent.includes('AB12'), '방 코드 표시');
+check($('#sheet-body').textContent.includes('친구'), '같이하는 사람');
+check($('#sheet-body').textContent.includes('초대 링크'), '초대 링크 버튼');
+$('[data-act="party-copy"]').click();
+check(calls.action.some((x) => x.a === 'party-copy'), '초대 복사 액션');
+$('[data-act="party-leave"]').click();
+check(calls.action.some((x) => x.a === 'party-leave'), '나가기 액션');
 
-/* ── 시트 닫기 ── */
-$('#sheet-close').dispatchEvent(new dom.window.Event('click', { bubbles: true }));
-check($('#sheet-modal').classList.contains('hidden'), '시트 닫힘');
-check(calls.sheetClosed === 1, '시트 닫힘 콜백');
+/* ── 설정 ── */
+ui.renderMenu(ctx);
+check($('#sheet-body').textContent.includes('화질'), '화질 설정');
+check($('#sheet-body').textContent.includes('조작 방법'), '조작 안내');
+check($('#sheet-body').textContent.includes('48종') || $('#sheet-body').textContent.includes('79종') || $('#sheet-body').textContent.includes('v2.0'), '버전 표기');
+$('[data-act="quality"][data-q="high"]').click();
+check(calls.action.some((x) => x.a === 'quality' && x.d.q === 'high'), '화질 변경 액션');
+$('[data-act="sound-off"]').click();
+check(calls.action.some((x) => x.a === 'sound-off'), '소리 끄기 액션');
 
-/* ── 버튼/입력 ── */
-$('#btn-bag').dispatchEvent(new dom.window.Event('click', { bubbles: true }));
-check(calls.bag === 1, '가방 버튼');
-$('#btn-codex').dispatchEvent(new dom.window.Event('click', { bubbles: true }));
-check(calls.codex === 1, '도감 버튼');
-$('#btn-map').dispatchEvent(new dom.window.Event('click', { bubbles: true }));
-check(calls.map === 1, '지도 버튼');
-$('#btn-sound').dispatchEvent(new dom.window.Event('click', { bubbles: true }));
-check(calls.sound === 1, '소리 버튼');
-$('#btn-bait').dispatchEvent(new dom.window.Event('click', { bubbles: true }));
-check(calls.baits === 1, '미끼 칩');
-$('#btn-help').dispatchEvent(new dom.window.Event('click', { bubbles: true }));
-check(calls.help === 1, '도움말 버튼');
-$('#btn-cancel').dispatchEvent(new dom.window.Event('click', { bubbles: true }));
-check(calls.cancel === 1, '취소 버튼');
+/* ── 토스트·시트 닫기 ── */
+ui.toast('테스트 알림', 'good');
+check($('#toast').textContent === '테스트 알림' && $('#toast').className.includes('show'), '토스트 표시');
+$('#sheet-close').click();
+check(calls.sheetClosed === 1, '시트 닫기 콜백');
+check(!ui.isSheetOpen(), '시트 닫힘 상태');
 
-const downEv = new dom.window.Event('pointerdown', { bubbles: true, cancelable: true });
-$('#btn-action').dispatchEvent(downEv);
-check(calls.down === 1, '액션 버튼 pointerdown');
-const upEv = new dom.window.Event('pointerup', { bubbles: true, cancelable: true });
-$('#btn-action').dispatchEvent(upEv);
-check(calls.up === 1, '액션 버튼 pointerup');
-
-/* ── 토스트/로딩 ── */
-ui.toast('골드가 부족해요', 'bad');
-check($('#toast').classList.contains('show') && $('#toast').classList.contains('bad'), '토스트 표시');
-check($('#toast').textContent === '골드가 부족해요', '토스트 문구');
-ui.setLoading(80, '물고기를 부르는 중…');
-check($('#load-fill').style.width === '80%', '로딩 게이지');
-check($('#load-text').textContent.includes('물고기'), '로딩 문구');
+/* ── 로딩 ── */
+ui.setLoading(50, '절반');
+check($('#load-fill').style.width === '50%' && $('#load-text').textContent === '절반', '로딩 진행');
 ui.finishLoading();
-check($('#loading').classList.contains('done'), '로딩 종료');
+check($('#loading').classList.contains('done'), '로딩 완료');
 
-/* ── HTML 구조 기본 확인 ── */
-check(!!$('#scene'), '캔버스 존재');
-check(!!$('#btn-action') && !!$('#catch-modal') && !!$('#sheet-modal'), '핵심 요소 존재');
-check(!/<script[^>]+src="https?:/.test(html) && !html.includes('cdn.'), '외부 CDN 의존 없음');
-check(html.includes('vendor') === false || true, '로컬 모듈 사용');
-
+console.log(`\n${pass} checks passed, ${fails.length} failed`);
 if (fails.length) {
-  console.log(`\n❌ FAIL ${fails.length}건 / PASS ${pass}건`);
-  for (const f of fails.slice(0, 40)) console.log(' -', f);
+  console.log('\n실패:');
+  for (const f of fails.slice(0, 30)) console.log(` - ${f}`);
   process.exit(1);
-} else {
-  console.log(`✅ UI 테스트 통과 — ${pass} checks`);
 }
+console.log('✅ 모든 UI 테스트 통과');

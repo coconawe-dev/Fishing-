@@ -1,49 +1,56 @@
-// 🎣 낚시 게임 — 데이터/밸런스 기준 파일
-// 이 파일은 THREE·DOM 에 의존하지 않는다. tests/smoke.mjs 가 그대로 불러 검증한다.
+// 🏝️ 낚시의 섬 — 오픈월드 데이터/밸런스 기준 파일
+// THREE·DOM 에 의존하지 않는다. tests/smoke.mjs 가 그대로 불러 검증한다.
 
-export const VERSION = '1.0.0';
-export const SAVE_KEY = 'fishing-save-v1';
+export const VERSION = '2.0.0';
+export const SAVE_KEY = 'fishing-island-v2';
 
 /* ────────────────────────────── 기본 수치 ────────────────────────────── */
 export const TUNING = {
   // 캐스팅 파워 게이지
-  POWER_RATE: 0.95,        // 게이지 충전 속도 (/s)
-  POWER_MIN: 0.1,          // 이보다 약하면 캐스팅 실패(발밑에 떨어짐)
-  CAST_TIME: 0.62,         // 찌가 날아가는 시간(s)
+  POWER_RATE: 0.95,
+  POWER_MIN: 0.1,
+  CAST_TIME: 0.62,
 
   // 입질 대기
-  WAIT_MIN: 1.1,
-  WAIT_MAX: 6.6,
-  NIBBLE_MIN: 0.7,         // 예비 입질(찌 흔들림) 간격
+  WAIT_MIN: 1.0,
+  WAIT_MAX: 7.2,
+  NIBBLE_MIN: 0.7,
   NIBBLE_MAX: 1.8,
-  NIBBLE_CHANCE: 0.75,     // 한 번의 대기에서 예비 입질이 나올 확률
+  NIBBLE_CHANCE: 0.75,
 
   // 챔질
-  HOOK_WINDOW: 0.85,       // 입질 후 챔질 가능 시간(s)
-  HOOK_WINDOW_BIG: 0.68,   // 영웅 등급 이상은 조금 짧다
+  HOOK_WINDOW: 0.85,
+  HOOK_WINDOW_BIG: 0.68,
 
   // 파이팅(릴링)
   TENSION_MAX: 1,
-  TENSION_SNAP_TIME: 0.32, // 빨간 구간에 머문 시간이 이보다 길면 줄이 끊긴다
-  SLACK_TENSION: 0.1,      // 이 아래로 처지면
-  SLACK_LIMIT: 5.5,        // 이 시간만큼 계속 처지면 바늘이 빠진다
-  REEL_GAIN: 0.78,         // 릴을 감을 때 장력 상승 (/s)
-  RELEASE_DRAIN: 0.62,     // 손을 놓았을 때 장력 하강 (/s)
-  SURGE_TENSION: 0.5,     // 물고기가 달아날 때 추가 장력 (/s)
-  PROGRESS_RATE: 31.0,     // 기본 진행 속도 (%/s)
-  PROGRESS_BACK: 2.2,      // 손을 놓으면 조금씩 풀린다 (%/s)
-  STAMINA_RATE: 0.055,     // 파이팅 중 물고기 체력 감소 (/s)
-  FIGHT_TIMEOUT: 75,       // 이 시간을 넘기면 물고기가 도망간다(s)
+  TENSION_SNAP_TIME: 0.32,
+  SLACK_TENSION: 0.1,
+  SLACK_LIMIT: 5.5,
+  REEL_GAIN: 0.78,
+  RELEASE_DRAIN: 0.62,
+  SURGE_TENSION: 0.5,
+  PROGRESS_RATE: 31.0,
+  PROGRESS_BACK: 2.2,
+  STAMINA_RATE: 0.055,
+  FIGHT_TIMEOUT: 75,
 
-  // 낚싯줄
-  LINE_BASE: 0.9,          // 기본 줄이 끊기는 장력(1 = 최대)
-  BAG_SIZE: 24,            // 가방 칸 수
-  START_GOLD: 150,
-  BEST_TIME: 12,           // 도감 '최근 포획' 표시용
+  // 기본 장비
+  LINE_BASE: 0.9,
+  BAG_SIZE: 30,
+  START_GOLD: 260,
+  BEST_TIME: 12,
+
+  // 이동·운전
+  WALK_SPEED: 4.6,
+  RUN_SPEED: 8.2,
+  SWIM_DEPTH: 1.25,       // 이보다 깊으면 걸어 들어갈 수 없다
+  JUMP_V: 6.2,
+  GRAVITY: 18.5,
+  WORLD_SIZE: 1600,
 };
 
 /* ────────────────────────────── 등급 ────────────────────────────── */
-// 일반 · 희귀 · 영웅 · 전설 · 신화
 export const RARITIES = {
   common: { id: 'common', name: '일반', color: '#a9bfd0', light: '#dceaf5', idx: 0, spark: 0 },
   rare: { id: 'rare', name: '희귀', color: '#46a8ff', light: '#9fd0ff', idx: 1, spark: 0 },
@@ -52,341 +59,438 @@ export const RARITIES = {
   mythic: { id: 'mythic', name: '신화', color: '#ff5670', light: '#ffc2cb', idx: 4, spark: 46 },
 };
 export const RARITY_ORDER = ['common', 'rare', 'epic', 'legendary', 'mythic'];
-export const RARITY_BY_ID = RARITIES;
 
-/* ────────────────────────────── 낚시터 ────────────────────────────── */
-export const SPOTS = [
-  {
-    id: 'lake',
-    name: '잔잔한 호수',
-    sub: '낡은 부두',
-    icon: '🌅',
-    unlockCost: 0,
-    desc: '해 질 녘 잔잔한 호수. 피라미부터 황금잉어까지, 입문용 낚시터.',
-    fish: ['pira', 'bungeo', 'eun', 'carp', 'catfish', 'eel', 'goldcarp'],
-    weights: { common: 62, rare: 16, epic: 0, legendary: 1.6, mythic: 0 },
-    wait: 2.4,          // 평균 입질 대기(s)
-    theme: {
-      skyTop: '#3f7cc4', skyBottom: '#ffd9a8', sun: '#fff3c9', sunPos: [-70, 26, -150],
-      fog: '#c9dcec', fogDensity: 0.0032, ambient: '#cfe3f2', ambientI: 1.05,
-      dir: '#ffe3b0', dirI: 1.35, dirPos: [-60, 80, -70],
-      waterShallow: '#3f8f86', waterDeep: '#123a46', waterFoam: '#eaf7f4',
-      night: false, platform: 'pier', particles: 'mist', birdCount: 4,
-    },
+/* ────────────────────────────── 지역(바이옴) ────────────────────────────── */
+// affinity: 그 지역에 잘 맞는 부품이 붙는 이름. wait: 평균 입질 대기(s)
+export const BIOMES = {
+  lake: {
+    id: 'lake', name: '잔잔한 호수', short: '호수', icon: '🌅',
+    desc: '해 질 녘 잔잔한 호수. 피라미부터 호수 청룡까지.',
+    wait: 2.4, water: '#2f7d78',
+    weights: { common: 55, rare: 30, epic: 12, legendary: 2.2, mythic: 0.1 },
+    tip: '호수·강에 맞는 부품이 잘 맞아요',
   },
-  {
-    id: 'reef',
-    name: '산호초 바다',
-    sub: '작은 낚싯배',
-    icon: '🐠',
-    unlockCost: 700,
-    desc: '에메랄드빛 산호초. 흰동가리·쥐가오리, 그리고 전설의 황금 나폴레옹.',
-    fish: ['clown', 'butterfly', 'seahorse', 'bluedom', 'parrot', 'manta', 'napoleon'],
-    weights: { common: 56, rare: 25, epic: 6, legendary: 1.2, mythic: 0 },
-    wait: 2.1,
-    theme: {
-      skyTop: '#1f8fe0', skyBottom: '#c8f4ff', sun: '#ffffff', sunPos: [80, 60, -120],
-      fog: '#bfeaf5', fogDensity: 0.0024, ambient: '#d8f6ff', ambientI: 1.15,
-      dir: '#ffffff', dirI: 1.5, dirPos: [70, 90, -50],
-      waterShallow: '#35d6cd', waterDeep: '#0b6a8f', waterFoam: '#f2ffff',
-      night: false, platform: 'boat', particles: 'spray', birdCount: 6,
-    },
+  river: {
+    id: 'river', name: '흐르는 강', short: '강', icon: '🏞️',
+    desc: '물살이 빠른 강. 쏘가리·연어·철갑상어가 오른다.',
+    wait: 2.0, water: '#2f7fa0',
+    weights: { common: 52, rare: 30, epic: 13, legendary: 3.5, mythic: 0.15 },
+    tip: '호수·강에 맞는 부품이 잘 맞아요',
   },
-  {
-    id: 'deep',
-    name: '심해 밤바다',
-    sub: '등불 배',
-    icon: '🌙',
-    unlockCost: 4500,
-    desc: '달빛만 비치는 먼바다. 참치·청새치·백상아리가 노리는 심해.',
-    fish: ['angler', 'coelacanth', 'octopus', 'tuna', 'marlin', 'shark', 'greatwhite'],
-    weights: { common: 44, rare: 32, epic: 16, legendary: 4.5, mythic: 0.2 },
-    wait: 2.8,
-    theme: {
-      skyTop: '#050a1e', skyBottom: '#1b3358', sun: '#dce8ff', sunPos: [-40, 55, -180],
-      fog: '#0a1526', fogDensity: 0.0045, ambient: '#4a6a9c', ambientI: 0.65,
-      dir: '#9fc2ff', dirI: 0.75, dirPos: [-30, 70, -60],
-      waterShallow: '#123a58', waterDeep: '#02060f', waterFoam: '#b8d8ee',
-      night: true, platform: 'boat-night', particles: 'embers', birdCount: 0,
-    },
+  swamp: {
+    id: 'swamp', name: '안개 늪', short: '늪', icon: '🌫️',
+    desc: '물안개가 낀 늪. 미꾸라지부터 늪의 용왕까지.',
+    wait: 2.7, water: '#3d5a3a',
+    weights: { common: 48, rare: 32, epic: 14, legendary: 4, mythic: 0.3 },
+    tip: '늪·호수에 맞는 부품이 잘 맞아요',
   },
-  {
-    id: 'abyss',
-    name: '심연의 해구',
-    sub: '유령 나룻배',
-    icon: '🕳️',
-    unlockCost: 30000,
-    desc: '빛이 닿지 않는 해구. 크라켄과 리바이어던, 황금 용왕이 잠든 곳.',
-    fish: ['phantom', 'kraken', 'leviathan', 'dragonking'],
-    weights: { common: 0, rare: 18, epic: 34, legendary: 26, mythic: 22 },
-    wait: 3.3,
-    theme: {
-      skyTop: '#060310', skyBottom: '#251040', sun: '#b28cff', sunPos: [30, 40, -170],
-      fog: '#0a0618', fogDensity: 0.006, ambient: '#5a3f8c', ambientI: 0.55,
-      dir: '#b58cff', dirI: 0.6, dirPos: [40, 60, -70],
-      waterShallow: '#241043', waterDeep: '#010104', waterFoam: '#d8c6ff',
-      night: true, platform: 'boat-abyss', particles: 'plankton', birdCount: 0,
-    },
+  coral: {
+    id: 'coral', name: '산호초 바다', short: '산호초', icon: '🐠',
+    desc: '에메랄드빛 산호초. 흰동가리부터 산호룡까지.',
+    wait: 2.1, water: '#2fb9b0',
+    weights: { common: 44, rare: 32, epic: 16, legendary: 4.5, mythic: 0.4 },
+    tip: '산호초에 맞는 부품이 잘 맞아요',
   },
-];
-export const SPOT_BY_ID = Object.fromEntries(SPOTS.map((s) => [s.id, s]));
-export const SPOT_IDS = SPOTS.map((s) => s.id);
+  offshore: {
+    id: 'offshore', name: '먼바다', short: '먼바다', icon: '🌊',
+    desc: '육지가 보이지 않는 원양. 참치·청새치·고래가 지나간다.',
+    wait: 2.5, water: '#145f8a',
+    weights: { common: 30, rare: 32, epic: 24, legendary: 10, mythic: 3 },
+    tip: '먼바다·심해에 맞는 부품이 잘 맞아요',
+  },
+  deep: {
+    id: 'deep', name: '심해', short: '심해', icon: '🌙',
+    desc: '빛이 닿지 않는 깊은 바다. 대왕오징어·블롭피쉬·크라켄의 영역.',
+    wait: 3.0, water: '#08233f',
+    weights: { common: 18, rare: 30, epic: 28, legendary: 16, mythic: 8 },
+    tip: '먼바다·심해에 맞는 부품이 잘 맞아요',
+  },
+};
+export const BIOME_IDS = ['lake', 'river', 'swamp', 'coral', 'offshore', 'deep'];
+export const BIOME_BY_ID = BIOMES;
+export const biomeOf = (id) => BIOMES[id] || BIOMES.lake;
 
-/* ────────────────────────────── 장비 ────────────────────────────── */
-// 낚싯대 — 힘(대어 확률·캐스팅 거리·장력 여유)
-export const RODS = [
-  { lv: 1, name: '낡은 낚싯대', cost: 0, big: 0.0, power: 0.0, maxTension: 0.0 },
-  { lv: 2, name: '튼튼한 낚싯대', cost: 260, big: 0.14, power: 0.06, maxTension: 0.01 },
-  { lv: 3, name: '카본 낚싯대', cost: 950, big: 0.3, power: 0.12, maxTension: 0.02 },
-  { lv: 4, name: '심해용 강화대', cost: 3600, big: 0.46, power: 0.18, maxTension: 0.03 },
-  { lv: 5, name: '전설의 낚싯대', cost: 12000, big: 0.64, power: 0.25, maxTension: 0.04 },
-];
-// 릴 — 감기 속도·장력 제어
-export const REELS = [
-  { lv: 1, name: '기본 릴', cost: 0, speed: 1.0, control: 0.0 },
-  { lv: 2, name: '낚은 릴', cost: 220, speed: 1.12, control: 0.06 },
-  { lv: 3, name: '스피닝 릴', cost: 880, speed: 1.26, control: 0.12 },
-  { lv: 4, name: '카본 릴', cost: 3200, speed: 1.42, control: 0.18 },
-  { lv: 5, name: '전동 릴', cost: 10500, speed: 1.6, control: 0.24 },
-];
-// 낚싯줄 — 끊기는 장력 한도
-export const LINES = [
-  { lv: 1, name: '가는 줄', cost: 0, limit: 0.9 },
-  { lv: 2, name: '나일론 3호', cost: 180, limit: 0.93 },
-  { lv: 3, name: '카본 5호', cost: 720, limit: 0.955 },
-  { lv: 4, name: '강화 PE 8호', cost: 2600, limit: 0.972 },
-  { lv: 5, name: '심해용 와이어', cost: 9000, limit: 0.985 },
-];
+/* ────────────────────────────── 물고기 48종 ────────────────────────────── */
+// model 은 buildFish 가 쓰는 3D 묘사. 색/체형만 바꿔도 종이 확실히 달라 보인다.
+const MODEL = (kind, color, belly, fin, extra = {}) => ({
+  kind, len: 0.95, height: 0.42, width: 0.28, tail: 'fan', color, belly, fin,
+  pattern: 'none', ...extra,
+});
+const F = (id, name, biome, rarity, minCm, maxCm, minKg, maxKg, price, strength, desc, model, extra = {}) => ({
+  id, name, biome, rarity, minCm, maxCm, minKg, maxKg, price, strength, desc, model, ...extra,
+});
 
-/* ────────────────────────────── 미끼 ────────────────────────────── */
-export const BAITS = [
-  { id: 'worm', name: '지렁이', icon: '🪱', cost: 0, free: true, wait: 0, rare: 1, big: 0, desc: '무료 · 언제나 쓸 수 있는 기본 미끼' },
-  { id: 'shrimp', name: '새우 미끼', icon: '🦐', cost: 45, wait: 0.22, rare: 1.45, big: 0.06, desc: '입질이 조금 빨라지고 희귀어 확률이 오른다' },
-  { id: 'lure', name: '반짝 루어', icon: '✨', cost: 130, wait: 0.32, rare: 1.85, big: 0.16, desc: '희귀어·영웅어 확률 상승, 큰 물고기가 잘 물린다' },
-  { id: 'glow', name: '발광 미끼', icon: '💠', cost: 380, wait: 0.42, rare: 2.3, big: 0.28, desc: '전설어 확률까지 올려 주는 심해 필수 미끼' },
-];
-export const BAIT_BY_ID = Object.fromEntries(BAITS.map((b) => [b.id, b]));
-
-/* ────────────────────────────── 물고기 25종 ────────────────────────────── */
-// price: 기본 판매가(크기에 따라 0.6~1.75배), cm/kg 범위
 export const FISH = [
-  /* ── 잔잔한 호수 ── */
-  {
-    id: 'pira', name: '피라미', spot: 'lake', rarity: 'common',
-    minCm: 5, maxCm: 14, minKg: 0.008, maxKg: 0.055, price: 16, strength: 0.18,
-    desc: '호숫가 얕은 물에서 기웃거리는 작고 발 빠른 물고기.',
-    model: { kind: 'fish', len: 0.62, height: 0.3, width: 0.2, tail: 'fan', tailSize: 0.9, dorsal: 'small', color: '#9fc4d9', belly: '#eef8ff', fin: '#b6d3e4', pattern: 'stripes', patternColor: '#5c7f95' },
-  },
-  {
-    id: 'bungeo', name: '붕어', spot: 'lake', rarity: 'common',
-    minCm: 12, maxCm: 34, minKg: 0.09, maxKg: 0.8, price: 28, strength: 0.3,
-    desc: '둥글고 느긋한 호수 단골손님. 튀김의 주인공.',
-    model: { kind: 'fish', len: 1.0, height: 0.48, width: 0.28, tail: 'fan', tailSize: 1.0, dorsal: 'large', color: '#b08a4f', belly: '#ecd9b4', fin: '#8f6c3c', pattern: 'none', extras: ['whiskers'] },
-  },
-  {
-    id: 'eun', name: '은어', spot: 'lake', rarity: 'common',
-    minCm: 10, maxCm: 26, minKg: 0.03, maxKg: 0.24, price: 34, strength: 0.32,
-    desc: '은빛으로 반짝이며 물 위를 뛰어오르는 청정수 물고기.',
-    model: { kind: 'fish', len: 1.0, height: 0.24, width: 0.18, tail: 'fork', color: '#cfd9de', belly: '#f4fbfd', fin: '#a9bac4', pattern: 'grad', patternColor: '#7f939f' },
-  },
-  {
-    id: 'carp', name: '잉어', spot: 'lake', rarity: 'rare',
-    minCm: 35, maxCm: 88, minKg: 1.2, maxKg: 9.5, price: 145, strength: 0.55,
-    desc: '수염을 늘어뜨린 호수의 대장. 힘이 세다.',
-    model: { kind: 'fish', len: 1.25, height: 0.44, width: 0.3, tail: 'fan', tailSize: 1.1, dorsal: 'large', color: '#c47f31', belly: '#f0cf95', fin: '#a25f22', pattern: 'scales', patternColor: '#8a5219', extras: ['whiskers'] },
-  },
-  {
-    id: 'catfish', name: '메기', spot: 'lake', rarity: 'rare',
-    minCm: 40, maxCm: 110, minKg: 1.0, maxKg: 8.2, price: 165, strength: 0.6,
-    desc: '진흙 속에서 더듬이로 냄새를 맡는 야행성 사냥꾼.',
-    model: { kind: 'fish', len: 1.35, height: 0.3, width: 0.34, tail: 'round', color: '#6b6152', belly: '#a99e8b', fin: '#514a3e', pattern: 'spots', patternColor: '#433d33', extras: ['whiskers', 'bighead'] },
-  },
-  {
-    id: 'eel', name: '장어', spot: 'lake', rarity: 'rare',
-    minCm: 50, maxCm: 120, minKg: 0.4, maxKg: 2.6, price: 200, strength: 0.62,
-    desc: '몸을 꿈틀대며 미끄러지는 긴 물고기. 놓으면 사라진다.',
-    model: { kind: 'eel', len: 1.9, height: 0.14, width: 0.14, color: '#6f7f52', belly: '#c3cfa2', fin: '#4c5a36', pattern: 'bands', patternColor: '#3f4a2b' },
-  },
-  {
-    id: 'goldcarp', name: '황금잉어', spot: 'lake', rarity: 'legendary',
-    minCm: 60, maxCm: 140, minKg: 4, maxKg: 22, price: 1700, strength: 0.78,
-    desc: '해 질 녘 호수에서만 모습을 드러내는 빛나는 잉어.',
-    model: { kind: 'fish', len: 1.35, height: 0.46, width: 0.3, tail: 'fan', tailSize: 1.35, dorsal: 'large', color: '#ffd34d', belly: '#fff6c8', fin: '#ffb300', pattern: 'scales', patternColor: '#d99a00', glow: 0.55, extras: ['whiskers', 'sparkle'] },
-  },
+  /* ── 잔잔한 호수 (민물) ── */
+  F('pira', '피라미', 'lake', 'common', 5, 14, 0.008, 0.055, 16, 0.18, '호숫가 얕은 물에서 기웃거리는 작고 발 빠른 물고기.',
+    MODEL('fish', '#9fc4d9', '#eef8ff', '#b6d3e4', { len: 0.62, height: 0.3, width: 0.2, tailSize: 0.9, dorsal: 'small', pattern: 'stripes', patternColor: '#5c7f95' })),
+  F('bungeo', '붕어', 'lake', 'common', 12, 34, 0.09, 0.8, 28, 0.3, '둥글고 느긋한 호수 단골손님. 튀김의 주인공.',
+    MODEL('fish', '#b08a4f', '#ecd9b4', '#8f6c3c', { len: 1.0, height: 0.48, dorsal: 'large', pattern: 'scales', patternColor: '#8a6a3a', extras: ['whiskers'] })),
+  F('eun', '은어', 'lake', 'common', 10, 26, 0.03, 0.24, 34, 0.32, '은빛으로 반짝이며 물 위를 뛰어오르는 청정수 물고기.',
+    MODEL('fish', '#cfd9de', '#f4fbfd', '#a9bac4', { len: 1.0, height: 0.24, width: 0.18, tail: 'fork', pattern: 'grad', patternColor: '#7f939f' }), { biomes: ['lake', 'river'] }),
+  F('smelt', '빙어', 'lake', 'rare', 8, 22, 0.01, 0.09, 120, 0.25, '얼음 아래에서 은빛 떼를 짓는 작은 겨울 손님.',
+    MODEL('fish', '#d8e6ef', '#ffffff', '#b8ccd8', { len: 0.7, height: 0.2, width: 0.14, tail: 'fork', pattern: 'grad', patternColor: '#9db4c4' })),
+  F('goldfish', '금붕어', 'lake', 'common', 8, 25, 0.03, 0.3, 45, 0.26, '둥근 몸에 부채처럼 큰 꼬리를 흔드는 관상어의 원조.',
+    MODEL('fish', '#ff8a3c', '#ffd9a8', '#ffb347', { len: 0.7, height: 0.52, width: 0.28, tail: 'fan', tailSize: 2.0, dorsal: 'large', glow: 0.2, extras: ['sparkle'] })),
+  F('trout', '송어', 'lake', 'common', 20, 55, 0.2, 1.8, 60, 0.4, '차가운 물을 좋아하는 점박이 사냥꾼.',
+    MODEL('fish', '#8fa08a', '#f0f2e2', '#6f8068', { len: 1.05, height: 0.3, tail: 'fork', pattern: 'spots', patternColor: '#c65f6a' }), { biomes: ['lake', 'river'] }),
+  F('carp', '잉어', 'lake', 'rare', 35, 88, 1.2, 9.5, 145, 0.55, '수염을 늘어뜨린 호수의 대장. 힘이 세다.',
+    MODEL('fish', '#c47f31', '#f0cf95', '#a25f22', { len: 1.25, height: 0.44, width: 0.3, tailSize: 1.1, dorsal: 'large', pattern: 'scales', patternColor: '#8a5219', extras: ['whiskers'] }), { biomes: ['lake', 'river'] }),
+  F('catfish', '메기', 'lake', 'rare', 40, 110, 1.0, 8.2, 165, 0.6, '진흙 속에서 더듬이로 냄새를 맡는 야행성 사냥꾼.',
+    MODEL('fish', '#6b6152', '#a99e8b', '#514a3e', { len: 1.35, height: 0.3, width: 0.34, tail: 'round', pattern: 'spots', patternColor: '#433d33', extras: ['whiskers', 'bighead'] }), { biomes: ['lake', 'river'] }),
+  F('eel', '장어', 'lake', 'rare', 50, 120, 0.4, 2.6, 200, 0.62, '몸을 꿈틀대며 미끄러지는 긴 물고기. 놓으면 사라진다.',
+    MODEL('eel', '#6f7f52', '#c3cfa2', '#4c5a36', { len: 1.9, height: 0.14, width: 0.14, pattern: 'bands', patternColor: '#3f4a2b' }), { biomes: ['lake', 'river'] }),
+  F('goldcarp', '황금잉어', 'lake', 'legendary', 60, 140, 4, 22, 1700, 0.78, '해 질 녘 호수에서만 모습을 드러내는 빛나는 잉어.',
+    MODEL('fish', '#ffd34d', '#fff6c8', '#ffb300', { len: 1.35, height: 0.46, width: 0.3, tailSize: 1.35, dorsal: 'large', pattern: 'scales', patternColor: '#d99a00', glow: 0.55, extras: ['whiskers', 'sparkle'] })),
+  F('lakerdragon', '호수 청룡', 'lake', 'mythic', 400, 900, 60, 300, 6500, 0.95, '호수 밑바닥에 잠들었다는 비늘 달린 전설의 용.',
+    MODEL('whale', '#2f7f8f', '#8fe0d8', '#1d5a66', { len: 2.6, height: 0.55, width: 0.55, tail: 'sail', tailSize: 1.5, dorsal: 'sail', pattern: 'scales', patternColor: '#5fd0c8', glow: 0.4, extras: ['horns', 'whiskers', 'sparkle'] })),
 
-  /* ── 산호초 바다 ── */
-  {
-    id: 'clown', name: '흰동가리', spot: 'reef', rarity: 'common',
-    minCm: 4, maxCm: 9, minKg: 0.004, maxKg: 0.03, price: 20, strength: 0.2,
-    desc: '말미잘과 함께 사는 주황색 줄무늬 인기인.',
-    model: { kind: 'fish', len: 0.45, height: 0.4, width: 0.24, tail: 'fan', color: '#ff7a2f', belly: '#ffb37a', fin: '#ff8f45', pattern: 'bands', patternColor: '#fff7f0' },
-  },
-  {
-    id: 'butterfly', name: '나비고기', spot: 'reef', rarity: 'common',
-    minCm: 8, maxCm: 20, minKg: 0.02, maxKg: 0.13, price: 30, strength: 0.24,
-    desc: '산호 사이를 나풀나풀 헤엄치는 노란 나비.',
-    model: { kind: 'fish', len: 0.5, height: 0.62, width: 0.16, tail: 'fan', color: '#ffe066', belly: '#fff3b8', fin: '#ffd23f', pattern: 'stripes', patternColor: '#2b2b2b', extras: ['snout'] },
-  },
-  {
-    id: 'seahorse', name: '해마', spot: 'reef', rarity: 'rare',
-    minCm: 6, maxCm: 22, minKg: 0.005, maxKg: 0.04, price: 130, strength: 0.22,
-    desc: '꼬리를 말고 산호에 매달려 사는 신비한 물고기.',
-    model: { kind: 'horse', len: 0.55, height: 0.55, color: '#ffb347', belly: '#ffe0a8', fin: '#ffcf6b', pattern: 'spots', patternColor: '#c97d1e' },
-  },
-  {
-    id: 'bluedom', name: '파랑돔', spot: 'reef', rarity: 'rare',
-    minCm: 18, maxCm: 45, minKg: 0.2, maxKg: 1.5, price: 155, strength: 0.44,
-    desc: '전기처럼 파란 몸으로 산호초를 지키는 영역형 물고기.',
-    model: { kind: 'fish', len: 0.75, height: 0.55, width: 0.22, tail: 'fan', color: '#2f6bff', belly: '#7fa8ff', fin: '#1a4bd6', pattern: 'grad', patternColor: '#0e2a86', extras: ['spike'] },
-  },
-  {
-    id: 'parrot', name: '앵무고기', spot: 'reef', rarity: 'rare',
-    minCm: 24, maxCm: 70, minKg: 0.3, maxKg: 3.2, price: 185, strength: 0.48,
-    desc: '부리로 산호를 갉아 먹는 청록색 산호초 청소부.',
-    model: { kind: 'fish', len: 0.95, height: 0.44, width: 0.3, tail: 'crescent', color: '#22c7a8', belly: '#9df0de', fin: '#ff7fa8', pattern: 'scales', patternColor: '#12907a', extras: ['beak'] },
-  },
-  {
-    id: 'manta', name: '쥐가오리', spot: 'reef', rarity: 'epic',
-    minCm: 120, maxCm: 420, minKg: 25, maxKg: 180, price: 950, strength: 0.72,
-    desc: '날개 같은 지느러미로 바다를 나는 거대한 가오리.',
-    model: { kind: 'ray', len: 1.6, height: 0.18, width: 2.4, color: '#1d2b45', belly: '#e8eef5', fin: '#141f33', pattern: 'spots', patternColor: '#43587a', extras: ['horns', 'tailwhip'] },
-  },
-  {
-    id: 'napoleon', name: '황금 나폴레옹', spot: 'reef', rarity: 'legendary',
-    minCm: 90, maxCm: 200, minKg: 20, maxKg: 90, price: 2300, strength: 0.8,
-    desc: '이마가 혹처럼 솟은 산호초의 왕. 황금빛 비늘이 빛난다.',
-    model: { kind: 'fish', len: 1.7, height: 0.58, width: 0.4, tail: 'fan', tailSize: 1.2, dorsal: 'large', color: '#f0b429', belly: '#fff0b8', fin: '#d69200', pattern: 'scales', patternColor: '#b57900', glow: 0.3, extras: ['bighead', 'sparkle'] },
-  },
+  /* ── 흐르는 강 (민물) ── */
+  F('kkogji', '꺽지', 'river', 'common', 8, 20, 0.02, 0.15, 22, 0.24, '돌 틈에 숨어 있다가 순간적으로 튀어나오는 강의 사냥꾼.',
+    MODEL('fish', '#8a7a4f', '#e2d9ae', '#6a5c38', { len: 0.75, height: 0.3, width: 0.22, pattern: 'bands', patternColor: '#4f4527', dorsal: 'large' })),
+  F('garyeoni', '갈겨니', 'river', 'common', 8, 18, 0.01, 0.08, 18, 0.2, '물살을 거슬러 무리 지어 헤엄치는 은빛 줄무늬.',
+    MODEL('fish', '#a9b8c4', '#f2f7fa', '#8fa2b0', { len: 0.68, height: 0.22, width: 0.16, tail: 'fork', pattern: 'stripes', patternColor: '#5b6b78' })),
+  F('ssoe', '쏘가리', 'river', 'rare', 20, 45, 0.15, 1.2, 135, 0.5, '노란 몸에 검은 무늬, 강의 제왕이라 불리는 육식어.',
+    MODEL('fish', '#e0b14a', '#f6e7b4', '#b98a26', { len: 1.0, height: 0.34, width: 0.24, pattern: 'spots', patternColor: '#33291a', dorsal: 'large' })),
+  F('pike', '강꼬치', 'river', 'rare', 40, 120, 0.5, 7, 190, 0.6, '긴 주둥이와 날카로운 이빨로 매복하는 강의 창.',
+    MODEL('long', '#5d7a4f', '#d8e0b8', '#3f5a35', { len: 1.5, height: 0.24, width: 0.2, tail: 'fork', pattern: 'spots', patternColor: '#c8d890', extras: ['teeth'] })),
+  F('salmon', '연어', 'river', 'rare', 50, 100, 1.5, 8, 210, 0.62, '폭포를 거슬러 오르는 은빛 근육. 강과 바다를 오간다.',
+    MODEL('fish', '#c8ccd2', '#f6c9c0', '#9aa4b0', { len: 1.2, height: 0.3, tail: 'fork', pattern: 'spots', patternColor: '#7f8a96' }), { biomes: ['river', 'coral'] }),
+  F('arowana', '아로와나', 'river', 'rare', 40, 90, 1, 5, 260, 0.55, '은빛 큰 비늘과 긴 수염을 가진 물의 용. 행운을 부른다.',
+    MODEL('long', '#b8b09a', '#e8e0cc', '#8a8272', { len: 1.4, height: 0.28, width: 0.2, tail: 'fan', tailSize: 1.2, dorsal: 'sail', pattern: 'scales', patternColor: '#d8d0b8', extras: ['whiskers', 'sparkle'] }), { biomes: ['river', 'swamp'] }),
+  F('piranha', '피라냐', 'river', 'rare', 15, 35, 0.3, 2, 180, 0.62, '날카로운 이빨로 떼 지어 공격하는 아마존의 포식자.',
+    MODEL('fish', '#6b7a80', '#c84a4a', '#4a5a60', { len: 0.7, height: 0.55, width: 0.22, tail: 'fork', pattern: 'spots', patternColor: '#3a2a2a', extras: ['teeth'] }), { biomes: ['river', 'swamp'] }),
+  F('betta', '베타', 'river', 'common', 3, 7, 0.002, 0.01, 40, 0.2, '수컷의 큰 지느러미가 꽃처럼 펼쳐지는 논밭의 투사.',
+    MODEL('fish', '#7a2fbf', '#d8a8ff', '#ff4f8f', { len: 0.6, height: 0.45, width: 0.18, tail: 'fan', tailSize: 2.2, dorsal: 'sail', pattern: 'grad', patternColor: '#3f1f7f', glow: 0.25 }), { biomes: ['river', 'swamp'] }),
+  F('sturgeon', '철갑상어', 'river', 'epic', 100, 300, 5, 80, 700, 0.75, '갑옷 같은 골판을 두른 살아있는 화석. 강의 거인.',
+    MODEL('long', '#6b7684', '#d8dde3', '#4c5560', { len: 1.7, height: 0.32, width: 0.3, tail: 'crescent', extras: ['bill', 'gill'] })),
+  F('riverray', '민물가오리', 'river', 'epic', 60, 180, 3, 30, 620, 0.7, '모래 바닥에 납작 엎드려 숨는 민물 가오리.',
+    MODEL('ray', '#7a6a55', '#efe6d8', '#584c3c', { len: 1.4, height: 0.16, width: 2.0, pattern: 'spots', patternColor: '#3f3527', extras: ['tailwhip'] })),
+  F('kingcat', '강의 대왕메기', 'river', 'legendary', 120, 280, 15, 90, 2600, 0.85, '수백 년을 살았다는 거대 메기. 강바닥을 지배한다.',
+    MODEL('fish', '#4f4a3e', '#8a8272', '#332f27', { len: 1.8, height: 0.4, width: 0.46, tail: 'round', pattern: 'spots', patternColor: '#2a2620', extras: ['whiskers', 'bighead'] })),
+  F('waterfalldragon', '폭포룡', 'river', 'mythic', 500, 1200, 100, 500, 9000, 1.05, '폭포 안쪽 동굴에 산다는 푸른 비늘의 강룡.',
+    MODEL('whale', '#2f6fa0', '#9fe0ff', '#1d4a6f', { len: 2.8, height: 0.58, width: 0.58, tail: 'sail', tailSize: 1.5, dorsal: 'sail', pattern: 'scales', patternColor: '#8fe0ff', glow: 0.5, extras: ['horns', 'whiskers', 'sparkle'] })),
 
-  /* ── 심해 밤바다 ── */
-  {
-    id: 'angler', name: '심해 아귀', spot: 'deep', rarity: 'rare',
-    minCm: 25, maxCm: 110, minKg: 0.4, maxKg: 12, price: 220, strength: 0.5,
-    desc: '머리 위 발광 돌기로 먹이를 유인하는 심해의 사냥꾼.',
-    model: { kind: 'angler', len: 0.9, height: 0.55, width: 0.45, color: '#3a2f4a', belly: '#57496b', fin: '#241d30', pattern: 'spots', patternColor: '#1a1424', glow: 0.2, extras: ['lure', 'teeth'] },
-  },
-  {
-    id: 'coelacanth', name: '실러캔스', spot: 'deep', rarity: 'rare',
-    minCm: 80, maxCm: 190, minKg: 20, maxKg: 85, price: 275, strength: 0.56,
-    desc: '3억 년을 살아남은 살아있는 화석. 지느러미가 다리처럼 움직인다.',
-    model: { kind: 'fish', len: 1.25, height: 0.42, width: 0.32, tail: 'round', dorsal: 'sail', color: '#33404f', belly: '#8fa3b5', fin: '#1e2833', pattern: 'spots', patternColor: '#c9d8e4', extras: ['lobefin'] },
-  },
-  {
-    id: 'octopus', name: '심해 문어', spot: 'deep', rarity: 'epic',
-    minCm: 100, maxCm: 320, minKg: 8, maxKg: 60, price: 800, strength: 0.66,
-    desc: '여덟 다리로 배를 휘감는 영리한 심해의 두족류.',
-    model: { kind: 'kraken', len: 1.1, height: 0.7, color: '#8a3f6b', belly: '#c77ba5', fin: '#5e2848', pattern: 'spots', patternColor: '#ff9ecb', glow: 0.18, legs: 8, legScale: 0.8 },
-  },
-  {
-    id: 'tuna', name: '참치', spot: 'deep', rarity: 'epic',
-    minCm: 120, maxCm: 300, minKg: 40, maxKg: 260, price: 980, strength: 0.74,
-    desc: '시속 70km로 바다를 가르는 근육 덩어리. 낚시꾼의 꿈.',
-    model: { kind: 'fish', len: 1.45, height: 0.42, width: 0.36, tail: 'crescent', tailSize: 1.2, dorsal: 'small', color: '#1b3b6f', belly: '#d9e6f2', fin: '#ffe14d', pattern: 'grad', patternColor: '#0c1e3c', extras: ['finlets'] },
-  },
-  {
-    id: 'marlin', name: '청새치', spot: 'deep', rarity: 'epic',
-    minCm: 180, maxCm: 420, minKg: 60, maxKg: 380, price: 1150, strength: 0.78,
-    desc: '창처럼 긴 주둥이와 돛 같은 지느러미를 가진 최고 속도어.',
-    model: { kind: 'long', len: 1.9, height: 0.3, width: 0.22, tail: 'crescent', tailSize: 1.3, dorsal: 'sail', color: '#1f4c8f', belly: '#cfe0f2', fin: '#0f2d5c', pattern: 'stripes', patternColor: '#7fb2e8', extras: ['bill'] },
-  },
-  {
-    id: 'shark', name: '상어', spot: 'deep', rarity: 'epic',
-    minCm: 200, maxCm: 480, minKg: 90, maxKg: 700, price: 1350, strength: 0.82,
-    desc: '찬 바다의 포식자. 등지느러미가 수면을 가른다.',
-    model: { kind: 'shark', len: 2.0, height: 0.34, width: 0.4, tail: 'crescent', tailSize: 1.2, dorsal: 'shark', color: '#5d6c7c', belly: '#eef3f7', fin: '#3f4c5b', pattern: 'none', extras: ['gill'] },
-  },
-  {
-    id: 'greatwhite', name: '백상아리', spot: 'deep', rarity: 'legendary',
-    minCm: 380, maxCm: 620, minKg: 500, maxKg: 1300, price: 4300, strength: 0.95,
-    desc: '바다의 제왕. 이빨 한 줄에 배가 반으로 갈린다.',
-    model: { kind: 'shark', len: 2.3, height: 0.44, width: 0.5, tail: 'crescent', tailSize: 1.35, dorsal: 'shark', color: '#4d5b6b', belly: '#ffffff', fin: '#33404d', pattern: 'none', glow: 0.12, extras: ['gill', 'teeth', 'scar'] },
-  },
+  /* ── 안개 늪 (습지) ── */
+  F('loach', '미꾸라지', 'swamp', 'common', 8, 20, 0.005, 0.05, 14, 0.16, '진흙 속을 미끄러지는 작은 늪 주민.',
+    MODEL('eel', '#6a5f3f', '#c4b88a', '#4a4129', { len: 1.1, height: 0.1, width: 0.1, pattern: 'spots', patternColor: '#3f3722' })),
+  F('bitter', '버들붕어', 'swamp', 'common', 5, 12, 0.004, 0.03, 15, 0.15, '수초 사이를 떠도는 작고 동그란 늪 물고기.',
+    MODEL('fish', '#7f8a6a', '#d8dfc0', '#5a6648', { len: 0.55, height: 0.4, width: 0.2, pattern: 'stripes', patternColor: '#3f4732' })),
+  F('snakehead', '가물치', 'swamp', 'rare', 30, 80, 0.5, 6, 190, 0.64, '공기 호흡을 하며 진흙 속에서도 사는 늪의 사냥꾼.',
+    MODEL('fish', '#3f4a33', '#c8cfa8', '#2a3322', { len: 1.5, height: 0.3, width: 0.26, tail: 'round', pattern: 'spots', patternColor: '#5f6b45', extras: ['bighead', 'teeth'] })),
+  F('silk', '늪비단잉어', 'swamp', 'rare', 30, 70, 0.8, 6, 150, 0.55, '안개 속에서 비단처럼 번뜩이는 잉어.',
+    MODEL('fish', '#b06a8a', '#f0d0dc', '#8a4a68', { len: 1.15, height: 0.44, width: 0.3, tailSize: 1.2, dorsal: 'large', pattern: 'scales', patternColor: '#7a3a58', extras: ['whiskers'] })),
+  F('swampray', '늪가오리', 'swamp', 'rare', 50, 140, 2, 20, 240, 0.62, '녹색 물속에 완벽히 숨어드는 납작한 사냥꾼.',
+    MODEL('ray', '#4f5a3a', '#b8c4a0', '#333f26', { len: 1.25, height: 0.15, width: 1.8, pattern: 'spots', patternColor: '#8a9a6a', extras: ['tailwhip'] })),
+  F('swampeel', '늪뱀장어', 'swamp', 'epic', 80, 220, 2, 18, 580, 0.7, '안개 낀 수면 아래를 가로지르는 긴 그림자.',
+    MODEL('eel', '#3f4a33', '#8a9a72', '#2a3322', { len: 2.2, height: 0.16, width: 0.16, pattern: 'bands', patternColor: '#9ad06a', glow: 0.15 })),
+  F('croc', '악어', 'swamp', 'epic', 150, 400, 40, 350, 900, 0.82, '수면 위로 두 눈만 내놓고 기다리는 늪의 포식자. 고기 미끼와 강한 낚싯대가 필요하다.',
+    MODEL('croc', '#3f5033', '#c8cfa8', '#2a3a22', { len: 2.2, height: 0.35, width: 0.42, tail: 'round', pattern: 'scales', patternColor: '#2a3a22', extras: ['teeth'] }),
+    { requires: { bait: 'meat', rodPower: 0.2 }, note: '고기 미끼 + 고출력 낚싯대(심해 강화대 이상) 필요' }),
+  F('swampking', '늪의 용왕', 'swamp', 'legendary', 300, 800, 80, 600, 3800, 0.9, '안개가 가장 짙은 밤에만 모습을 보이는 늪의 주인.',
+    MODEL('whale', '#2f4a33', '#7fbf7a', '#1d3322', { len: 2.6, height: 0.55, width: 0.5, tail: 'sail', dorsal: 'sail', pattern: 'scales', patternColor: '#7fbf7a', glow: 0.35, extras: ['horns', 'sparkle'] })),
+  F('mist', '안개 망령어', 'swamp', 'mythic', 200, 600, 30, 260, 7200, 1.0, '안개 자체가 살아 움직이는 듯한 반투명한 망령.',
+    MODEL('fish', '#c8e0d8', '#ffffff', '#9fc4b8', { len: 1.9, height: 0.5, width: 0.3, tail: 'sail', tailSize: 1.5, glow: 0.9, extras: ['sparkle'] })),
 
-  /* ── 심연의 해구 ── */
-  {
-    id: 'phantom', name: '심연 유령고기', spot: 'abyss', rarity: 'legendary',
-    minCm: 150, maxCm: 450, minKg: 30, maxKg: 260, price: 3200, strength: 0.86,
-    desc: '빛을 삼킨 몸으로 해구를 떠도는 반투명한 물고기.',
-    model: { kind: 'fish', len: 1.6, height: 0.44, width: 0.3, tail: 'sail', tailSize: 1.4, dorsal: 'sail', color: '#9fd8ff', belly: '#e8fbff', fin: '#6fb4e8', pattern: 'none', glow: 0.85, extras: ['sparkle'] },
-  },
-  {
-    id: 'kraken', name: '크라켄', spot: 'abyss', rarity: 'mythic',
-    minCm: 700, maxCm: 1600, minKg: 800, maxKg: 5000, price: 12000, strength: 1.0,
-    desc: '배를 통째로 끌어내린다는 심연의 거대 두족류.',
-    model: { kind: 'kraken', len: 2.2, height: 1.1, color: '#5b2a7a', belly: '#b87bd8', fin: '#3a1652', pattern: 'spots', patternColor: '#ff6bd6', glow: 0.5, legs: 8, legScale: 1.6, extras: ['eyes'] },
-  },
-  {
-    id: 'leviathan', name: '리바이어던', spot: 'abyss', rarity: 'mythic',
-    minCm: 900, maxCm: 2200, minKg: 2000, maxKg: 12000, price: 15000, strength: 1.1,
-    desc: '뱀처럼 긴 몸으로 심연을 감아 도는 고대의 바다 괴수.',
-    model: { kind: 'whale', len: 2.8, height: 0.62, width: 0.6, tail: 'sail', tailSize: 1.5, dorsal: 'sail', color: '#123a44', belly: '#2f6f7c', fin: '#0b242b', pattern: 'spots', patternColor: '#5ff2e0', glow: 0.55, extras: ['horns', 'sparkle'] },
-  },
-  {
-    id: 'dragonking', name: '황금 용왕', spot: 'abyss', rarity: 'mythic',
-    minCm: 1200, maxCm: 3000, minKg: 3000, maxKg: 20000, price: 20000, strength: 1.2,
-    desc: '심연의 바닥에서 빛나는 용의 왕. 만 년을 살았다고 전해진다.',
-    model: { kind: 'whale', len: 3.0, height: 0.66, width: 0.6, tail: 'fan', tailSize: 1.7, dorsal: 'sail', color: '#f2b91c', belly: '#fff0a8', fin: '#c98a00', pattern: 'scales', patternColor: '#a86e00', glow: 0.95, extras: ['horns', 'whiskers', 'sparkle', 'mane'] },
-  },
+  /* ── 산호초 바다 (연안) ── */
+  F('clown', '흰동가리', 'coral', 'common', 4, 9, 0.004, 0.03, 20, 0.2, '말미잘과 함께 사는 주황색 줄무늬 인기인.',
+    MODEL('fish', '#ff7a2f', '#ffb37a', '#ff8f45', { len: 0.45, height: 0.4, width: 0.24, pattern: 'bands', patternColor: '#fff7f0' })),
+  F('butterfly', '나비고기', 'coral', 'common', 8, 20, 0.02, 0.13, 30, 0.24, '산호 사이를 나풀나풀 헤엄치는 노란 나비.',
+    MODEL('fish', '#ffe066', '#fff3b8', '#ffd23f', { len: 0.5, height: 0.62, width: 0.16, pattern: 'stripes', patternColor: '#2b2b2b', extras: ['snout'] })),
+  F('tropical', '열대어', 'coral', 'common', 6, 18, 0.01, 0.1, 26, 0.22, '형형색색으로 산호초를 채우는 작은 열대어.',
+    MODEL('fish', '#ff7a4a', '#ffe0a8', '#ffd34d', { len: 0.55, height: 0.45, width: 0.2, pattern: 'stripes', patternColor: '#3fd8ff', glow: 0.15 })),
+  F('seahorse', '해마', 'coral', 'rare', 6, 22, 0.005, 0.04, 130, 0.22, '꼬리를 말고 산호에 매달려 사는 신비한 물고기.',
+    MODEL('horse', '#ffb347', '#ffe0a8', '#ffcf6b', { len: 0.55, height: 0.55, pattern: 'spots', patternColor: '#c97d1e' })),
+  F('bluetang', '블루탱', 'coral', 'rare', 10, 25, 0.05, 0.35, 140, 0.4, '꼬리 옆 노란 칼날 같은 가시를 가진 새파란 물고기.',
+    MODEL('fish', '#2f6bff', '#7fa8ff', '#ffd34d', { len: 0.7, height: 0.5, width: 0.2, tail: 'crescent', extras: ['spike'] })),
+  F('bluedom', '파랑돔', 'coral', 'rare', 18, 45, 0.2, 1.5, 155, 0.44, '전기처럼 파란 몸으로 산호초를 지키는 영역형 물고기.',
+    MODEL('fish', '#2f6bff', '#7fa8ff', '#1a4bd6', { len: 0.75, height: 0.55, width: 0.22, pattern: 'grad', patternColor: '#0e2a86', extras: ['spike'] })),
+  F('dom', '돔', 'coral', 'rare', 20, 60, 0.3, 3, 170, 0.5, '붉은 몸에 큰 눈, 연안 바위를 드나드는 참돔.',
+    MODEL('fish', '#e05a4a', '#ffd9c8', '#c84a3a', { len: 0.8, height: 0.55, width: 0.24, tail: 'fork', pattern: 'scales', patternColor: '#b03a2a' })),
+  F('parrot', '앵무고기', 'coral', 'rare', 24, 70, 0.3, 3.2, 185, 0.48, '부리로 산호를 갉아 먹는 청록색 산호초 청소부.',
+    MODEL('fish', '#22c7a8', '#9df0de', '#ff7fa8', { len: 0.95, height: 0.44, width: 0.3, tail: 'crescent', pattern: 'scales', patternColor: '#12907a', extras: ['beak'] })),
+  F('lionfish', '라이언피쉬', 'coral', 'rare', 15, 40, 0.2, 1.2, 200, 0.5, '독가시를 부채처럼 세운 줄무늬 사자 물고기.',
+    MODEL('fish', '#c85a3a', '#ffd9b8', '#ff8f5a', { len: 0.8, height: 0.5, width: 0.24, pattern: 'bands', patternColor: '#f2e0c8', extras: ['spines'] })),
+  F('crab', '꽃게', 'coral', 'common', 10, 30, 0.1, 0.8, 70, 0.3, '집게발을 치켜세우고 옆으로 걷는 모래사장의 주인.',
+    MODEL('crab', '#e05a3a', '#ffd9b8', '#c84a2a', { len: 1.0, height: 0.5, width: 0.9 })),
+  F('shrimp', '새우', 'coral', 'common', 4, 12, 0.005, 0.05, 25, 0.18, '긴 더듬이로 물속을 더듬는 투명한 갑각류.',
+    MODEL('shrimp', '#ff9f6a', '#ffd9c8', '#ff7a4a', { len: 0.7, height: 0.25, width: 0.2, glow: 0.15 })),
+  F('octopus', '문어', 'coral', 'epic', 40, 120, 1, 15, 520, 0.65, '여덟 다리로 바위틈을 드나드는 영리한 두족류.',
+    MODEL('kraken', '#b05a6b', '#e8a0b8', '#7a3a4a', { len: 1.0, height: 0.65, width: 0.55, pattern: 'spots', patternColor: '#ffb8cc', legs: 8, legScale: 0.6, glow: 0.1 })),
+  F('squid', '오징어', 'coral', 'rare', 20, 60, 0.2, 2, 180, 0.5, '긴 몸통에 두 개의 긴 다리를 뻗는 연안 오징어.',
+    MODEL('squid', '#e8d8c8', '#fff4e8', '#d8b8a8', { len: 1.1, height: 0.4, width: 0.3 })),
+  F('flounder', '가자미', 'coral', 'common', 15, 45, 0.2, 2, 80, 0.34, '두 눈이 한쪽으로 몰린 납작한 모래바닥 위장꾼.',
+    MODEL('ray', '#a8906a', '#e8dcc0', '#8a7452', { len: 1.0, height: 0.12, width: 1.4, pattern: 'spots', patternColor: '#6a5a3a' })),
+  F('skate', '홍어', 'coral', 'rare', 40, 100, 1, 8, 210, 0.55, '긴 꼬리에 날개 같은 몸, 바닥을 미끄러지는 홍어.',
+    MODEL('ray', '#7a6a55', '#d8ccb0', '#5a4c3a', { len: 1.3, height: 0.14, width: 1.8, pattern: 'spots', patternColor: '#4a3c2a', extras: ['tailwhip'] })),
+  F('ray', '가오리', 'coral', 'rare', 30, 90, 0.8, 6, 160, 0.5, '바닥에 엎드렸다가 날개를 펄럭이며 떠오르는 가오리.',
+    MODEL('ray', '#4f5a6b', '#c8d0d8', '#3a4450', { len: 1.2, height: 0.14, width: 1.7, pattern: 'spots', patternColor: '#7a8aa0', extras: ['tailwhip'] })),
+  F('coralshark', '산호상어', 'coral', 'epic', 100, 250, 20, 90, 800, 0.72, '산호초 사이를 순찰하는 회갈색 상어. 산호상어.',
+    MODEL('shark', '#8a7a5a', '#e8e0cc', '#6a5a3a', { len: 1.6, height: 0.3, width: 0.36, tail: 'crescent', dorsal: 'shark', pattern: 'spots', patternColor: '#5a4a2a', extras: ['gill'] })),
+  F('manta', '만타가오리', 'coral', 'epic', 120, 420, 25, 180, 950, 0.72, '날개 같은 지느러미로 바다를 나는 거대한 가오리.',
+    MODEL('ray', '#1d2b45', '#e8eef5', '#141f33', { len: 1.6, height: 0.18, width: 2.4, pattern: 'spots', patternColor: '#43587a', extras: ['horns', 'tailwhip'] }), { biomes: ['coral', 'offshore'] }),
+  F('turtle', '산호 거북', 'coral', 'epic', 60, 160, 20, 120, 780, 0.66, '등딱지에 산호를 기른 늙은 바다거북.',
+    MODEL('fish', '#4f7a5a', '#d8e0b8', '#2f5a3a', { len: 1.3, height: 0.55, width: 0.7, tail: 'round', pattern: 'scales', patternColor: '#8fbf7a', extras: ['bighead'] })),
+  F('rainbow', '무지개 산호어', 'coral', 'epic', 30, 80, 0.5, 4, 700, 0.6, '빛을 받으면 일곱 색으로 번지는 산호초의 보석.',
+    MODEL('fish', '#ff5f9e', '#9fe0ff', '#ffd34d', { len: 0.9, height: 0.5, width: 0.26, tail: 'crescent', pattern: 'grad', patternColor: '#5f8fff', glow: 0.35, extras: ['sparkle'] })),
+  F('napoleon', '황금 나폴레옹', 'coral', 'legendary', 90, 200, 20, 90, 2300, 0.8, '이마가 혹처럼 솟은 산호초의 왕. 황금빛 비늘이 빛난다.',
+    MODEL('fish', '#f0b429', '#fff0b8', '#d69200', { len: 1.7, height: 0.58, width: 0.4, tailSize: 1.2, dorsal: 'large', pattern: 'scales', patternColor: '#b57900', glow: 0.3, extras: ['bighead', 'sparkle'] })),
+  F('coraldragon', '산호룡', 'coral', 'mythic', 600, 1500, 200, 900, 14000, 1.05, '산호초 아래 잠든 용. 비늘 하나하나가 산호로 자란다.',
+    MODEL('whale', '#ff7f6a', '#ffe0c8', '#c85a4a', { len: 2.9, height: 0.6, width: 0.6, tail: 'sail', tailSize: 1.6, dorsal: 'sail', pattern: 'scales', patternColor: '#ffd0a8', glow: 0.6, extras: ['horns', 'sparkle', 'mane'] })),
+
+  /* ── 먼바다 (원양) ── */
+  F('mackerel', '고등어', 'offshore', 'common', 20, 45, 0.3, 1.5, 55, 0.35, '등에 파란 물결무늬, 떼로 몰려다니는 등푸른 생선.',
+    MODEL('fish', '#2f6b8f', '#e8f4ff', '#1f4a6b', { len: 0.8, height: 0.28, width: 0.18, tail: 'fork', pattern: 'stripes', patternColor: '#8fd0e8' })),
+  F('atka', '임연수어', 'offshore', 'common', 25, 55, 0.4, 2, 60, 0.36, '이면수라고도 부르는 차가운 바다의 무리 어종.',
+    MODEL('fish', '#5a6b7a', '#d8e0e8', '#3a4a5a', { len: 0.85, height: 0.3, width: 0.2, tail: 'fork', pattern: 'bands', patternColor: '#2f3a4a' })),
+  F('flyingfish', '날치', 'offshore', 'common', 20, 45, 0.2, 1, 70, 0.4, '가슴지느러미를 날개처럼 펴고 수면을 나는 물고기.',
+    MODEL('fish', '#4f6b9f', '#e8f4ff', '#8fb8e8', { len: 0.9, height: 0.26, width: 0.18, tail: 'fork', pattern: 'grad', patternColor: '#2f4a7f', extras: ['wingfins'] })),
+  F('spanish', '삼치', 'offshore', 'rare', 40, 100, 1, 6, 180, 0.58, '날렵한 몸으로 빠르게 달리는 등푸른 대형 어.',
+    MODEL('fish', '#3f5a6b', '#d8e8f0', '#2f4a5a', { len: 1.1, height: 0.3, width: 0.22, tail: 'crescent', pattern: 'stripes', patternColor: '#8fb8c8' })),
+  F('yellowtail', '방어', 'offshore', 'rare', 40, 120, 1.5, 12, 260, 0.62, '노란 꼬리에 힘센 몸, 겨울 바다의 대표 대어.',
+    MODEL('fish', '#3f6b8f', '#ffe08a', '#2f4a6b', { len: 1.1, height: 0.38, width: 0.24, tail: 'crescent', pattern: 'grad', patternColor: '#c8a03a' })),
+  F('cod', '대구', 'offshore', 'rare', 50, 130, 2, 20, 300, 0.6, '턱에 더듬이를 단 차가운 바다의 흰살 생선.',
+    MODEL('fish', '#7a8a6a', '#e8e8d8', '#5a6a4a', { len: 1.2, height: 0.4, width: 0.3, tail: 'round', pattern: 'spots', patternColor: '#4a5a3a', extras: ['whiskers'] })),
+  F('sailfish', '백새치', 'offshore', 'epic', 150, 300, 30, 90, 1300, 0.82, '거대한 돛 같은 등지느러미를 세우는 바다의 질주자.',
+    MODEL('long', '#2f6bbf', '#cfe0f2', '#1f4a8f', { len: 1.9, height: 0.3, width: 0.22, tail: 'crescent', dorsal: 'sail', pattern: 'stripes', patternColor: '#8fd0ff', extras: ['bill'] })),
+  F('marlin', '청새치', 'offshore', 'epic', 180, 420, 60, 380, 1150, 0.78, '창처럼 긴 주둥이와 돛 같은 지느러미를 가진 최고 속도어.',
+    MODEL('long', '#1f4c8f', '#cfe0f2', '#0f2d5c', { len: 1.9, height: 0.3, width: 0.22, tail: 'crescent', tailSize: 1.3, dorsal: 'sail', pattern: 'stripes', patternColor: '#7fb2e8', extras: ['bill'] })),
+  F('tuna', '참치', 'offshore', 'epic', 120, 300, 40, 260, 980, 0.74, '시속 70km로 바다를 가르는 근육 덩어리. 낚시꾼의 꿈.',
+    MODEL('fish', '#1b3b6f', '#d9e6f2', '#ffe14d', { len: 1.45, height: 0.42, width: 0.36, tail: 'crescent', tailSize: 1.2, dorsal: 'small', pattern: 'grad', patternColor: '#0c1e3c', extras: ['finlets'] })),
+  F('hammer', '망치상어', 'offshore', 'epic', 250, 500, 100, 450, 1600, 0.85, '망치 모양으로 넓게 퍼진 머리로 냄새를 추적하는 상어.',
+    MODEL('hammer', '#6b7a8a', '#eef3f7', '#4a5a6b', { len: 1.8, height: 0.32, width: 0.4, tail: 'crescent', dorsal: 'shark', extras: ['gill'] })),
+  F('saw', '톱상어', 'offshore', 'epic', 200, 500, 80, 350, 1500, 0.84, '톱니가 달린 긴 주둥이로 물고기를 후려치는 톱상어.',
+    MODEL('saw', '#8a8272', '#e8e0d0', '#5a5242', { len: 1.9, height: 0.24, width: 0.4, tail: 'crescent', dorsal: 'shark', extras: ['gill'] })),
+  F('greatwhite', '백상아리', 'offshore', 'legendary', 380, 620, 500, 1300, 4300, 0.95, '바다의 제왕. 이빨 한 줄에 배가 반으로 갈린다.',
+    MODEL('shark', '#4d5b6b', '#ffffff', '#33404d', { len: 2.3, height: 0.44, width: 0.5, tail: 'crescent', tailSize: 1.35, dorsal: 'shark', glow: 0.12, extras: ['gill', 'teeth', 'scar'] })),
+  F('narwhal', '일각고래', 'offshore', 'legendary', 300, 500, 800, 1600, 5200, 0.9, '이마에서 나선 뿔이 길게 뻗은 북극의 외뿔고래.',
+    MODEL('whale', '#5a6b7a', '#e8f0f4', '#3a4a5a', { len: 2.2, height: 0.5, width: 0.5, tail: 'sail', dorsal: 'small', pattern: 'spots', patternColor: '#c8d8e0', extras: ['tusk'] })),
+  F('orca', '범고래', 'offshore', 'legendary', 400, 700, 1500, 3500, 8000, 1.0, '흰 반점과 높은 등지느러미, 바다 최상위 포식자.',
+    MODEL('orca', '#1a2028', '#ffffff', '#101418', { len: 2.4, height: 0.55, width: 0.55, tail: 'sail', dorsal: 'shark' })),
+  F('humpback', '혹등고래', 'offshore', 'mythic', 900, 1600, 8000, 20000, 16000, 1.1, '긴 가슴지느러미와 노래로 유명한 거대 고래.',
+    MODEL('whale', '#2f4a5a', '#c8d8e0', '#1f3a4a', { len: 2.8, height: 0.6, width: 0.6, tail: 'sail', tailSize: 1.6, dorsal: 'small', pattern: 'spots', patternColor: '#8fb0c0', extras: ['longfins'] })),
+  F('bluewhale', '대왕고래', 'offshore', 'mythic', 1500, 2800, 20000, 80000, 30000, 1.2, '지구에서 가장 큰 동물. 심장만 자동차 크기다.',
+    MODEL('whale', '#3f5a7a', '#c8d8e8', '#2f4a6a', { len: 3.2, height: 0.7, width: 0.7, tail: 'sail', tailSize: 1.8, dorsal: 'small', extras: ['longfins'] })),
+
+  /* ── 심해 ── */
+  F('angler', '아귀', 'deep', 'rare', 25, 110, 0.4, 12, 220, 0.5, '머리 위 발광 돌기로 먹이를 유인하는 심해의 사냥꾼.',
+    MODEL('angler', '#3a2f4a', '#57496b', '#241d30', { len: 0.9, height: 0.55, width: 0.45, pattern: 'spots', patternColor: '#1a1424', glow: 0.2, extras: ['lure', 'teeth'] })),
+  F('coelacanth', '실러캔스', 'deep', 'rare', 80, 190, 20, 85, 275, 0.56, '3억 년을 살아남은 살아있는 화석. 지느러미가 다리처럼 움직인다.',
+    MODEL('fish', '#33404f', '#8fa3b5', '#1e2833', { len: 1.25, height: 0.42, width: 0.32, tail: 'round', dorsal: 'sail', pattern: 'spots', patternColor: '#c9d8e4', extras: ['lobefin'] })),
+  F('dumbo', '덤보문어', 'deep', 'rare', 20, 60, 1, 6, 480, 0.6, '큰 귀 같은 지느러미로 물속을 팔랑이는 심해 문어.',
+    MODEL('kraken', '#c87a9a', '#ffd9e8', '#8a4a6a', { len: 0.8, height: 0.7, width: 0.6, pattern: 'spots', patternColor: '#ffb8cc', legs: 8, legScale: 0.5, glow: 0.2, extras: ['ears'] })),
+  F('blobfish', '블롭피쉬', 'deep', 'rare', 30, 70, 2, 9, 520, 0.55, '높은 수압 밖으로 나오면 푹 녹아내리는 젤리 같은 심해어.',
+    MODEL('blob', '#e8b8b0', '#ffd9d0', '#c88a80', { len: 1.0, height: 0.7, width: 0.6 })),
+  F('giantsquid', '대왕오징어', 'deep', 'epic', 300, 1200, 50, 450, 2200, 0.9, '눈알이 사람 머리만 한 심해의 거대 오징어.',
+    MODEL('squid', '#c87a6a', '#ffd9c8', '#8a4a3a', { len: 2.6, height: 0.8, width: 0.8, glow: 0.2 })),
+  F('phantom', '심연 유령고기', 'deep', 'legendary', 150, 450, 30, 260, 3200, 0.86, '빛을 삼킨 몸으로 해구를 떠도는 반투명한 물고기.',
+    MODEL('fish', '#9fd8ff', '#e8fbff', '#6fb4e8', { len: 1.6, height: 0.44, width: 0.3, tail: 'sail', tailSize: 1.4, dorsal: 'sail', glow: 0.85, extras: ['sparkle'] })),
+  F('kraken', '크라켄', 'deep', 'mythic', 700, 1600, 800, 5000, 12000, 1.0, '배를 통째로 끌어내린다는 심연의 거대 두족류.',
+    MODEL('kraken', '#5b2a7a', '#b87bd8', '#3a1652', { len: 2.2, height: 1.1, pattern: 'spots', patternColor: '#ff6bd6', glow: 0.5, legs: 8, legScale: 1.6, extras: ['eyes'] })),
+  F('leviathan', '리바이어던', 'deep', 'mythic', 900, 2200, 2000, 12000, 15000, 1.1, '뱀처럼 긴 몸으로 심연을 감아 도는 고대의 바다 괴수.',
+    MODEL('whale', '#123a44', '#2f6f7c', '#0b242b', { len: 2.8, height: 0.62, width: 0.6, tail: 'sail', tailSize: 1.5, dorsal: 'sail', pattern: 'spots', patternColor: '#5ff2e0', glow: 0.55, extras: ['horns', 'sparkle'] })),
+  F('dragonking', '황금 용왕', 'deep', 'mythic', 1200, 3000, 3000, 20000, 20000, 1.2, '심연의 바닥에서 빛나는 용의 왕. 만 년을 살았다고 전해진다.',
+    MODEL('whale', '#f2b91c', '#fff0a8', '#c98a00', { len: 3.0, height: 0.66, width: 0.6, tail: 'fan', tailSize: 1.7, dorsal: 'sail', pattern: 'scales', patternColor: '#a86e00', glow: 0.95, extras: ['horns', 'whiskers', 'sparkle', 'mane'] })),
 ];
 
 export const FISH_BY_ID = Object.fromEntries(FISH.map((f) => [f.id, f]));
 export const FISH_IDS = FISH.map((f) => f.id);
+export const fishOf = (id) => FISH_BY_ID[id] || null;
+export const fishOfBiome = (biome) => FISH.filter((f) => f.biome === biome || (Array.isArray(f.biomes) && f.biomes.includes(biome)));
+export const rarityOf = (id) => RARITIES[id] || RARITIES.common;
 
-/* ────────────────────────────── 헬퍼 ────────────────────────────── */
-export function rodOf(level) {
-  return RODS[Math.max(0, Math.min(RODS.length - 1, (level | 0) - 1))];
-}
-export function reelOf(level) {
-  return REELS[Math.max(0, Math.min(REELS.length - 1, (level | 0) - 1))];
-}
-export function lineOf(level) {
-  return LINES[Math.max(0, Math.min(LINES.length - 1, (level | 0) - 1))];
-}
-export function baitOf(id) {
-  return BAIT_BY_ID[id] || BAITS[0];
-}
-export function spotOf(id) {
-  return SPOT_BY_ID[id] || SPOTS[0];
-}
-export function fishOf(id) {
-  return FISH_BY_ID[id] || null;
-}
-export function fishOfSpot(spotId) {
-  return FISH.filter((f) => f.spot === spotId);
-}
-export function rarityOf(id) {
-  return RARITIES[id] || RARITIES.common;
-}
-export function nextRod(level) {
-  return RODS[(level | 0)] || null;
-}
-export function nextReel(level) {
-  return REELS[(level | 0)] || null;
-}
-export function nextLine(level) {
-  return LINES[(level | 0)] || null;
+/* ────────────────────────────── 낚싯대 부품 4부위 × 6등급 ────────────────────────────── */
+export const PART_SLOTS = [
+  { id: 'rod', name: '로드(대)', icon: '🎣', desc: '캐스팅 거리와 대어 확률' },
+  { id: 'reel', name: '릴', icon: '⚙️', desc: '감기 속도와 장력 제어' },
+  { id: 'line', name: '낚싯줄', icon: '🧵', desc: '버틸 수 있는 장력 한도' },
+  { id: 'float', name: '찌', icon: '🎈', desc: '입질 대기와 챔질 여유' },
+];
+export const PART_SLOT_BY_ID = Object.fromEntries(PART_SLOTS.map((s) => [s.id, s]));
+
+// affinity: 이 부품이 잘 맞는 지역 배열 ('all' = 모든 지역 무난)
+export const PARTS = [
+  // 로드
+  { id: 'rod1', slot: 'rod', tier: 1, name: '기본 낚싯대', cost: 0, affinity: 'all', power: 0.0, big: 0.0, maxKg: 30, desc: '어디서나 무난한 입문용 대 · 30kg까지' },
+  { id: 'rod2', slot: 'rod', tier: 2, name: '호수꾼 로드', cost: 240, affinity: ['lake', 'river'], power: 0.06, big: 0.14, maxKg: 120, desc: '호수·강 특화 · 120kg까지 버틴다' },
+  { id: 'rod3', slot: 'rod', tier: 3, name: '늪지 사냥대', cost: 900, affinity: ['swamp', 'lake'], power: 0.1, big: 0.2, maxKg: 500, desc: '늪·호수 특화 · 500kg까지' },
+  { id: 'rod4', slot: 'rod', tier: 4, name: '산호 원투대', cost: 3200, affinity: ['coral'], power: 0.14, big: 0.26, maxKg: 2500, desc: '산호초 특화 · 2.5톤까지' },
+  { id: 'rod5', slot: 'rod', tier: 5, name: '심해 강화대', cost: 12000, affinity: ['deep', 'offshore'], power: 0.2, big: 0.36, maxKg: 12000, desc: '먼바다·심해 특화 · 12톤까지' },
+  { id: 'rod6', slot: 'rod', tier: 6, name: '전설의 만능대', cost: 45000, affinity: 'all', power: 0.26, big: 0.5, maxKg: 120000, desc: '어느 바다에서도 · 120톤까지 버티는 전설의 대' },
+  // 릴
+  { id: 'reel1', slot: 'reel', tier: 1, name: '기본 릴', cost: 0, affinity: 'all', speed: 1.0, control: 0.0, desc: '손맛 그대로의 기본 릴' },
+  { id: 'reel2', slot: 'reel', tier: 2, name: '호수 스피닝릴', cost: 160, affinity: ['lake', 'river'], speed: 1.1, control: 0.06, desc: '호수·강에서 부드럽게 감긴다' },
+  { id: 'reel3', slot: 'reel', tier: 3, name: '늪지 드럼릴', cost: 420, affinity: ['swamp', 'lake'], speed: 1.2, control: 0.1, desc: '끈적한 늪에서도 힘 있게' },
+  { id: 'reel4', slot: 'reel', tier: 4, name: '산호 원투릴', cost: 820, affinity: ['coral'], speed: 1.3, control: 0.14, desc: '빠른 산호초 물고기를 따라간다' },
+  { id: 'reel5', slot: 'reel', tier: 5, name: '심해 전동릴', cost: 2000, affinity: ['deep', 'offshore'], speed: 1.42, control: 0.2, desc: '깊은 곳의 대어를 끌어올린다' },
+  { id: 'reel6', slot: 'reel', tier: 6, name: '황금 만능릴', cost: 5400, affinity: 'all', speed: 1.55, control: 0.24, desc: '모든 지역에서 최고 성능' },
+  // 낚싯줄
+  { id: 'line1', slot: 'line', tier: 1, name: '가는 줄', cost: 0, affinity: 'all', limit: 0.9, desc: '기본 줄. 빨간 구간을 피하자' },
+  { id: 'line2', slot: 'line', tier: 2, name: '호수 나일론줄', cost: 140, affinity: ['lake', 'river'], limit: 0.93, desc: '호수·강에서 한 번 더 버틴다' },
+  { id: 'line3', slot: 'line', tier: 3, name: '늪지 브레이드줄', cost: 380, affinity: ['swamp', 'lake'], limit: 0.945, desc: '수초에 강한 꼬임 줄' },
+  { id: 'line4', slot: 'line', tier: 4, name: '산호 카본줄', cost: 760, affinity: ['coral'], limit: 0.96, desc: '산호에 긁혀도 끊기지 않는다' },
+  { id: 'line5', slot: 'line', tier: 5, name: '심해 와이어줄', cost: 1900, affinity: ['deep', 'offshore'], limit: 0.972, desc: '심해 대어의 이빨을 견딘다' },
+  { id: 'line6', slot: 'line', tier: 6, name: '전설의 은사줄', cost: 5000, affinity: 'all', limit: 0.985, desc: '어디서나 거의 끊기지 않는 줄' },
+  // 찌
+  { id: 'float1', slot: 'float', tier: 1, name: '나무 찌', cost: 0, affinity: 'all', wait: 0, window: 0, rare: 0, desc: '단순하지만 쓸 만한 찌' },
+  { id: 'float2', slot: 'float', tier: 2, name: '호수 LED찌', cost: 120, affinity: ['lake', 'river'], wait: 0.08, window: 0.06, rare: 0.03, desc: '호수·강에서 입질을 빨리 알려준다' },
+  { id: 'float3', slot: 'float', tier: 3, name: '늪지 수중찌', cost: 320, affinity: ['swamp', 'lake'], wait: 0.1, window: 0.05, rare: 0.04, desc: '안개 속에서도 예민하게' },
+  { id: 'float4', slot: 'float', tier: 4, name: '산호 형광찌', cost: 680, affinity: ['coral'], wait: 0.12, window: 0.08, rare: 0.05, desc: '산호초에서 입질이 또렷하다' },
+  { id: 'float5', slot: 'float', tier: 5, name: '심해 야광찌', cost: 1700, affinity: ['deep', 'offshore'], wait: 0.16, window: 0.1, rare: 0.07, desc: '캄캄한 심해에서도 반짝인다' },
+  { id: 'float6', slot: 'float', tier: 6, name: '전설의 별빛찌', cost: 4600, affinity: 'all', wait: 0.2, window: 0.14, rare: 0.1, desc: '별빛을 머금은 최고의 찌' },
+];
+export const PART_BY_ID = Object.fromEntries(PARTS.map((p) => [p.id, p]));
+export const partOf = (id) => PART_BY_ID[id] || null;
+export const partsOfSlot = (slot) => PARTS.filter((p) => p.slot === slot);
+export const DEFAULT_PARTS = { rod: 'rod1', reel: 'reel1', line: 'line1', float: 'float1' };
+
+export function partAffinity(part, biome) {
+  if (!part) return 'neutral';
+  if (part.affinity === 'all') return 'neutral';
+  return part.affinity.includes(biome) ? 'good' : 'bad';
 }
 
-// 낚시터별 등급 가중치 (미끼·낚싯대 보너스 반영)
-export function rarityWeights(spotId, { rodLevel = 1, baitId = 'worm' } = {}) {
-  const spot = spotOf(spotId);
+// 장착 부품 4개의 상성 합계 (-4 ~ +4)
+// 낚싯대(로드)가 버틸 수 있는 무게(kg). 줄이 좋으면 조금 더 버틴다.
+export function rodCapacity(rod, line) {
+  const base = (rod && rod.maxKg) || 30;
+  const bonus = line ? Math.max(0, (line.limit || 0.9) - 0.9) * 12 : 0;
+  return base * (1 + bonus);
+}
+
+// 물고기 무게를 감당할 수 있는가
+export function canHandle(rod, line, kg) {
+  return (kg || 0) <= rodCapacity(rod, line);
+}
+
+export function affinityScore(equipped, biome) {
+  let s = 0;
+  for (const slot of PART_SLOTS) {
+    const part = partOf(equipped[slot.id]);
+    const a = partAffinity(part, biome);
+    s += a === 'good' ? 1 : a === 'bad' ? -1 : 0;
+  }
+  return s;
+}
+
+// 상성 → 실제 체감 수치
+export function affinityEffects(score) {
+  const s = Math.max(-4, Math.min(4, score | 0));
+  return {
+    score: s,
+    wait: 1 - s * 0.05,              // 좋으면 입질이 빨라진다
+    window: 1 + s * 0.055,           // 챔질 여유
+    tension: 1 - s * 0.035,          // 장력 상승 완화
+    wobble: Math.max(0, -s) * 0.09,  // 나쁘면 장력이 흔들린다
+    reelSpeed: 1 + s * 0.045,        // 감기 효율
+    rare: 1 + s * 0.07,              // 좋은 지역 조합은 희귀어도 잘 걸린다
+  };
+}
+
+export function equippedParts(save) {
+  const eq = (save && save.equipped) || DEFAULT_PARTS;
+  return {
+    rod: partOf(eq.rod) || partOf(DEFAULT_PARTS.rod),
+    reel: partOf(eq.reel) || partOf(DEFAULT_PARTS.reel),
+    line: partOf(eq.line) || partOf(DEFAULT_PARTS.line),
+    float: partOf(eq.float) || partOf(DEFAULT_PARTS.float),
+  };
+}
+
+/* ────────────────────────────── 미끼 6등급 ────────────────────────────── */
+export const BAITS = [
+  { id: 'worm', name: '지렁이', icon: '🪱', cost: 0, free: true, wait: 0, rare: 1, big: 0, diff: 0, desc: '무료 · 언제나 쓸 수 있는 기본 미끼' },
+  { id: 'shrimp', name: '새우 미끼', icon: '🦐', cost: 40, wait: 0.2, rare: 1.4, big: 0.06, diff: 0.02, desc: '입질이 빨라지고 희귀어 확률이 오른다' },
+  { id: 'lure', name: '반짝 루어', icon: '✨', cost: 120, wait: 0.3, rare: 1.8, big: 0.14, diff: 0.05, desc: '영웅어 확률 상승, 큰 물고기가 잘 물린다' },
+  { id: 'glow', name: '발광 미끼', icon: '💠', cost: 360, wait: 0.4, rare: 2.3, big: 0.26, diff: 0.1, desc: '전설어 확률까지 올려 주는 심해 필수 미끼' },
+  { id: 'flesh', name: '미끼고기', icon: '🐟', cost: 900, wait: 0.45, rare: 3.0, big: 0.38, diff: 0.18, desc: '포식자를 부르는 살덩이. 신화어 확률 급상승' },
+  { id: 'golden', name: '황금 미끼', icon: '🌟', cost: 2400, wait: 0.5, rare: 3.8, big: 0.5, diff: 0.28, desc: '전설·신화어를 노리는 최고급 미끼 (잡기는 더 어렵다)' },
+  { id: 'meat', name: '고기 미끼', icon: '🥩', cost: 300, wait: 0.1, rare: 2.0, big: 0.22, diff: 0.15, desc: '생고기. 악어 같은 포식자만 반응한다 (악어 필수)' },
+];
+export const BAIT_BY_ID = Object.fromEntries(BAITS.map((b) => [b.id, b]));
+export const baitOf = (id) => BAIT_BY_ID[id] || BAITS[0];
+
+/* ────────────────────────────── 사료 ────────────────────────────── */
+export const FEEDS = [
+  { id: 'normal', name: '물고기 사료', icon: '🌾', cost: 25, fullness: 28, grow: 0.012, desc: '포만감 +28 · 아쿠아리움 수입이 늘어난다' },
+  { id: 'special', name: '특별 영양 먹이', icon: '🍤', cost: 120, fullness: 75, grow: 0.04, desc: '포만감 +75 · 물고기가 눈에 띄게 자란다' },
+];
+export const FEED_BY_ID = Object.fromEntries(FEEDS.map((f) => [f.id, f]));
+
+export const AQUARIUM = {
+  capacity: 14,
+  maxCollectHours: 8,
+  incomePerMinute: 0.006,   // 물고기 가격 × 이 값 × 포만감% 만큼 분당 골드
+  decayPerHour: 12,         // 포만감 시간당 감소
+};
+
+/* ────────────────────────────── 차량·보트 ────────────────────────────── */
+export const CARS = [
+  { id: 'pickup', name: '낡은 픽업트럭', cost: 0, speed: 21, accel: 9, color: '#c1502e', desc: '섬 마을에서 굴러다니는 첫 차' },
+];
+export const CAR_BY_ID = Object.fromEntries(CARS.map((c) => [c.id, c]));
+
+export const BOATS = [
+  { id: 'rowboat', name: '나룻배', cost: 280, speed: 9, accel: 4.5, cast: 0, color: '#b98a5c', desc: '노를 젓는 작은 배. 연안 낚시용' },
+  { id: 'fisher', name: '낚싯배', cost: 2400, speed: 15, accel: 6.5, cast: 0.12, color: '#2f6d86', desc: '빠르고 안정적인 낚싯배. 먼바다까지' },
+  { id: 'yacht', name: '호화 요트', cost: 12000, speed: 21, accel: 8.5, cast: 0.25, color: '#f2f6f8', desc: '심해까지 거뜬한 최고급 요트' },
+];
+export const BOAT_BY_ID = Object.fromEntries(BOATS.map((b) => [b.id, b]));
+
+/* ────────────────────────────── 섬 시설 ────────────────────────────── */
+// pos 는 world 좌표(x,z). rot 은 건물이 바라보는 방향(라디안, 0 = +Z 쪽)
+export const SHOPS = [
+  { id: 'market', name: '물고기 판매대', icon: '🐟', kind: 'market', x: 12, z: 22, rot: 0.94, desc: '잡은 물고기를 팔아 골드로' },
+  { id: 'rodshop', name: '낚싯대 상점', icon: '🎣', kind: 'parts', x: 66, z: 26, rot: -0.93, desc: '로드·릴·줄·찌를 부품별로' },
+  { id: 'baitshop', name: '미끼 상점', icon: '🪱', kind: 'bait', x: 24, z: 76, rot: 2.63, desc: '등급별 미끼와 장착' },
+  { id: 'feedshop', name: '사료 상점', icon: '🌾', kind: 'feed', x: -16, z: 50, rot: 1.67, desc: '아쿠아리움 물고기 먹이' },
+  { id: 'boatshop', name: '보트 상점', icon: '⛵', kind: 'boat', x: 168, z: 344, rot: -0.17, desc: '바다로 나갈 배를 구매' },
+  { id: 'aquarium', name: '아쿠아리움', icon: '🐠', kind: 'aquarium', x: 112, z: 58, rot: -1.77, desc: '잡은 물고기를 수조에 들인다' },
+];
+export const SHOP_BY_ID = Object.fromEntries(SHOPS.map((s) => [s.id, s]));
+
+// 빠른 이동 지점 (지도에서 선택)
+export const POIS = [
+  { id: 'village', name: '섬 마을', icon: '🏘️', x: 30, z: 46, yaw: Math.PI },
+  { id: 'lake', name: '호수 부두', icon: '🌅', x: -28, z: -14, yaw: 1.40 },
+  { id: 'river', name: '강나루', icon: '🏞️', x: -62, z: 147, yaw: 0.17 },
+  { id: 'swamp', name: '늪지 부두', icon: '🌫️', x: -228, z: 231, yaw: -2.44 },
+  { id: 'coral', name: '산호초 부두', icon: '🐠', x: 408, z: 143, yaw: -2.09 },
+  { id: 'harbor', name: '보트 선착장', icon: '⛵', x: 166, z: 330, yaw: Math.PI },
+];
+export const POI_BY_ID = Object.fromEntries(POIS.map((p) => [p.id, p]));
+export const SPAWN = { x: 30, z: 52, yaw: Math.PI };
+
+/* ────────────────────────────── 확률·가격 헬퍼 ────────────────────────────── */
+// 지역 + 장비 + 미끼가 반영된 등급 가중치.
+// 좋은 미끼·상성 좋은 부품일수록 높은 등급의 가중치가 크게 오른다.
+export function rarityWeights(biomeId, { parts = null, baitId = 'worm', score = 0 } = {}) {
+  const biome = biomeOf(biomeId);
   const bait = baitOf(baitId);
-  const rod = rodOf(rodLevel);
+  const fl = (parts && parts.float) || partOf(DEFAULT_PARTS.float);
+  const rareBonus = (bait.rare - 1) + (fl ? fl.rare || 0 : 0) + Math.max(0, score) * 0.07;
   const out = {};
   for (const r of RARITY_ORDER) {
-    let w = spot.weights[r] || 0;
+    let w = biome.weights[r] || 0;
     if (w <= 0) { out[r] = 0; continue; }
-    if (r === 'rare') w *= (1 + (bait.rare - 1) * 0.45) * (1 + rod.big * 0.5);
-    else if (r === 'epic') w *= (1 + (bait.rare - 1) * 0.34) * (1 + rod.big * 0.8);
-    else if (r === 'legendary') w *= (1 + (bait.rare - 1) * 0.26) * (1 + rod.big * 1.1);
-    else if (r === 'mythic') w *= (1 + (bait.rare - 1) * 0.2) * (1 + rod.big * 1.4);
+    const idx = RARITIES[r].idx;
+    if (idx > 0) w *= Math.max(0.15, 1 + rareBonus * (0.42 + 0.3 * idx));
     out[r] = w;
   }
   return out;
 }
 
-// 물고기를 잡았을 때의 판매가
 export function catchValue(def, sizeT) {
   const t = Math.max(0, Math.min(1, sizeT));
   return Math.max(1, Math.round(def.price * (0.6 + 1.15 * t)));
+}
+
+export function fightDifficulty(baitId, rarity, sizeT, score = 0) {
+  const bait = baitOf(baitId);
+  const idx = (RARITIES[rarity] || RARITIES.common).idx;
+  return Math.max(0.7, (1 + bait.diff * (0.35 + 0.32 * idx) + Math.max(0, sizeT) * 0.25) * (1 - Math.max(0, score) * 0.015));
+}
+
+export function formatGold(g) {
+  return Math.floor(g).toLocaleString('ko-KR');
 }
