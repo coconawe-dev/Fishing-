@@ -85,15 +85,15 @@ export function makeSignTexture(title, sub = '', { bg = '#f7f0dc', fg = '#2a2418
   roundRect(6, 6, 628, 208, 26); ctx.fill();
   ctx.strokeStyle = border; ctx.lineWidth = 10; ctx.stroke();
   ctx.fillStyle = accent;
-  roundRect(28, 158, 584, 10, 5); ctx.fill();
+  roundRect(170, 198, 300, 8, 4); ctx.fill();
   ctx.fillStyle = fg;
   ctx.textAlign = 'center';
-  ctx.font = '800 84px system-ui, -apple-system, "Apple SD Gothic Neo", sans-serif';
+  ctx.font = '800 82px system-ui, -apple-system, "Apple SD Gothic Neo", sans-serif';
   ctx.fillText(title, 320, 104);
   if (sub) {
     ctx.fillStyle = '#5a5040';
-    ctx.font = '600 38px system-ui, -apple-system, "Apple SD Gothic Neo", sans-serif';
-    ctx.fillText(sub, 320, 196);
+    ctx.font = '600 36px system-ui, -apple-system, "Apple SD Gothic Neo", sans-serif';
+    ctx.fillText(sub, 320, 178);
   }
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
