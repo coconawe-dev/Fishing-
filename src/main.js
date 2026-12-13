@@ -28,6 +28,11 @@ import { skyEnvironmentTexture, setMaxAnisotropy } from './textures.js';
 
 const nowMs = () => Date.now();
 const logger = console;
+const bootErrors = [];
+if (typeof window !== 'undefined') {
+  window.addEventListener('error', (e) => bootErrors.push(String((e && e.message) || 'error')));
+  window.addEventListener('unhandledrejection', (e) => bootErrors.push('rejection: ' + String((e && e.reason && e.reason.message) || (e && e.reason) || 'unknown')));
+}
 const HALF = WORLD_SIZE / 2;
 const isTouch = typeof window !== 'undefined' && ('ontouchstart' in window || (navigator.maxTouchPoints || 0) > 0);
 
@@ -1547,6 +1552,24 @@ if (typeof window !== 'undefined') {
       return renderer.domElement.toDataURL('image/png');
     },
     get renderInfo() { return renderer ? { frame: renderer.info.render.frame, calls: renderer.info.render.calls, tris: renderer.info.render.triangles, lost: renderer.getContext().isContextLost() } : null; },
+    get quality() {
+      if (!renderer) return null;
+      return {
+        pixelRatio: renderer.getPixelRatio(),
+        canvas: [renderer.domElement.width, renderer.domElement.height],
+        css: [window.innerWidth, window.innerHeight],
+        dpr: window.devicePixelRatio || 1,
+        shadows: renderer.shadowMap.enabled,
+        shadowType: renderer.shadowMap.type,
+        maxAniso: renderer.capabilities.getMaxAnisotropy(),
+        setting: save.settings.quality,
+      };
+    },
+    get errors() { return bootErrors.slice(); },
+    get tank() { return tankMgr; },
+    get hold() { return hold; },
+    holdBag(i) { holdBagFish(Number(i)); },
+    putAway() { putAwayHeldFish(); },
     get mode() { return mode; },
     get session() { return session; },
     get net() { return net; },
