@@ -41,6 +41,11 @@ let save = loadSave(typeof localStorage !== 'undefined' ? localStorage : null, n
 save.lastSeenAt = nowMs();
 if (!save.startedAt) save.startedAt = nowMs();
 updateAquarium(save, nowMs());
+// QA: ?quality=medium|high 로 이번 실행의 화질만 바꿔 볼 수 있다 (저장값은 그대로)
+if (typeof location !== 'undefined') {
+  const qParam = new URLSearchParams(location.search).get('quality');
+  if (qParam === 'medium' || qParam === 'high') save.settings.quality = qParam;
+}
 
 const ui = new UI(handlers());
 const sfx = new Sfx();
@@ -202,7 +207,10 @@ function pixelRatioFor(q) {
   if (q === 'medium') return Math.min(1.5, Math.max(1, dpr));
   // 고화질(기본): 기기 픽셀 비율을 그대로 살리되 2~2.5배로 끌어올린다.
   // 아이패드(dpr 2)·아이폰(dpr 3)에서도 뿌옇거나 계단지지 않게.
-  return Math.min(2.5, Math.max(2, dpr));
+  const want = Math.min(2.5, Math.max(2, dpr));
+  // 큰 데스크톱 창에서 2배 슈퍼샘플링이 과해지지 않도록 화면 픽셀 수에 상한을 둔다 (약 4.6M).
+  const cssPx = Math.max(1, window.innerWidth * window.innerHeight);
+  return Math.max(1, Math.min(want, Math.sqrt(4600000 / cssPx)));
 }
 
 function applyQuality(q) {
