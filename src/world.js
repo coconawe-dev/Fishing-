@@ -1525,7 +1525,9 @@ export function createTankFishManager(tank) {
   const sizeFor = (f, def) => {
     const t = Math.min(1, f.cm / Math.max(1, def.maxCm));
     const smallBonus = def.maxCm <= 60 ? 0.4 : 0;
-    return 1.3 + smallBonus + t * 0.95;
+    const base = 1.3 + smallBonus + t * 0.95;
+    // 꽃게는 좌우로 넓은 체형이라 같은 배율이면 수조를 가득 채운다
+    return (def.model && def.model.kind) === 'crab' ? base * 0.78 : base;
   };
   // 물고기 색·윤곽이 또렷하게: 수조 안 물고기 재질을 밝고 매끈하게 보정
   const brighten = (group) => {
@@ -1536,6 +1538,7 @@ export function createTankFishManager(tank) {
       const mats = Array.isArray(o.material) ? o.material : [o.material];
       for (const m of mats) {
         if (!m) continue;
+        if (m.userData && m.userData.noBrighten) continue;
         if (m.isMeshStandardMaterial) {
           m.envMapIntensity = Math.max(m.envMapIntensity || 0, 1.15);
           m.roughness = Math.min(m.roughness ?? 0.5, 0.36);
@@ -1567,20 +1570,33 @@ export function createTankFishManager(tank) {
         if (items[i]) { tank.inner.remove(items[i].group); items[i] = null; }
         const def = FISH_BY_ID[f.id];
         if (!def) return;
+        const isCrab = (def.model && def.model.kind) === 'crab';
         const group = buildFish(def);
         group.scale.setScalar(sizeFor(f, def));
         brighten(group);
+        if (isCrab) {
+          // 수조 위쪽 조명이 세서 납작한 등딱지 윗면이 하얗게 날아간다 → 갑각만 살짝 어둡게
+          group.traverse((o) => {
+            if (!o.isMesh) return;
+            const ms = Array.isArray(o.material) ? o.material : [o.material];
+            for (const m of ms) if (m && m.isMeshStandardMaterial && m.map) m.color.multiplyScalar(0.62);
+          });
+        }
         // 앞쪽·중앙 수역 위주 유영: x ±(1.7~4.1), z 0.5~2.0 (유리 앞), 바위·수초보다 앞쪽
         const n = Math.max(1, list.length);
         const swim = {
-          r: 1.7 + (i % 4) * 0.8,
-          y: -0.25 + (i % 4) * 0.5,
-          zc: 1.3,
-          zr: 0.7 + (i % 3) * 0.22,
+          r: isCrab ? 1.9 : 1.7 + (i % 4) * 0.8,
+          // 꽃게는 모래바닥 위 낮은 곳에서 다리를 젓는다 (바위보다 앞, 유리 가까이)
+          y: isCrab ? -0.26 + (i % 2) * 0.10 : -0.25 + (i % 4) * 0.5,
+          zc: isCrab ? 1.6 : 1.3,
+          zr: isCrab ? 0.5 : 0.7 + (i % 3) * 0.22,
           phase: (i / n) * Math.PI * 2,
-          speed: 0.28 + (i % 4) * 0.055,
-          bob: 0.2 + (i % 3) * 0.08,
+          speed: isCrab ? 0.20 + (i % 3) * 0.04 : 0.28 + (i % 4) * 0.055,
+          bob: isCrab ? 0.07 : 0.2 + (i % 3) * 0.08,
           dir: i % 2 ? 1 : -1,
+          crab: isCrab,
+          // 꽃게는 수조 위쪽 조명(가운데)에서 떨어진 앞쪽 낮은 자리를 맴돈다
+          cx: isCrab ? -2.4 : 0,
         };
         group.userData.swim = swim;
         tank.inner.add(group);
@@ -1601,11 +1617,11 @@ export function createTankFishManager(tank) {
         const [x, z] = path(a);
         const [x2, z2] = path(a + 0.03 * s.dir);
         const y = s.y + Math.sin(t * 0.8 + s.phase) * s.bob * 0.45;
-        it.group.position.set(x, y, z);
+        it.group.position.set(x + (s.cx || 0), y, z);
         // 진행 방향(탄젠트)으로 부드럽게 회전 + 살짝 기울임
         const heading = Math.atan2(-(z2 - z), x2 - x);
         it.group.rotation.y = heading;
-        it.group.rotation.z = Math.sin(t * 0.7 + s.phase) * 0.06;
+        it.group.rotation.z = Math.sin(t * 0.7 + s.phase) * (s.crab ? 0.02 : 0.06);
         if (it.group.userData.update) it.group.userData.update(t + s.phase);
       }
     },

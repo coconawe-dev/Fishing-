@@ -619,7 +619,9 @@ function showFishJump(def, cm) {
   g.position.copy(bobber.position);
   g.rotation.y = player ? player.yaw + Math.PI : 0;
   scene.add(g);
-  fishShow = { group: g, t: 0, vy: 4 + s, base: bobber.position.clone() };
+  const crab = (def.model && def.model.kind) === 'crab';
+  fishShow = { group: g, t: 0, vy: 4 + s, base: bobber.position.clone(), crab };
+  if (crab) g.rotation.y += 0.35;
   if (vfx) {
     vfx.splash(bobber.position.x, 0.06, bobber.position.z, { power: 1.8 });
     vfx.ring(bobber.position.x, 0.05, bobber.position.z, 1.6);
@@ -630,8 +632,9 @@ function updateFishShow(dt) {
   fishShow.t += dt;
   const t = fishShow.t;
   fishShow.group.position.y = fishShow.base.y + Math.max(0, fishShow.vy * t - 9 * t * t);
-  fishShow.group.rotation.z = Math.sin(t * 10) * 0.5;
-  fishShow.group.rotation.y += dt * 3.5;
+  // 꽃게는 팔딱이며 도는 대신 몸을 살짝 흔들며 집게를 들어 보인다
+  fishShow.group.rotation.z = Math.sin(t * 10) * (fishShow.crab ? 0.22 : 0.5);
+  fishShow.group.rotation.y += dt * (fishShow.crab ? 0.6 : 3.5);
   // 물고기 지느러미·몸통 유영 애니메이션
   if (fishShow.group.userData.update) fishShow.group.userData.update(performance.now() / 1000);
   if (t > 1.8) { scene.remove(fishShow.group); fishShow = null; }

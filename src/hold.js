@@ -71,6 +71,11 @@ export class FishHoldView {
     this.cm = 0;
     this.big = false;
     this.flap = 1;
+    this.kind = 'fish';
+    this.baseYaw = Math.PI;
+    this.basePitch = 0;
+    this.baseRoll = -0.08;
+    this.baseLift = -0.01;
     this.t = 0;
     this.visible = false;
     this.setHolds(0.16);
@@ -99,16 +104,32 @@ export class FishHoldView {
     if (this.big) s = 0.5 + t * 0.35;            // 대어는 두 손 가득 묵직하게
 
     const g = buildFish(def, { hiRes: true });
+    // 꽃게는 옆모습보다 등을 보이게 들고, 두 손에 들어오게 조금 작게 잡는다
+    this.kind = (def.model && def.model.kind) || 'fish';
+    if (this.kind === 'crab') {
+      s *= 0.70;
+      this.baseYaw = -Math.PI * 0.36;
+      this.basePitch = 0;
+      this.baseRoll = 0;
+    } else {
+      this.baseYaw = Math.PI;
+      this.basePitch = 0;
+      this.baseRoll = -0.08;
+    }
     g.scale.setScalar(s);
     // 옆면이 보이게, 머리는 왼쪽으로 살짝 위로
-    g.rotation.y = Math.PI;
+    g.rotation.set(this.basePitch, this.baseYaw, this.baseRoll);
+    // 꽃게는 갑각 윗면이 보이도록 손목을 살짝 기울인다
+    this.fishPivot.rotation.x = this.kind === 'crab' ? 0.40 : 0;
     this.fishPivot.add(g);
     this.fish = g;
-    this.flap = this.big ? 0.62 : 1;
+    this.flap = this.kind === 'crab' ? 0.35 : (this.big ? 0.62 : 1);
+    // 꽃게는 납작해서 화면 아래로 가라앉는다 → 들고 있는 위치를 조금 올린다
+    this.baseLift = this.kind === 'crab' ? 0.30 : (this.big ? 0.0 : -0.01);
 
     const spread = 0.11 + Math.min(0.14, t * 0.14) + (this.big ? 0.05 : 0);
     this.setHolds(spread);
-    this.fishPivot.position.set(0, this.big ? 0.0 : -0.01, 0);
+    this.fishPivot.position.set(0, this.baseLift, 0);
     this.group.position.copy(this.basePos);
     this.hands.scale.setScalar(this.big ? 1.12 : 1);
 
@@ -145,11 +166,11 @@ export class FishHoldView {
     this.t += dt;
     const p = this.t;
     const k = this.flap;
-    // 물고기 몸통·꼬리 파닥임 + 손이 살짝 오르내림
-    this.fish.rotation.z = -0.08 + Math.sin(p * 7.4) * 0.05 * k + Math.sin(p * 1.7) * 0.018;
-    this.fish.rotation.x = Math.sin(p * 2.1) * 0.03 * k;
-    this.fish.rotation.y = Math.PI + Math.sin(p * 3.1) * 0.05 * k;
-    this.fishPivot.position.y = (this.big ? 0.0 : -0.01) + Math.sin(p * 2.0) * (this.big ? 0.01 : 0.016);
+    // 몸통·꼬리 파닥임 + 손이 살짝 오르내림 (꽃게는 몸을 휘지 않고 집게·다리만 움직인다)
+    this.fish.rotation.z = (this.baseRoll ?? -0.08) + Math.sin(p * 7.4) * 0.05 * k + Math.sin(p * 1.7) * 0.018;
+    this.fish.rotation.x = (this.basePitch ?? 0) + Math.sin(p * 2.1) * 0.03 * k;
+    this.fish.rotation.y = (this.baseYaw ?? Math.PI) + Math.sin(p * 3.1) * 0.05 * k;
+    this.fishPivot.position.y = (this.baseLift ?? (this.big ? 0.0 : -0.01)) + Math.sin(p * 2.0) * (this.big ? 0.01 : 0.016);
     this.group.position.y = this.basePos.y + Math.sin(p * 1.6) * (this.big ? 0.004 : 0.008);
     this.group.rotation.x = 0.03 + Math.sin(p * 1.1) * 0.007;
     this.hands.position.y = Math.sin(p * 1.9 + 0.6) * 0.004;

@@ -175,6 +175,68 @@ export function patternTexture(m, { hi = false } = {}) {
   return tex;
 }
 
+// 등딱지(갑각) 무늬 — 위에서 내려다본 평면 UV 로 입힌다.
+// 가운데가 짙고 가장자리로 갈수록 밝아지는 꽃게 특유의 테두리 + 점무늬.
+function carapaceTexture(m, { hi = false } = {}) {
+  const key = ['carapace', m.color, m.belly, m.patternColor, hi ? 'hi' : ''].join('|');
+  if (texCache.has(key)) return texCache.get(key);
+  const S = hi ? 1024 : 512;
+  const cv = makeCanvas(S, S);
+  if (!cv) return null;
+  const ctx = cv.getContext('2d');
+  const belly = m.belly || '#ffd9b8';
+  const pat = m.patternColor || shade(m.color, 0.72);
+  let seed = 20261214;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+
+  // 바탕: 등딱지 전체를 덮는 짙은 주홍 바탕 (가장자리만 얇게 밝은 테를 둔다)
+  ctx.fillStyle = shade(m.color, 0.80);
+  ctx.fillRect(0, 0, S, S);
+  const g = ctx.createRadialGradient(S * 0.5, S * 0.5, S * 0.10, S * 0.5, S * 0.5, S * 0.50);
+  g.addColorStop(0, shade(m.color, 0.98));
+  g.addColorStop(0.55, shade(m.color, 0.82));
+  g.addColorStop(0.86, shade(m.color, 0.70));
+  g.addColorStop(1, shade(m.color, 0.62));
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, S, S);
+
+  // 꽃게 특유의 얼룩 — 짙은 반점과 밝은 반점이 섞인 대리석 무늬 (방향성 없이 흩뿌린다)
+  for (let i = 0; i < 190; i++) {
+    const x = rnd() * S, y = rnd() * S;
+    const rr = (5 + rnd() * 22) * (S / 512);
+    ctx.globalAlpha = 0.08 + rnd() * 0.18;
+    ctx.fillStyle = pat;
+    ctx.beginPath();
+    ctx.ellipse(x, y, rr * (0.6 + rnd() * 0.9), rr * (0.4 + rnd() * 0.7), rnd() * TAU, 0, TAU);
+    ctx.fill();
+  }
+  for (let i = 0; i < 150; i++) {
+    const x = rnd() * S, y = rnd() * S;
+    ctx.globalAlpha = 0.06 + rnd() * 0.16;
+    ctx.fillStyle = belly;
+    ctx.beginPath();
+    ctx.arc(x, y, (1.2 + rnd() * 3.8) * (S / 512), 0, TAU);
+    ctx.fill();
+  }
+
+  // 가장자리의 얇은 어두운 홈 (갑각 끝선)
+  ctx.globalAlpha = 0.42;
+  ctx.strokeStyle = shade(m.color, 0.42);
+  ctx.lineWidth = S * 0.008;
+  ctx.beginPath();
+  ctx.ellipse(S * 0.5, S * 0.5, S * 0.470, S * 0.466, 0, 0, TAU);
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+
+  const tex = new THREE.CanvasTexture(cv);
+  tex.userData.shared = true;
+  if (hi) tex.userData.ephemeral = true;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = ANISO();
+  if (!hi) texCache.set(key, tex);
+  return tex;
+}
+
 // 지느러미 살(rays) 텍스처
 function finTexture(color) {
   const key = 'fin:' + color;
@@ -785,75 +847,322 @@ export function buildFish(def, { silhouette = false, hiRes = false } = {}) {
     addEyes(L * 0.24, Hh * 0.6, Ww * 0.22, Math.max(0.012, 0.05 * L));
     noseX = L * 0.48;
   } else if (kind === 'crab') {
-    // 꽃게 — 매끈한 갑각 + 집게발 + 걷는 다리
-    const shell = new THREE.Mesh(bodyGeometry({ L: L * 1.2, H: Hh * 0.9, W: Ww * 1.05, segments: 16, radial: 16, head: 0.3, tailW: 0.5 }), bodyMat);
-    shell.rotation.z = Math.PI / 2;
-    shell.position.y = Hh * 0.18;
-    shell.scale.set(1, 1, 0.72);
-    body.add(shell);
-    for (const side of [-1, 1]) {
-      for (let i = 0; i < 4; i++) {
-        const leg = new THREE.Group();
-        leg.position.set(side * L * 0.40, 0, -Ww * 0.26 + i * Ww * 0.18);
-        leg.rotation.z = side * (0.8 + i * 0.05);
-        const upper = new THREE.Mesh(cylGeo(), bodyMat);
-        upper.scale.set(0.032 * L, 0.30 * L, 0.032 * L);
-        upper.position.y = -0.15 * L;
-        leg.add(upper);
-        const lower = new THREE.Group();
-        lower.position.y = -0.29 * L;
-        lower.rotation.z = side * -0.7;
-        const piece = new THREE.Mesh(cylGeo(), bodyMat);
-        piece.scale.set(0.026 * L, 0.28 * L, 0.026 * L);
-        piece.position.y = -0.14 * L;
-        lower.add(piece);
-        leg.add(lower);
-        body.add(leg);
-        anims.push((t) => { leg.rotation.x = Math.sin(t * 3.2 + i + side) * 0.16; });
+    // 꽃게 (Portunus trituberculatus) — 넓고 납작한 등딱지 + 양옆 가시 + 눈자루·더듬이
+    // + 앞으로 뻗은 집게발 1쌍 + 걷는다리 3쌍 + 넓적한 헤엄다리 1쌍.
+    // 물고기 몸통(유선형)을 돌려 쓰지 않고 갑각류 구조로 새로 만든다. 등은 +Y, 앞은 +X.
+    const carL = L * 0.76;        // 등딱지 앞뒤 길이
+    const carW = Ww * 1.20;       // 등딱지 좌우 폭 (넓적하게)
+    const carH = Hh * 0.30;       // 등딱지 높이 (납작하게)
+    const shellTex = silhouette ? null : carapaceTexture(m, { hi: hiRes });
+    const shellMat = silhouette
+      ? bodyMat
+      : new THREE.MeshStandardMaterial({
+        map: shellTex,
+        color: shellTex ? 0xffffff : shade(m.color, 0.85),
+        roughness: 0.56,
+        metalness: 0.02,
+        emissive: new THREE.Color(m.color),
+        emissiveIntensity: glow * 0.4,
+        envMapIntensity: 0.45,
+      });
+    // 수조의 밝은 조명 보정(brighten)을 받지 않게: 갑각이 하얗게 날아가지 않도록
+    shellMat.userData = { ...(shellMat.userData || {}), noBrighten: true };
+    const limbMat = silhouette
+      ? bodyMat
+      : new THREE.MeshStandardMaterial({
+        color: shade(m.color, 0.86),
+        roughness: 0.5,
+        metalness: 0.02,
+        emissive: new THREE.Color(m.color),
+        emissiveIntensity: glow * 0.4,
+        envMapIntensity: 0.5,
+      });
+    limbMat.userData = { ...(limbMat.userData || {}), noBrighten: true };
+    const bellyMat = silhouette
+      ? bodyMat
+      : new THREE.MeshStandardMaterial({ color: shade(m.belly || '#ffd9b8', 0.86), roughness: 0.6, metalness: 0.0 });
+    bellyMat.userData = { ...(bellyMat.userData || {}), noBrighten: true };
+
+    // 등딱지 — 위에서 내려다본 UV(얼룩 무늬)로 덮은 납작한 둥근 천장 + 가장자리 옆벽
+    const shellGeo = geo('crabShell', () => {
+      const rings = 18, sectors = 52;
+      const pos = [], uv = [], idx = [];
+      for (let i = 0; i <= rings; i++) {
+        const r = Math.min(1, i / (rings - 2));
+        // r<1: 둥근 천장, 마지막 두 줄은 가장자리에서 아래로 짧게 떨어지는 옆벽
+        const y = i <= rings - 2 ? Math.pow(Math.max(0, 1 - Math.pow(r, 3)), 0.45) : -(i - (rings - 2)) * 0.09;
+        for (let j = 0; j <= sectors; j++) {
+          const a = (j / sectors) * TAU;
+          const ca = Math.cos(a), sa = Math.sin(a);
+          // 뒤쪽(-X)이 살짝 좁은 꽃게 갑각 실루엣
+          const shape = 1 - 0.07 * Math.max(0, -ca);
+          pos.push(ca * r * 0.5, y, sa * r * 0.5 * shape);
+          uv.push(0.5 + ca * r * 0.48, 0.5 + sa * r * 0.48 * shape);
+        }
       }
-      const claw = new THREE.Group();
-      claw.position.set(side * L * 0.34, Hh * 0.12, Ww * 0.40);
-      const arm = new THREE.Mesh(cylGeo(), bodyMat);
-      arm.scale.set(0.05 * L, 0.3 * L, 0.05 * L);
-      arm.rotation.z = side * 0.7;
-      arm.position.set(side * 0.10 * L, 0.06 * L, 0);
-      claw.add(arm);
-      const pincer = new THREE.Mesh(bodyGeometry({ L: L * 0.3, H: Hh * 0.34, W: Ww * 0.22, segments: 10, radial: 10, head: 0.4, tailW: 0.4 }), bodyMat);
-      pincer.rotation.z = side * 0.4;
-      pincer.position.set(side * 0.24 * L, 0.16 * L, 0.02 * L);
-      claw.add(pincer);
-      const finger = new THREE.Mesh(coneGeo(), bodyMat);
-      finger.scale.set(0.045 * L, 0.2 * L, 0.045 * L);
-      finger.rotation.z = -side * Math.PI / 2.4;
-      finger.position.set(side * 0.40 * L, 0.2 * L, 0.02 * L);
-      claw.add(finger);
-      body.add(claw);
-      anims.push((t) => { claw.rotation.y = Math.sin(t * 1.7 + side) * 0.22; });
-      // 눈자루
-      const stalk = new THREE.Mesh(cylGeo(), bodyMat);
-      stalk.scale.set(0.018 * L, 0.14 * L, 0.018 * L);
-      stalk.position.set(side * 0.14 * L, Hh * 0.48, Ww * 0.2);
-      body.add(stalk);
-      const eye = new THREE.Mesh(sphereLo(), eyeWhite);
-      eye.scale.setScalar(0.045 * L);
-      eye.position.set(side * 0.14 * L, Hh * 0.60, Ww * 0.2);
-      body.add(eye);
-      const pupil = new THREE.Mesh(sphereLo(), eyeBlack);
-      pupil.scale.setScalar(0.025 * L);
-      pupil.position.set(side * 0.14 * L, Hh * 0.62, Ww * 0.2 + 0.02 * L);
-      body.add(pupil);
-    }
-    customEyes = true;
-    // 등지느러미 대신 등딱지 돌기
+      for (let i = 0; i < rings; i++) {
+        for (let j = 0; j < sectors; j++) {
+          const a = i * (sectors + 1) + j;
+          const b = a + sectors + 1;
+          idx.push(a, a + 1, b, b, a + 1, b + 1);
+        }
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      g.setIndex(idx);
+      g.computeVertexNormals();
+      return g;
+    });
+    const shell = new THREE.Mesh(shellGeo, shellMat);
+    shell.scale.set(carL, carH, carW);
+    body.add(shell);
+    // 배갑 (등딱지 아래를 감추는 납작한 배) — 갑각 테 밖으로 튀어나오지 않게
+    const bellyPlate = new THREE.Mesh(sphereLo(), bellyMat);
+    bellyPlate.scale.set(carL * 0.40, carH * 0.30, carW * 0.40);
+    bellyPlate.position.y = -carH * 0.24;
+    body.add(bellyPlate);
+    // 배마디 (꼬리판)
     if (!silhouette) {
       for (let i = 0; i < 3; i++) {
-        const spike = new THREE.Mesh(coneGeo(), finSoft);
-        spike.scale.set(0.02 * L, 0.05 * L, 0.02 * L);
-        spike.position.set((i - 1) * L * 0.16, Hh * 0.52, 0);
-        body.add(spike);
+        const seg = new THREE.Mesh(boxGeo(), bellyMat);
+        seg.scale.set(carL * 0.13, carH * 0.10, carW * (0.17 - i * 0.022));
+        seg.position.set(-carL * (0.26 - i * 0.085), -carH * 0.46, 0);
+        seg.rotation.z = 0.12;
+        body.add(seg);
       }
     }
-    noseX = L * 0.55;
+
+    // 가시 하나를 p에서 dir 방향으로 뻗는다
+    const spikeAt = (p, dir, len, thick, material) => {
+      const d = dir.clone().normalize();
+      const sp = new THREE.Mesh(coneGeo(), material);
+      sp.scale.set(thick, len, thick);
+      sp.position.copy(p).addScaledVector(d, len * 0.5);
+      sp.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d);
+      body.add(sp);
+      return sp;
+    };
+    // 옆 가시 (앞에서 뒤로 5개씩, 맨 뒤 가시가 가장 길게 옆으로 뻗는다)
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 5; i++) {
+        const ang = 0.52 + i * 0.30;
+        const ex = Math.cos(ang);
+        const ez = Math.sin(ang) * side;
+        const p = new THREE.Vector3(ex * carL * 0.47, -carH * 0.10, ez * carW * 0.47);
+        const dir = new THREE.Vector3(ex * 0.50, 0.10, ez);
+        const len = L * (0.070 + i * 0.028 + (i === 4 ? 0.075 : 0));
+        spikeAt(p, dir, len, L * 0.026, limbMat);
+      }
+    }
+    // 이마니 (눈 사이 앞쪽 톱니 3개)
+    for (let i = -1; i <= 1; i++) {
+      const p = new THREE.Vector3(carL * 0.45, carH * 0.03, i * carW * 0.11);
+      spikeAt(p, new THREE.Vector3(1, 0.18, i * 0.35), L * 0.075, L * 0.022, limbMat);
+    }
+
+    // 눈자루 — 앞 가장자리 위로 살짝 솟은 작은 두 눈 (집게눈)
+    for (const side of [-1, 1]) {
+      const eyeG = new THREE.Group();
+      eyeG.position.set(carL * 0.455, carH * 0.10, side * carW * 0.10);
+      eyeG.rotation.z = -0.30;
+      eyeG.rotation.x = side * -0.20;
+      body.add(eyeG);
+      const stalk = new THREE.Mesh(cylGeo(), limbMat);
+      stalk.scale.set(L * 0.011, L * 0.10, L * 0.011);
+      stalk.position.y = L * 0.05;
+      eyeG.add(stalk);
+      const ball = new THREE.Mesh(sphereLo(), eyeBlack);
+      ball.scale.setScalar(L * 0.026);
+      ball.position.y = L * 0.102;
+      eyeG.add(ball);
+      if (!silhouette) {
+        const glint = new THREE.Mesh(sphereLo(), glintMat);
+        glint.scale.setScalar(L * 0.008);
+        glint.position.set(L * 0.012, L * 0.112, side * L * 0.012);
+        eyeG.add(glint);
+      }
+      anims.push((t) => { eyeG.rotation.z = -0.30 + Math.sin(t * 1.3 + side) * 0.07; });
+    }
+
+    // 더듬이 — 앞쪽으로 길게 뻗은 한 쌍 + 짧은 한 쌍
+    for (const side of [-1, 1]) {
+      for (const [lenK, tilt, thin] of [[0.46, 0.40, 0.0055], [0.24, 0.62, 0.0042]]) {
+        const antG = new THREE.Group();
+        antG.position.set(carL * 0.36, carH * 0.12, side * carW * 0.27);
+        antG.rotation.set(side * 0.38, 0, -1.18 + tilt * 0.18);
+        body.add(antG);
+        const ant = new THREE.Mesh(cylGeo(), silhouette ? bodyMat : finSoft);
+        ant.scale.set(L * thin, L * lenK, L * thin);
+        ant.position.y = L * lenK * 0.5;
+        antG.add(ant);
+        const base = -1.18 + tilt * 0.18;
+        anims.push((t) => {
+          antG.rotation.z = base + Math.sin(t * 1.7 + side + lenK * 4) * 0.07;
+          antG.rotation.x = side * (0.38 + Math.sin(t * 1.1 + side) * 0.05);
+        });
+      }
+    }
+
+    const segGeo = () => geo('crabSeg', () => new THREE.CylinderGeometry(0.80, 1, 1, 10));
+
+    // 집게발 (앞다리) — 위팔 → 팔꿈치 → 손바닥 → 집게 두 손가락
+    for (const side of [-1, 1]) {
+      const clawRoot = new THREE.Group();
+      clawRoot.position.set(carL * 0.26, carH * 0.10, side * carW * 0.36);
+      clawRoot.rotation.y = -side * 0.62;
+      body.add(clawRoot);
+      const merus = new THREE.Mesh(segGeo(), limbMat);
+      merus.scale.set(L * 0.052, L * 0.20, L * 0.052);
+      merus.rotation.z = -Math.PI / 2;
+      merus.position.x = L * 0.10;
+      clawRoot.add(merus);
+      const joint1 = new THREE.Mesh(sphereLo(), limbMat);
+      joint1.scale.setScalar(L * 0.055);
+      joint1.position.x = L * 0.20;
+      clawRoot.add(joint1);
+
+      const elbow = new THREE.Group();
+      elbow.position.x = L * 0.20;
+      elbow.rotation.z = 0.26;
+      elbow.rotation.y = side * 0.45;
+      clawRoot.add(elbow);
+      const carpus = new THREE.Mesh(segGeo(), limbMat);
+      carpus.scale.set(L * 0.062, L * 0.14, L * 0.062);
+      carpus.rotation.z = -Math.PI / 2;
+      carpus.position.x = L * 0.07;
+      elbow.add(carpus);
+      const joint2 = new THREE.Mesh(sphereLo(), limbMat);
+      joint2.scale.setScalar(L * 0.064);
+      joint2.position.x = L * 0.14;
+      elbow.add(joint2);
+
+      const palm = new THREE.Group();
+      palm.position.x = L * 0.14;
+      palm.rotation.z = -0.20;
+      elbow.add(palm);
+      // 손바닥 — 납작하고 두툼한 집게 몸통
+      const palmMesh = new THREE.Mesh(sphereGeo(), limbMat);
+      palmMesh.scale.set(L * 0.185, L * 0.072, L * 0.082);
+      palmMesh.position.x = L * 0.12;
+      palm.add(palmMesh);
+      if (!silhouette) {
+        // 손바닥 위쪽 능선 (집게의 두툼한 등)
+        for (let i = 0; i < 2; i++) {
+          const ridge = new THREE.Mesh(sphereLo(), limbMat);
+          ridge.scale.set(L * 0.055, L * 0.010, L * 0.026);
+          ridge.position.set(L * (0.08 + i * 0.075), L * 0.058, 0);
+          palm.add(ridge);
+        }
+      }
+      // 고정 손가락 (아래쪽 집게)
+      const fixed = new THREE.Mesh(coneGeo(), limbMat);
+      fixed.scale.set(L * 0.034, L * 0.145, L * 0.028);
+      fixed.rotation.z = -Math.PI / 2 - 0.18;
+      fixed.position.set(L * 0.300, -L * 0.022, 0);
+      palm.add(fixed);
+      // 움직이는 손가락 (위쪽 집게) — 벌렸다 오므린다
+      const dactyl = new THREE.Group();
+      dactyl.position.set(L * 0.235, L * 0.042, 0);
+      palm.add(dactyl);
+      const dactylBase = new THREE.Mesh(sphereLo(), limbMat);
+      dactylBase.scale.setScalar(L * 0.030);
+      dactyl.add(dactylBase);
+      const dactylMesh = new THREE.Mesh(coneGeo(), limbMat);
+      dactylMesh.scale.set(L * 0.026, L * 0.135, L * 0.022);
+      dactylMesh.rotation.z = -Math.PI / 2 - 0.30;
+      dactylMesh.position.x = L * 0.070;
+      dactyl.add(dactylMesh);
+      anims.push((t) => {
+        const open = 0.5 + 0.5 * Math.sin(t * 1.5 + side * 1.7);
+        dactyl.rotation.z = 0.04 + open * 0.26;
+      });
+      anims.push((t) => {
+        clawRoot.rotation.z = Math.sin(t * 0.85 + side * 1.1) * 0.10;
+        clawRoot.rotation.y = -side * (0.62 + Math.sin(t * 0.65 + side) * 0.07);
+      });
+    }
+
+    // 걷는다리 3쌍 — 위팔·무릎·발끝 세 마디, 갑각 열에서 아치를 그리고 발끝이 바닥을 짚는다
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 3; i++) {
+        const root = new THREE.Group();
+        root.position.set(carL * (0.22 - i * 0.20), -carH * 0.22, side * carW * 0.46);
+        root.rotation.y = -side * (0.34 + i * 0.24);
+        body.add(root);
+        const hip = new THREE.Mesh(sphereLo(), limbMat);
+        hip.scale.setScalar(L * 0.036);
+        root.add(hip);
+        const merus = new THREE.Group();
+        merus.rotation.z = 0.38;
+        root.add(merus);
+        const m1 = new THREE.Mesh(cylGeo(), limbMat);
+        m1.scale.set(L * 0.033, L * 0.28, L * 0.033);
+        m1.rotation.z = -Math.PI / 2;
+        m1.position.x = L * 0.14;
+        merus.add(m1);
+        const knee = new THREE.Group();
+        knee.position.x = L * 0.28;
+        knee.rotation.z = -1.05;
+        merus.add(knee);
+        const kneeJoint = new THREE.Mesh(sphereLo(), limbMat);
+        kneeJoint.scale.setScalar(L * 0.031);
+        knee.add(kneeJoint);
+        const m2 = new THREE.Mesh(cylGeo(), limbMat);
+        m2.scale.set(L * 0.026, L * 0.28, L * 0.026);
+        m2.rotation.z = -Math.PI / 2;
+        m2.position.x = L * 0.14;
+        knee.add(m2);
+        const ankle = new THREE.Group();
+        ankle.position.x = L * 0.28;
+        ankle.rotation.z = -0.55;
+        knee.add(ankle);
+        const ankleJoint = new THREE.Mesh(sphereLo(), limbMat);
+        ankleJoint.scale.setScalar(L * 0.024);
+        ankle.add(ankleJoint);
+        const tip = new THREE.Mesh(coneGeo(), limbMat);
+        tip.scale.set(L * 0.023, L * 0.18, L * 0.023);
+        tip.rotation.z = -Math.PI / 2;
+        tip.position.x = L * 0.09;
+        ankle.add(tip);
+        anims.push((t) => {
+          const ph = i * 1.05 + (side > 0 ? 0 : Math.PI);
+          root.rotation.z = Math.sin(t * 2.2 + ph) * 0.10;
+          knee.rotation.z = -1.05 + Math.sin(t * 2.2 + ph + 0.55) * 0.13;
+        });
+      }
+    }
+
+    // 헤엄다리 (맨 뒤 넓적한 다리) — 물속에서 부채처럼 젓는다
+    for (const side of [-1, 1]) {
+      const sw = new THREE.Group();
+      sw.position.set(-carL * 0.34, -carH * 0.12, side * carW * 0.40);
+      sw.rotation.y = -side * 1.28;
+      sw.rotation.z = -0.05;
+      body.add(sw);
+      const swCyl = new THREE.Mesh(cylGeo(), limbMat);
+      swCyl.scale.set(L * 0.028, L * 0.18, L * 0.028);
+      swCyl.rotation.z = -Math.PI / 2;
+      swCyl.position.x = L * 0.09;
+      sw.add(swCyl);
+      const swJoint = new THREE.Mesh(sphereLo(), limbMat);
+      swJoint.scale.setScalar(L * 0.030);
+      swJoint.position.x = L * 0.18;
+      sw.add(swJoint);
+      // 넓적한 날개 모양 마지막 마디 (헤엄다리)
+      const paddle = new THREE.Mesh(sphereLo(), silhouette ? finMat : finSoft);
+      paddle.scale.set(L * 0.115, L * 0.014, L * 0.070);
+      paddle.position.set(L * 0.29, -L * 0.006, 0);
+      paddle.rotation.z = -0.18;
+      sw.add(paddle);
+      anims.push((t) => {
+        const ph = side > 0 ? 0 : Math.PI;
+        sw.rotation.z = -0.05 + Math.sin(t * 5.0 + ph) * 0.20;
+        paddle.rotation.x = Math.sin(t * 5.0 + ph + 0.45) * 0.40;
+      });
+    }
+    customEyes = true;
+    noseX = L * 0.82;
   } else if (kind === 'shrimp') {
     // 새우 — 마디진 몸 + 긴 더듬이 + 부채꼬리 + 헤엄다리
     for (let i = 0; i < 6; i++) {
@@ -1285,13 +1594,13 @@ export function buildFish(def, { silhouette = false, hiRes = false } = {}) {
 
   /* ── 유영 애니메이션 ── */
   const phase = (def.id ? def.id.length * 0.73 : 1) % TAU;
-  const swimSpeed = kind === 'ray' ? 1.5 : kind === 'croc' ? 1.6 : 2.4;
+  const swimSpeed = kind === 'ray' ? 1.5 : kind === 'croc' ? 1.6 : kind === 'crab' ? 1.45 : 2.4;
   group.userData.update = (t) => {
     const tt = t * swimSpeed + phase;
     for (const fn of anims) fn(tt);
-    // 몸 전체의 부드러운 상하·좌우 유영
-    body.position.y = Math.sin(tt * 0.72) * Hh * 0.05;
-    body.rotation.z = Math.sin(tt * 0.55) * 0.045;
+    // 몸 전체의 부드러운 상하·좌우 유영 (꽃게는 좌우로 휘지 않고 살짝만 흔들린다)
+    body.position.y = Math.sin(tt * 0.72) * Hh * (kind === 'crab' ? 0.025 : 0.05);
+    body.rotation.z = Math.sin(tt * 0.55) * (kind === 'crab' ? 0.022 : 0.045);
     if (kind !== 'croc' && kind !== 'crab' && kind !== 'horse') body.rotation.y = Math.sin(tt * 0.5 + 0.6) * 0.03;
   };
   group.userData.lengthX = L;
