@@ -969,6 +969,28 @@ export function buildAquariumTank() {
   }));
   group.add(bubbles);
 
+  // 레벨이 오르면 수조 환경도 풍성해진다 (산호·바위 장식 추가)
+  const levelDeco = [];
+  for (let i = 0; i < 4; i++) {
+    const d = new THREE.Group();
+    d.userData.noMerge = true;
+    const c = coralColors[i % coralColors.length];
+    for (let b = 0; b < 5; b++) {
+      const br = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.11, 0.8 + (b % 3) * 0.4, 5), std(c, { roughness: 0.7 }));
+      br.position.set(Math.cos(b * 1.9) * 0.3, 0.4 + (b % 3) * 0.16, Math.sin(b * 1.9) * 0.3);
+      br.rotation.z = Math.cos(b * 1.9) * 0.45;
+      br.rotation.x = Math.sin(b * 1.9) * 0.45;
+      d.add(br);
+    }
+    const st = new THREE.Mesh(new THREE.DodecahedronGeometry(0.5, 0), rockMat);
+    st.position.set(0.4, 0.1, -0.2);
+    d.add(st);
+    d.position.set(-5.4 + i * 3.6, 1.45, -2.4 + (i % 2) * 0.9);
+    d.visible = false;
+    group.add(d);
+    levelDeco.push(d);
+  }
+
   const innerLight = new THREE.PointLight(0xd6f7ff, 150, 24, 2);
   innerLight.position.set(0, 3.5, 1.6);
   group.add(innerLight);
@@ -978,6 +1000,10 @@ export function buildAquariumTank() {
 
   return {
     group, inner,
+    setLevel(level = 1) {
+      levelDeco.forEach((d, i) => { d.visible = i < Math.max(0, Math.min(4, level - 1)); });
+      innerLight.intensity = 130 + level * 14;
+    },
     update(dt, t) {
       const arr = bgeo.attributes.position.array;
       for (let i = 0; i < bubbleCount; i++) {

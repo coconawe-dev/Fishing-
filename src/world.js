@@ -674,7 +674,7 @@ export function buildWorld(scene, { quality = 'auto' } = {}) {
       preTank.update(dt, t);
     },
     showBoat(id, on) { if (boatGroups[id]) boatGroups[id].visible = on; },
-    setTankLevel(level) { if (levelSign) levelSign.set(level); },
+    setTankLevel(level) { if (levelSign) levelSign.set(level); if (tank.setLevel) tank.setLevel(level); },
   };
   return api;
 }
