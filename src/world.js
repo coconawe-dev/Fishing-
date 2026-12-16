@@ -1,10 +1,10 @@
 // 🏝️ 낚시의 섬 — 오픈월드 지형·바이옴·도로·식생·물·하늘·대기
 // heightAt / fishingBiomeAt / roadInfoAt 은 THREE 없이도 동작한다 (테스트용).
 import * as THREE from '../vendor/three.module.js';
-import { SHOPS, POIS, BIOMES, FISH, FISH_BY_ID, AQUARIUM } from './config.js';
+import { SHOPS, POIS, BIOMES, FISH, FISH_BY_ID, AQUARIUM, PREHISTORIC_BY_ID, PREHISTORIC_TANK, PREHISTORIC_TANK_SCALE } from './config.js';
 import { buildFish, buildSkyDome, buildSun, buildClouds, buildBirds, mat } from './models.js';
 import {
-  buildShop, buildAquariumTank, buildCar, buildBoatModel, buildDock,
+  buildShop, buildAquariumTank, buildPrehistoricTank, buildCar, buildBoatModel, buildDock,
   buildSignpost, buildLamp, buildVillageProps,
 } from './props.js';
 import {
@@ -124,7 +124,7 @@ const HARBOR_H = 1.0;
 const PAD_DEFS = [
   { x: 42, z: 44, r: 64, h: VILLAGE_H },
   ...SHOPS.map((s) => ({
-    x: s.x, z: s.z, r: s.id === 'aquarium' ? 20 : 14,
+    x: s.x, z: s.z, r: s.id === 'aquarium' ? 20 : s.id === 'prehistoric' ? 36 : 14,
     h: s.id === 'boatshop' ? HARBOR_H : VILLAGE_H,
   })),
 ];
@@ -497,8 +497,24 @@ export function buildWorld(scene, { quality = 'auto' } = {}) {
   const tank = buildAquariumTank();
   const tankPos = { x: 112, z: 40 };
   tank.group.position.set(tankPos.x, heightAt(tankPos.x, tankPos.z) + 0.02, tankPos.z);
+  // 유리 앞면이 섬 안쪽(마을 방향, -X)을 바라보게
   tank.group.rotation.y = -Math.PI / 2;
   root.add(tank.group);
+  // 수조 레벨 표시 (유리 앞 명패)
+  const levelSign = makeLevelSign();
+  if (levelSign) {
+    levelSign.mesh.position.set(tankPos.x - 3.7, heightAt(tankPos.x, tankPos.z) + 4.7, tankPos.z + 5.0);
+    levelSign.mesh.rotation.y = -Math.PI / 2;
+    root.add(levelSign.mesh);
+  }
+
+  /* 선사시대 수조 (초대형 전시관) */
+  const preTank = buildPrehistoricTank();
+  const preShop = SHOPS.find((s) => s.id === 'prehistoric');
+  const prePos = preShop ? { x: preShop.x, z: preShop.z } : { x: 148, z: 104 };
+  preTank.group.position.set(prePos.x, heightAt(prePos.x, prePos.z) + 0.02, prePos.z);
+  preTank.group.rotation.y = preShop ? preShop.rot : -2.4;
+  root.add(preTank.group);
 
   /* 마을 소품·광장 */
   const villageProps = buildVillageProps(heightAt(44, 32), { isMobile });
@@ -553,8 +569,9 @@ export function buildWorld(scene, { quality = 'auto' } = {}) {
 
   /* 충돌체 */
   const colliders = [];
-  for (const shop of SHOPS) colliders.push({ x: shop.x, z: shop.z, r: shop.id === 'aquarium' ? 8 : 5.5 });
-  colliders.push({ x: tankPos.x, z: tankPos.z, r: 6 });
+  for (const shop of SHOPS) colliders.push({ x: shop.x, z: shop.z, r: shop.id === 'aquarium' ? 8 : shop.id === 'prehistoric' ? 22 : 5.5 });
+  colliders.push({ x: tankPos.x, z: tankPos.z, hw: 7.8, hd: 4.0, rot: -Math.PI / 2 });
+  colliders.push({ x: prePos.x, z: prePos.z, hw: 22.6, hd: 15.4, rot: preShop ? preShop.rot : -2.4 });
   colliders.push({ x: 42, z: 30, r: 4 });
   colliders.push({ x: 34, z: 62, r: 2.6 });
 
@@ -624,7 +641,7 @@ export function buildWorld(scene, { quality = 'auto' } = {}) {
 
   const api = {
     root, scene, sky, sun, clouds, birds, terrain, water, vegetation: vegetation.group, vegInfo: vegetation.info,
-    shops: shopGroups, tank, docks, carGroup, boatGroups, colliders, minimap,
+    shops: shopGroups, tank, preTank, tankPos, prePos, docks, carGroup, boatGroups, colliders, minimap, levelSign,
     shadows, atmo,
     update(dt, t, playerPos, camPos) {
       if (camPos) {
@@ -654,8 +671,10 @@ export function buildWorld(scene, { quality = 'auto' } = {}) {
       if (playerPos) schools.update(t, playerPos);
       if (villageProps.userData.update) villageProps.userData.update(t);
       tank.update(dt, t);
+      preTank.update(dt, t);
     },
     showBoat(id, on) { if (boatGroups[id]) boatGroups[id].visible = on; },
+    setTankLevel(level) { if (levelSign) levelSign.set(level); },
   };
   return api;
 }
@@ -1147,10 +1166,14 @@ function buildVegetation({ shadows, isTouchLike = false }) {
   const maxTrees = isTouchLike ? 600 : 1000;
   const trees = [];
   const nearBlocked = (x, z) => {
-    for (const s of SHOPS) if (Math.hypot(x - s.x, z - s.z) < 15) return true;
+    for (const s of SHOPS) {
+      const clear = s.id === 'prehistoric' ? 36 : s.id === 'aquarium' ? 20 : 15;
+      if (Math.hypot(x - s.x, z - s.z) < clear) return true;
+    }
     for (const p of POIS) if (Math.hypot(x - p.x, z - p.z) < 12) return true;
     if (Math.hypot(x - 42, z - 44) < 58) return true;
     if (Math.hypot(x - 112, z - 40) < 16) return true;
+    if (Math.hypot(x - 148, z - 104) < 34) return true;
     if (roadDistFast(x, z) < ROAD_WIDTH / 2 + 4) return true;
     return false;
   };
@@ -1519,17 +1542,114 @@ export function buildMinimapCanvas(size = 200) {
 }
 
 /* ────────────────────────────── 수조 물고기 ────────────────────────────── */
-export function createTankFishManager(tank) {
-  const items = [];
-  // 관람석(수조 앞)에서 잘 보이도록 작은 어종도 최소 크기를 크게 잡는다
-  const sizeFor = (f, def) => {
-    const t = Math.min(1, f.cm / Math.max(1, def.maxCm));
-    const smallBonus = def.maxCm <= 60 ? 0.4 : 0;
-    const base = 1.3 + smallBonus + t * 0.95;
-    // 꽃게는 좌우로 넓은 체형이라 같은 배율이면 수조를 가득 채운다
-    return (def.model && def.model.kind) === 'crab' ? base * 0.78 : base;
+// 사료 알갱이 — 수면 위에서 물속으로 가라앉는다.
+export function makeFeeder({ parent, size = 0.05, count = 16, top = 3.4, xr = 6, zr = 2.4, fall = 0.9, color = 0xffd27a }) {
+  const group = new THREE.Group();
+  group.userData.noMerge = true;
+  parent.add(group);
+  const geo = new THREE.SphereGeometry(size, 6, 5);
+  const mat = new THREE.MeshStandardMaterial({
+    color, roughness: 0.75, metalness: 0.0,
+    emissive: new THREE.Color(color), emissiveIntensity: 0.3,
+  });
+  const pellets = [];
+  return {
+    group,
+    pellets,
+    sprinkle(n = count, center = null) {
+      const cx = center ? center.x : 0;
+      const cz = center ? center.z : 0;
+      for (let i = 0; i < n; i++) {
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.position.set(cx + (Math.random() - 0.5) * xr, top - Math.random() * 0.3, cz + (Math.random() - 0.5) * zr);
+        group.add(mesh);
+        pellets.push({
+          mesh, vy: 0.5 + Math.random() * 0.7, drift: Math.random() * TAU,
+          spin: 0.6 + Math.random() * 1.2, claimed: null,
+        });
+      }
+      return pellets.length;
+    },
+    update(dt, t, floorY) {
+      for (let i = pellets.length - 1; i >= 0; i--) {
+        const p = pellets[i];
+        p.mesh.position.y -= fall * dt * p.vy;
+        p.mesh.position.x += Math.sin(t * 1.1 + p.drift) * dt * 0.18;
+        p.mesh.position.z += Math.cos(t * 0.9 + p.drift) * dt * 0.12;
+        p.mesh.rotation.x += dt * p.spin;
+        if (p.mesh.position.y <= floorY || !p.mesh.parent) {
+          if (p.mesh.parent) group.remove(p.mesh);
+          pellets.splice(i, 1);
+        }
+      }
+    },
+    eat(p) {
+      const idx = pellets.indexOf(p);
+      if (idx >= 0) {
+        if (p.mesh.parent) group.remove(p.mesh);
+        pellets.splice(idx, 1);
+      }
+    },
   };
-  // 물고기 색·윤곽이 또렷하게: 수조 안 물고기 재질을 밝고 매끈하게 보정
+}
+
+// 반짝 — 먹이를 받아먹을 때 작은 빛무리
+export function makeSparkles(parent, n = 16) {
+  const tex = glowTexture();
+  const pool = [];
+  const group = new THREE.Group();
+  group.userData.noMerge = true;
+  parent.add(group);
+  for (let i = 0; i < n; i++) {
+    const spr = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: tex, color: 0xfff0b8, transparent: true, opacity: 0,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    }));
+    spr.scale.setScalar(0.01);
+    spr.visible = false;
+    group.add(spr);
+    pool.push({ spr, life: 0, max: 1 });
+  }
+  let cursor = 0;
+  return {
+    group,
+    burst(x, y, z, scale = 0.5, color = 0xfff0b8) {
+      for (let k = 0; k < 2; k++) {
+        const s = pool[cursor % pool.length];
+        cursor++;
+        s.spr.position.set(x + (Math.random() - 0.5) * 0.2, y + (Math.random() - 0.5) * 0.2, z + (Math.random() - 0.5) * 0.2);
+        s.spr.material.color.setHex(color);
+        s.spr.material.opacity = 0.95;
+        s.spr.visible = true;
+        s.life = 0;
+        s.max = 0.55;
+        s.scale = scale;
+        s.spr.scale.setScalar(scale * 0.6);
+      }
+    },
+    update(dt) {
+      for (const s of pool) {
+        if (!s.spr.visible) continue;
+        s.life += dt;
+        const k = s.life / s.max;
+        if (k >= 1) { s.spr.visible = false; s.spr.material.opacity = 0; continue; }
+        s.spr.scale.setScalar((s.scale || 0.5) * (0.6 + k * 1.6));
+        s.spr.material.opacity = 0.95 * (1 - k);
+        s.spr.position.y += dt * 0.18;
+      }
+    },
+  };
+}
+
+// 두 수조가 함께 쓰는 물고기 관리자.
+// opts: sizeFor(f, def), swimFor(i, def), area {x, y, z}, pellet {size,count,top,xr,zr,fall}, eatRadius, sparkleScale
+function makeTankManager(tank, opts) {
+  const items = [];
+  const feeder = makeFeeder({ parent: tank.inner, ...opts.pellet });
+  const sparkles = makeSparkles(tank.inner, 18);
+  const floorY = opts.floorY != null ? opts.floorY : -1.15;
+  const eatRadius = opts.eatRadius || 0.34;
+
   const brighten = (group) => {
     group.traverse((o) => {
       if (!o.isMesh) return;
@@ -1540,19 +1660,23 @@ export function createTankFishManager(tank) {
         if (!m) continue;
         if (m.userData && m.userData.noBrighten) continue;
         if (m.isMeshStandardMaterial) {
-          m.envMapIntensity = Math.max(m.envMapIntensity || 0, 1.15);
-          m.roughness = Math.min(m.roughness ?? 0.5, 0.36);
+          m.envMapIntensity = Math.max(m.envMapIntensity || 0, 1.1);
+          m.roughness = Math.min(m.roughness ?? 0.5, 0.38);
           if (m.emissive && m.emissive.getHex() !== 0) {
-            m.emissiveIntensity = Math.max(m.emissiveIntensity || 0, 0.4);
+            m.emissiveIntensity = Math.max(m.emissiveIntensity || 0, 0.35);
           }
           m.needsUpdate = true;
         }
       }
     });
   };
+
   return {
+    get feeder() { return feeder; },
+    sprinkle(feedId, n) {
+      return feeder.sprinkle(n || opts.pellet.count, opts.pelletCenter ? opts.pelletCenter() : null);
+    },
     sync(list) {
-      // 수조 물고기 모델을 저장 상태와 맞춘다 (장식용 기본 물고기는 없다)
       while (items.length > list.length) {
         const it = items.pop();
         tank.inner.remove(it.group);
@@ -1560,66 +1684,92 @@ export function createTankFishManager(tank) {
       list.forEach((f, i) => {
         if (items[i] && items[i].id === f.id) {
           items[i].data = f;
-          const def = FISH_BY_ID[f.id];
-          if (def) {
-            items[i].def = def;
-            items[i].group.scale.setScalar(sizeFor(f, def));
-          }
+          const def = items[i].def;
+          if (def) items[i].group.scale.setScalar(opts.sizeFor(f, def));
           return;
         }
         if (items[i]) { tank.inner.remove(items[i].group); items[i] = null; }
-        const def = FISH_BY_ID[f.id];
+        const def = FISH_BY_ID[f.id] || (opts.defOf ? opts.defOf(f.id) : null);
         if (!def) return;
-        const isCrab = (def.model && def.model.kind) === 'crab';
         const group = buildFish(def);
-        group.scale.setScalar(sizeFor(f, def));
+        group.scale.setScalar(opts.sizeFor(f, def));
         brighten(group);
-        if (isCrab) {
-          // 수조 위쪽 조명이 세서 납작한 등딱지 윗면이 하얗게 날아간다 → 갑각만 살짝 어둡게
-          group.traverse((o) => {
-            if (!o.isMesh) return;
-            const ms = Array.isArray(o.material) ? o.material : [o.material];
-            for (const m of ms) if (m && m.isMeshStandardMaterial && m.map) m.color.multiplyScalar(0.62);
-          });
-        }
-        // 앞쪽·중앙 수역 위주 유영: x ±(1.7~4.1), z 0.5~2.0 (유리 앞), 바위·수초보다 앞쪽
-        const n = Math.max(1, list.length);
-        const swim = {
-          r: isCrab ? 1.9 : 1.7 + (i % 4) * 0.8,
-          // 꽃게는 모래바닥 위 낮은 곳에서 다리를 젓는다 (바위보다 앞, 유리 가까이)
-          y: isCrab ? -0.26 + (i % 2) * 0.10 : -0.25 + (i % 4) * 0.5,
-          zc: isCrab ? 1.6 : 1.3,
-          zr: isCrab ? 0.5 : 0.7 + (i % 3) * 0.22,
-          phase: (i / n) * Math.PI * 2,
-          speed: isCrab ? 0.20 + (i % 3) * 0.04 : 0.28 + (i % 4) * 0.055,
-          bob: isCrab ? 0.07 : 0.2 + (i % 3) * 0.08,
-          dir: i % 2 ? 1 : -1,
-          crab: isCrab,
-          // 꽃게는 수조 위쪽 조명(가운데)에서 떨어진 앞쪽 낮은 자리를 맴돈다
-          cx: isCrab ? -2.4 : 0,
-        };
+        const swim = opts.swimFor(i, def, list.length);
         group.userData.swim = swim;
+        group.userData.feed = { state: 'swim', target: null, timer: 0, happy: 0 };
+        group.position.set(swim.x0 || 0, swim.y, swim.zc || 1.2);
         tank.inner.add(group);
         items[i] = { id: f.id, group, def, data: f };
       });
       items.length = list.length;
     },
-    update(t) {
+    update(t, dt = 0.016) {
+      feeder.update(dt, t, floorY);
+      sparkles.update(dt);
+      const pellets = feeder.pellets;
       for (const it of items) {
         if (!it) continue;
         const s = it.group.userData.swim;
+        const fd = it.group.userData.feed;
         const a = t * s.speed * s.dir + s.phase;
-        const r = s.r * (1 + Math.sin(t * 0.4 + s.phase) * 0.10);
-        const path = (ang) => [
-          Math.cos(ang) * r * (1 + Math.sin(t * 0.35 + s.phase) * 0.06),
-          s.zc + Math.sin(ang * 0.9 + s.phase * 0.5) * s.zr,
-        ];
-        const [x, z] = path(a);
-        const [x2, z2] = path(a + 0.03 * s.dir);
-        const y = s.y + Math.sin(t * 0.8 + s.phase) * s.bob * 0.45;
-        it.group.position.set(x + (s.cx || 0), y, z);
-        // 진행 방향(탄젠트)으로 부드럽게 회전 + 살짝 기울임
-        const heading = Math.atan2(-(z2 - z), x2 - x);
+        const r = s.r * (1 + Math.sin(t * 0.4 + s.phase) * 0.09);
+        const px = s.cx + Math.cos(a) * r;
+        const pz = (s.zc || 1.2) + Math.sin(a * 0.9 + s.phase * 0.5) * (s.zr || 0.6);
+        const py = s.y + Math.sin(t * 0.8 + s.phase) * s.bob * 0.45;
+        // 먹이 찾기
+        if (fd.state === 'swim' && pellets.length) {
+          let best = null, bd = opts.seekRange || 6;
+          for (const p of pellets) {
+            if (p.claimed && p.claimed !== it) continue;
+            const d = p.mesh.position.distanceTo(it.group.position);
+            if (d < bd) { bd = d; best = p; }
+          }
+          if (best) {
+            best.claimed = it;
+            fd.target = best;
+            fd.state = 'seek';
+          }
+        }
+        if (fd.state === 'seek' && fd.target) {
+          const target = fd.target.mesh.position;
+          const dir = target.clone().sub(it.group.position);
+          const dist = dir.length();
+          if (dist < eatRadius || !fd.target.mesh.parent) {
+            // 냠 — 알갱이가 사라지고 반짝
+            if (fd.target.mesh.parent) {
+              sparkles.burst(target.x, target.y, target.z, opts.sparkleScale || 0.5);
+              feeder.eat(fd.target);
+            }
+            if (it.group.userData.mouth) {
+              const mouth = it.group.userData.mouth;
+              mouth.scale.multiplyScalar(1.7);
+              setTimeout(() => { if (mouth) mouth.scale.multiplyScalar(1 / 1.7); }, 220);
+            }
+            fd.state = 'swim';
+            fd.target = null;
+            fd.happy = 1.0;
+          } else {
+            const step = Math.min(1, (opts.eatSpeed || 1.5) * dt / Math.max(0.001, dist));
+            it.group.position.lerp(target, step);
+            const heading = Math.atan2(dir.z, dir.x);
+            it.group.rotation.y = -heading;
+            if (it.group.userData.update) it.group.userData.update(t + s.phase);
+            continue;
+          }
+        }
+        // 기본 유영
+        let x = px, z = pz, y = py;
+        if (fd.happy > 0) {
+          fd.happy = Math.max(0, fd.happy - dt);
+          y += Math.sin((1 - fd.happy) * 18) * 0.06;
+        }
+        // 유영 위치로 부드럽게
+        if (fd.state === 'seek') {
+          it.group.position.lerp(new THREE.Vector3(x, y, z), Math.min(1, dt * 2));
+        } else {
+          it.group.position.set(x, y, z);
+        }
+        const heading = Math.atan2(-(pz - z), px - x);
         it.group.rotation.y = heading;
         it.group.rotation.z = Math.sin(t * 0.7 + s.phase) * (s.crab ? 0.02 : 0.06);
         if (it.group.userData.update) it.group.userData.update(t + s.phase);
@@ -1627,4 +1777,101 @@ export function createTankFishManager(tank) {
     },
     count() { return items.length; },
   };
+}
+
+export function createTankFishManager(tank) {
+  // 관람석에서 여러 마리가 함께 헤엄쳐도 여유롭게 보이도록 크기를 줄인다 (체급 차이는 유지)
+  const sizeFor = (f, def) => {
+    const t = Math.min(1, f.cm / Math.max(1, def.maxCm));
+    const crab = (def.model && def.model.kind) === 'crab';
+    const base = 0.46 + t * 0.62;
+    return crab ? base * 0.8 : base;
+  };
+  return makeTankManager(tank, {
+    sizeFor,
+    floorY: -1.1,
+    eatRadius: 0.34,
+    eatSpeed: 1.6,
+    seekRange: 7,
+    sparkleScale: 0.34,
+    pellet: { size: 0.045, count: 18, top: 3.4, xr: 7, zr: 2.4, fall: 0.75 },
+    swimFor: (i, def) => {
+      const crab = (def.model && def.model.kind) === 'crab';
+      return {
+        r: crab ? 1.9 : 1.5 + (i % 4) * 0.62,
+        y: crab ? -0.26 + (i % 2) * 0.10 : -0.30 + (i % 4) * 0.42,
+        zc: crab ? 1.55 : 1.25,
+        zr: crab ? 0.5 : 0.55 + (i % 3) * 0.2,
+        cx: crab ? -2.3 : 0,
+        phase: (i / 6) * Math.PI * 2,
+        speed: crab ? 0.20 + (i % 3) * 0.04 : 0.26 + (i % 4) * 0.05,
+        bob: crab ? 0.07 : 0.16 + (i % 3) * 0.07,
+        dir: i % 2 ? 1 : -1,
+        crab,
+      };
+    },
+  });
+}
+
+// 선사시대 수조 — 거대한 동물이 천천히 위압적으로 유영한다
+export function createPrehistoricFishManager(tank) {
+  const sizeFor = (f, def) => {
+    const t = Math.min(1, (f.cm || def.minCm) / Math.max(1, def.maxCm));
+    return PREHISTORIC_TANK_SCALE * (0.72 + t * 0.45);
+  };
+  return makeTankManager(tank, {
+    sizeFor,
+    defOf: (id) => PREHISTORIC_BY_ID[id] || null,
+    floorY: -1.1,
+    eatRadius: 1.2,
+    eatSpeed: 3.2,
+    seekRange: 26,
+    sparkleScale: 1.6,
+    pellet: { size: 0.26, count: 22, top: 15.5, xr: 22, zr: 12, fall: 1.6 },
+    swimFor: (i, def) => ({
+      r: 9 + (i % 3) * 3.2,
+      y: 2.4 + (i % 4) * 2.6,
+      zc: (i % 2 ? 1 : -1) * 3.2,
+      zr: 4.5 + (i % 3) * 1.2,
+      cx: 0,
+      phase: (i / 4) * Math.PI * 2,
+      speed: 0.10 + (i % 3) * 0.02,
+      bob: 1.1,
+      dir: i % 2 ? 1 : -1,
+    }),
+  });
+}
+
+/* ────────────────────────────── 수조 레벨 명패 ────────────────────────────── */
+function makeLevelSign() {
+  if (typeof document === 'undefined') return null;
+  const cv = document.createElement('canvas');
+  cv.width = 512; cv.height = 256;
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 1.2), new THREE.MeshBasicMaterial({
+    map: tex, transparent: true, depthWrite: false,
+  }));
+  const draw = (level) => {
+    const ctx = cv.getContext('2d');
+    ctx.clearRect(0, 0, 512, 256);
+    ctx.fillStyle = 'rgba(8,30,40,0.82)';
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(8, 8, 496, 240, 28); else ctx.rect(8, 8, 496, 240);
+    ctx.fill();
+    ctx.strokeStyle = '#5fe0d0';
+    ctx.lineWidth = 7;
+    ctx.stroke();
+    ctx.fillStyle = '#e8ffff';
+    ctx.font = '800 96px system-ui, -apple-system, "Apple SD Gothic Neo", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`Lv.${level}`, 256, 108);
+    ctx.fillStyle = '#8fe8dc';
+    ctx.font = '700 52px system-ui, -apple-system, "Apple SD Gothic Neo", sans-serif';
+    ctx.fillText('아쿠아리움', 256, 190);
+    tex.needsUpdate = true;
+  };
+  draw(1);
+  return { mesh, set: draw, texture: tex };
 }

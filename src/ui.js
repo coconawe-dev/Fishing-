@@ -2,11 +2,14 @@
 // tests/ui.mjs 가 jsdom 에서 그대로 불러 검증한다.
 import {
   RARITIES, RARITY_ORDER, BIOMES, BIOME_IDS, FISH, PART_SLOTS, PARTS, partsOfSlot,
-  BAITS, FEEDS, BOATS, CARS, POIS, AQUARIUM, fishOfBiome, partOf, partAffinity,
+  BAITS, FEEDS, BOATS, CARS, POIS, AQUARIUM, MAX_AQUARIUM_LEVEL, PREHISTORIC_TANK,
+  FOSSILS, PREHISTORIC, fishOfBiome, partOf, partAffinity, aquariumLevelDef,
   affinityScore, formatGold, equippedParts, rodCapacity,
 } from './config.js';
 import {
   bagValue, codexProgress, aquariumRate, aquariumValue, aquariumCapacity,
+  aquariumLevel, aquariumMaxSlots, aquariumNextLevel, fossilCount, totalFossils,
+  canRevive, ownsPrehistoric, prehistoricTankRate,
   ownsPart, ownsBoat, baitCount, formatKg, formatCm, nextGoal, TUNING,
 } from './sim.js';
 
@@ -44,6 +47,7 @@ export class UI {
       btnMap: $('#btn-map'),
       btnParty: $('#btn-party'),
       btnSound: $('#btn-sound'),
+      btnView: $('#btn-view'),
       btnMenu: $('#btn-menu'),
       placeName: $('#place-name'),
       biomeChip: $('#biome-chip'),
@@ -114,6 +118,7 @@ export class UI {
     el.btnParty.addEventListener('click', open('party'));
     el.btnMenu.addEventListener('click', open('menu'));
     el.btnSound.addEventListener('click', () => this.h.onToggleSound && this.h.onToggleSound());
+    if (el.btnView) el.btnView.addEventListener('click', () => this.h.onView && this.h.onView());
     el.sheetClose.addEventListener('click', () => this.closeSheet(true));
     if (el.btnHoldPut) el.btnHoldPut.addEventListener('click', () => this.h.onPutAway && this.h.onPutAway());
 
@@ -186,6 +191,12 @@ export class UI {
   }
   setSound(on) {
     this.el.btnSound.textContent = on ? '🔊' : '🔇';
+  }
+  setView(mode) {
+    if (!this.el.btnView) return;
+    this.el.btnView.textContent = mode === 'tp' ? '🎥' : '🧍';
+    this.el.btnView.title = mode === 'tp' ? '3인칭 시점 (V)' : '1인칭 시점 (V)';
+    this.el.app.classList.toggle('view-tp', mode === 'tp');
   }
   setLoading(pct, text) {
     this.el.loadFill.style.width = `${Math.max(0, Math.min(100, pct))}%`;
@@ -313,6 +324,7 @@ export class UI {
     let note = '';
     if (res.autoSold) note = `가방이 가득 차 자동 판매 +${g(res.autoSold)} G`;
     else if (res.difficulty > 1.2) note = '좋은 미끼의 대어! 힘겨운 싸움이었어요';
+    if (res.fossil) note = `🦴 ${res.fossil.name}도 함께 올라왔어요! (${res.fossil.count}/${res.fossil.need})`;
     this.el.catchNote.textContent = note;
     this.el.catchNote.classList.toggle('hidden', !note);
     const full = save && save.aquarium.fish.length >= AQUARIUM.capacity;
@@ -564,15 +576,18 @@ export class UI {
     const { save } = ctx;
     const aq = save.aquarium;
     const rate = aquariumRate(save);
-    const full = aq.fish.length >= AQUARIUM.capacity;
+    const lvDef = aquariumLevelDef(aq.level || 1);
+    const maxSlots = aquariumMaxSlots(save);
+    const full = aq.fish.length >= maxSlots;
+    const next = aquariumNextLevel(save);
     const bagFull = save.bag.length >= TUNING.BAG_SIZE;
     const pending = Math.floor(aq.pendingGold);
     const tankRows = aq.fish.map((it, i) => {
       const def = FISH.find((f) => f.id === it.id);
-      const rar = RARITIES[it.rarity] || RARITIES.common;
+      const rar = RARITIES[it.rarity] || (def ? RARITIES[def.rarity] : RARITIES.common) || RARITIES.common;
       return `<div class="bag-row">
         <span class="row-icon">${def ? def.icon || '🐠' : '🐠'}</span>
-        <div class="bn"><b style="color:${def ? rar.color : '#fff'}">${def ? def.name : it.id}</b><small>${formatCm(it.cm)} · ${formatKg(it.kg)} · ${rar.name}</small></div>
+        <div class="bn"><b style="color:${rar.color}">${def ? def.name : it.id}</b><small>${formatCm(it.cm)} · ${formatKg(it.kg)} · ${rar.name}</small></div>
         <button class="btn ghost" data-act="tank-remove" data-i="${i}" ${bagFull ? 'disabled' : ''} title="가방으로 다시 꺼내기">${bagFull ? '가방 가득' : '↩ 가방으로'}</button>
       </div>`;
     }).join('');
@@ -584,23 +599,116 @@ export class UI {
         <button class="btn tank" data-act="tank-add" data-i="${i}" ${full ? 'disabled' : ''}>수조에</button>
       </div>`;
     }).join('');
+    const levelBar = AQUARIUM.levels.map((l) => `<span class="lv-dot ${l.level <= (aq.level || 1) ? 'on' : ''}" title="Lv.${l.level} · ${l.cap}마리">${l.level}</span>`).join('');
+    const upgradeCard = next
+      ? `<div class="card level-card">
+          <div class="card-head"><div class="card-icon">🔼</div>
+            <div class="card-title"><b>${esc(next.name)}</b><small>${esc(next.desc)} · 🪙 ${g(next.cost)}</small></div>
+            <button class="btn gold" data-act="upgrade-aquarium" ${save.gold >= next.cost ? '' : 'disabled'}>레벨 업</button>
+          </div>
+        </div>`
+      : `<div class="note">최고 레벨(Lv.${MAX_AQUARIUM_LEVEL}) 수조예요. 수입 보너스 +${Math.round((lvDef.income - 1) * 100)}%</div>`;
     this.openSheet('aquarium', '🐠 아쿠아리움', `
       <div class="card hero">
         <div class="card-head"><div class="card-icon tank-icon">🐠</div>
-          <div class="card-title"><b>수조 ${aq.fish.length}/${AQUARIUM.capacity}</b><small>분당 ${rate.toFixed(1)} G · 수조 가치 ${g(aquariumValue(save))} G</small></div>
+          <div class="card-title"><b>${esc(lvDef.name)} · 수조 ${aq.fish.length}/${maxSlots}</b><small>분당 ${rate.toFixed(1)} G · 수조 가치 ${g(aquariumValue(save))} G · 수입 보너스 +${Math.round((lvDef.income - 1) * 100)}%</small></div>
           <button class="btn gold" data-act="collect-aq" ${pending > 0 ? '' : 'disabled'}>수입 받기 ${g(pending)}</button>
         </div>
+        <div class="level-bar">${levelBar}</div>
         <div class="tank-bar"><span>포만감</span><div class="progress-line"><div style="width:${Math.round(aq.fullness)}%"></div></div><b>${Math.round(aq.fullness)}%</b></div>
         <div class="row-btns" style="margin-top:8px">
           ${FEEDS.map((f) => `<button class="btn ${f.id === 'special' ? 'tank' : 'primary'}" data-act="feed-aq" data-id="${f.id}" ${(save.feeds[f.id] || 0) > 0 && aq.fish.length ? '' : 'disabled'}>${f.icon} 먹이 주기 · ${save.feeds[f.id] || 0}</button>`).join('')}
         </div>
-        <div class="note">수조에는 <b style="color:#fff">직접 잡은 물고기만</b> 들어 있습니다. 넣어 둔 물고기는 <b style="color:#fff">↩ 가방으로</b> 버튼으로 언제든 다시 꺼낼 수 있어요${bagFull ? ' (가방이 가득 차면 판매하거나 비운 뒤 꺼내세요)' : ''}. 포만감이 높을수록 수입이 늘고, 먹이를 줄 때마다 물고기가 자랍니다.</div>
+        <div class="row-btns" style="margin-top:8px">
+          ${FEEDS.map((f) => `<button class="btn ghost" data-act="sprinkle-aq" data-id="${f.id}" ${(save.feeds[f.id] || 0) > 0 && aq.fish.length ? '' : 'disabled'}>🌾 ${f.icon} ${esc(f.name)} 뿌리기</button>`).join('')}
+        </div>
+        <div class="note">${full ? `<b style="color:#ffcb6b">수조가 가득 찼어요 (${aq.fish.length}/${maxSlots}).</b> ${next ? `다음 <b style="color:#fff">${esc(next.name)}</b>로 올리면 ${next.cap}마리까지 넣을 수 있어요.` : '가방으로 꺼내거나 판매해 자리를 만들어 주세요.'}` : `먹이를 <b style="color:#fff">뿌리면</b> 수조 위에서 사료가 가라앉고, 물고기들이 헤엄쳐 와 받아먹어요. 포만감이 높을수록 수입이 늘고, 먹이를 줄 때마다 물고기가 자랍니다.`}</div>
       </div>
+      ${upgradeCard}
       ${aq.fish.length ? `<div class="sect"><span>수조 속 물고기</span><span>${aq.fish.length}마리</span></div>
       <div class="tank-fish">${tankRows}</div>` : '<div class="empty">수조가 비어 있어요.<br>잡은 물고기를 넣으면 헤엄치는 모습을 볼 수 있어요.</div>'}
       <div class="sect"><span>가방에서 넣기</span><span>${save.bag.length}마리</span></div>
       <div class="tank-fish">${bagRows || '<div class="empty">가방이 비어 있어요.</div>'}</div>
-    `, '잡은 물고기만 수조에서 헤엄칩니다 · 언제든 가방으로 꺼낼 수 있어요');
+    `, '잡은 물고기만 수조에서 헤엄칩니다 · 레벨을 올려 더 많이 전시하세요');
+  }
+
+  /* ── 화석 교환소 ── */
+  renderFossil(ctx) {
+    this.ctx = ctx;
+    const { save } = ctx;
+    const rows = FOSSILS.map((f) => {
+      const have = fossilCount(save, f.id);
+      const revived = !!save.revived[f.id];
+      const animal = PREHISTORIC.find((a) => a.fossilId === f.id);
+      const pct = Math.min(100, Math.round((have / f.need) * 100));
+      const canR = canRevive(save, f.id);
+      const owned = animal ? ownsPrehistoric(save, animal.id) : false;
+      const inTank = animal ? save.prehistoricTank.fish.some((it) => it.id === animal.id) : false;
+      const canBuy = animal && save.gold >= animal.reviveGold;
+      return `<div class="card fossil-card">
+        <div class="card-head">
+          <div class="card-icon">${f.icon}</div>
+          <div class="card-title"><b>${esc(f.name)}</b><small>${esc(f.desc)}</small></div>
+          <span class="badge-count">${have}/${f.need}</span>
+        </div>
+        <div class="progress-line"><div style="width:${pct}%"></div></div>
+        <div class="card-foot" style="margin-top:8px">
+          <span class="price">${revived ? '✅ 부활 완료' : `화석 ${have} / ${f.need}`}</span>
+          ${revived
+            ? (owned ? '<span class="note" style="margin:0">이미 구매함</span>' : `<button class="btn gold" data-act="buy-prehistoric" data-id="${animal.id}" ${canBuy ? '' : 'disabled'}>🦴 ${g(animal.reviveGold)} G 구매</button>`)
+            : `<button class="btn primary" data-act="revive-fossil" data-id="${f.id}" ${canR.ok ? '' : 'disabled'}>부활시키기</button>`}
+        </div>
+        ${revived && animal ? `<div class="note" style="margin:6px 0 0">${esc(animal.name)} · ${animal.maxCm / 100}m급 · 구매 후 <b style="color:#fff">선사시대 수조</b>에 전시할 수 있어요.${inTank ? ' (전시 중)' : ''}</div>` : ''}
+      </div>`;
+    }).join('');
+    const ownedRows = (save.prehistoric || []).map((it) => {
+      const def = PREHISTORIC.find((a) => a.id === it.id);
+      if (!def) return '';
+      return `<div class="bag-row"><span class="row-icon">🦕</span>
+        <div class="bn"><b>${esc(def.name)}</b><small>${def.maxCm / 100}m급 · 보관 중</small></div>
+        <button class="btn tank" data-act="prehistoric-add" data-id="${def.id}" ${save.prehistoricTank.fish.length >= PREHISTORIC_TANK.capacity ? 'disabled' : ''}>수조에 넣기</button></div>`;
+    }).join('');
+    this.openSheet('fossil', '🦴 화석 교환소', `
+      <div class="card hero">
+        <div class="card-head"><div class="card-icon">🦴</div>
+          <div class="card-title"><b>모은 화석 ${totalFossils(save)}개</b><small>같은 화석 10개를 모으면 선사시대 동물을 부활시킬 수 있어요</small></div>
+        </div>
+        <div class="note">낚시하다 보면 아주 드물게 화석이 함께 올라옵니다. 부활시킨 동물은 골드로 구매한 뒤 거대한 <b style="color:#fff">선사시대 수조</b>에 전시할 수 있어요.</div>
+      </div>
+      <div class="grid" style="grid-template-columns:1fr">${rows}</div>
+      <div class="sect"><span>보관 중인 선사시대 동물</span><span>${(save.prehistoric || []).length}마리</span></div>
+      <div class="tank-fish">${ownedRows || '<div class="empty">아직 부활시킨 동물이 없어요.</div>'}</div>
+    `, '화석 10개 → 부활 → 골드로 구매 → 선사시대 수조 전시');
+  }
+
+  /* ── 선사시대 수조 ── */
+  renderPrehistoric(ctx) {
+    this.ctx = ctx;
+    const { save } = ctx;
+    const pt = save.prehistoricTank;
+    const rate = prehistoricTankRate(save);
+    const pending = Math.floor(pt.pendingGold);
+    const full = pt.fish.length >= PREHISTORIC_TANK.capacity;
+    const rows = pt.fish.map((it, i) => {
+      const def = PREHISTORIC.find((a) => a.id === it.id);
+      return `<div class="bag-row"><span class="row-icon">🦕</span>
+        <div class="bn"><b style="color:#7fe0c8">${def ? def.name : it.id}</b><small>${(it.cm / 100).toFixed(1)}m · ${formatKg(it.kg)}</small></div>
+        <button class="btn ghost" data-act="prehistoric-remove" data-i="${i}">↩ 보관</button></div>`;
+    }).join('');
+    this.openSheet('prehistoric', '🦕 선사시대 수조', `
+      <div class="card hero">
+        <div class="card-head"><div class="card-icon" style="font-size:30px">🦕</div>
+          <div class="card-title"><b>거대 전시관 ${pt.fish.length}/${PREHISTORIC_TANK.capacity}</b><small>분당 ${rate.toFixed(1)} G · 입장 수입 ${g(Math.floor(pt.pendingGold))} G</small></div>
+          <button class="btn gold" data-act="collect-pre" ${pending > 0 ? '' : 'disabled'}>수입 받기 ${g(pending)}</button>
+        </div>
+        <div class="tank-bar"><span>포만감</span><div class="progress-line"><div style="width:${Math.round(pt.fullness)}%"></div></div><b>${Math.round(pt.fullness)}%</b></div>
+        <div class="row-btns" style="margin-top:8px">
+          ${FEEDS.map((f) => `<button class="btn ${f.id === 'special' ? 'tank' : 'primary'}" data-act="sprinkle-pre" data-id="${f.id}" ${(save.feeds[f.id] || 0) > 0 && pt.fish.length ? '' : 'disabled'}>${f.icon} ${esc(f.name)} 뿌리기 · ${save.feeds[f.id] || 0}</button>`).join('')}
+        </div>
+        <div class="note">수조 위에서 사료가 우수수 가라앉고, 거대한 동물들이 천천히 다가와 받아먹어요.</div>
+      </div>
+      ${pt.fish.length ? `<div class="grid" style="grid-template-columns:1fr">${rows}</div>` : '<div class="empty">수조가 비어 있어요.<br>화석 교환소에서 동물을 부활·구매해 넣어 보세요.</div>'}
+    `, full ? '수조가 가득 찼어요' : `부활시킨 거대 동물 ${PREHISTORIC_TANK.capacity}마리까지 전시`);
   }
 
   renderCodex(ctx) {
@@ -622,13 +730,31 @@ export class UI {
       return `<div class="sect"><span>${b.icon} ${b.name}</span><span>${fishOfBiome(bid).filter((f) => save.codex[f.id] && save.codex[f.id].n > 0).length}/${fishOfBiome(bid).length}</span></div>
         <div class="tank-fish">${list}</div>`;
     }).join('');
+    const preSection = (() => {
+      const revived = PREHISTORIC.filter((a) => save.revived && save.revived[a.fossilId]);
+      const rows = PREHISTORIC.map((a) => {
+        const isRev = !!(save.revived && save.revived[a.fossilId]);
+        const owned = ownsPrehistoric(save, a.id);
+        const inTank = save.prehistoricTank.fish.some((it) => it.id === a.id);
+        const fossil = FOSSILS.find((f) => f.id === a.fossilId);
+        const have = fossilCount(save, a.fossilId);
+        return `<div class="bag-row">
+          <span style="font-size:16px">${isRev ? '🦕' : '🦴'}</span>
+          <div class="bn"><b style="color:${isRev ? '#7fe0c8' : '#8fa4b0'}">${isRev ? a.name : '???'}</b><small>${isRev ? `${(a.maxCm / 100).toFixed(1)}m급${inTank ? ' · 전시 중' : owned ? ' · 보관 중' : ' · 미구매'}` : `${fossil ? fossil.name : ''} ${have}/${fossil ? fossil.need : 10}`}</small></div>
+          <span class="bv" style="color:#7fe0c8">${isRev ? formatKg(a.maxKg) : '-'}</span>
+        </div>`;
+      }).join('');
+      return `<div class="sect"><span>🦴 선사시대 · 화석</span><span>${revived.length}/${PREHISTORIC.length}</span></div>
+        <div class="tank-fish">${rows}</div>`;
+    })();
     this.openSheet('codex', '📖 물고기 도감', `
       <div class="card"><div class="card-head"><div class="card-icon">📖</div>
-        <div class="card-title"><b>${prog.got} / ${prog.total}종 발견</b><small>도감 완성도 ${prog.pct}%</small></div></div>
+        <div class="card-title"><b>${prog.got} / ${prog.total}종 발견</b><small>도감 완성도 ${prog.pct}% · 선사시대 ${prog.revived}/${prog.prehistoricTotal} 부활</small></div></div>
         <div class="progress-line"><div style="width:${prog.pct}%"></div></div>
       </div>
       ${sections}
-    `, '지역별 어종과 최대 크기·무게를 확인하세요');
+      ${preSection}
+    `, '지역별 어종과 선사시대 동물을 확인하세요');
   }
 
   renderMap(ctx) {
@@ -667,6 +793,7 @@ export class UI {
             <div class="card-title"><b>방 코드</b><small>${net.role === 'host' ? '내가 방장' : '방장의 방에 참가 중'} · ${players.length}명</small></div>
           </div>
           <div class="code-box"><span class="code">${esc(net.code || '')}</span></div>
+          ${net.link ? `<div class="note invite-link">${esc(net.link)}</div>` : ''}
           <div class="row-btns" style="justify-content:center">
             <button class="btn primary" data-act="party-copy">초대 링크 복사</button>
             <button class="btn ghost" data-act="party-leave">나가기</button>
@@ -686,6 +813,10 @@ export class UI {
           <input id="nick-input" class="input nick" maxlength="10" value="${esc(nick)}" placeholder="닉네임" />
           <div class="row-btns" style="margin-top:10px">
             <button class="btn primary" data-act="party-host">방 만들기</button>
+          </div>
+          <div class="note" style="margin-top:14px">또는 공용 방에 바로 들어가기 (누구나 같은 섬)</div>
+          <div class="row-btns" style="margin-top:6px">
+            <button class="btn tank" data-act="party-public">🌏 공용 광장 참가</button>
           </div>
           <div class="note" style="margin-top:14px">방 코드로 참가</div>
           <input id="code-input" class="input" maxlength="6" placeholder="예: 7K2M" />
@@ -733,6 +864,7 @@ export class UI {
         <li><b>상호작용</b> — ✋ 버튼 / E 키</li>
         <li><b>점프</b> — 🦘 / Space</li>
         <li><b>타기·내리기</b> — 🚗 버튼 / C 키</li>
+        <li><b>시점</b> — 🧍 버튼 / V 키 (1인칭 ↔ 3인칭)</li>
         <li><b>낚시</b> — 🎣 길게 눌러 캐스팅, ❗에 탭, 꾹 눌러 릴링 / F 키</li>
         <li><b>지도·빠른 이동</b> — 🗺️ / M 키</li>
       </ul>
@@ -740,7 +872,7 @@ export class UI {
       <div class="card"><div class="card-head"><div class="card-icon">🧹</div><div class="card-title"><b>모든 기록 지우기</b><small>골드·도감·가방·수조가 초기화됩니다</small></div></div>
         <div class="row-btns" style="justify-content:flex-end"><button class="btn ghost" data-act="reset">두 번 눌러 초기화</button></div>
       </div>
-      <div class="note" style="text-align:center;margin-top:16px">🏝️ 낚시의 섬 v2.0 · 48종의 물고기 · 5개 바이옴</div>
+      <div class="note" style="text-align:center;margin-top:16px">🏝️ 낚시의 섬 v2.1 · 84종(선사시대 5종 포함)의 물고기 · 5개 바이옴 · 화석·선사시대 수조</div>
     `);
   }
 }

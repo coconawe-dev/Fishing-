@@ -418,11 +418,118 @@ export const FEEDS = [
 export const FEED_BY_ID = Object.fromEntries(FEEDS.map((f) => [f.id, f]));
 
 export const AQUARIUM = {
-  capacity: 14,
+  capacity: 14,             // Lv.1 수용 한도 (levels[0].cap 과 같다)
   maxCollectHours: 8,
   incomePerMinute: 0.006,   // 물고기 가격 × 이 값 × 포만감% 만큼 분당 골드
   decayPerHour: 12,         // 포만감 시간당 감소
+  // 아쿠아리움 레벨 — 골드로 올리면 수용 한도와 수입 보너스가 커진다
+  levels: [
+    { level: 1, cap: 14, cost: 0, income: 1.0, name: 'Lv.1 작은 수조', desc: '기본 전시 수조 · 14마리' },
+    { level: 2, cap: 22, cost: 6000, income: 1.15, name: 'Lv.2 넓은 수조', desc: '수조 확장 · 22마리 · 수입 +15%' },
+    { level: 3, cap: 32, cost: 22000, income: 1.32, name: 'Lv.3 대형 수조', desc: '대형 전시관 · 32마리 · 수입 +32%' },
+    { level: 4, cap: 44, cost: 70000, income: 1.52, name: 'Lv.4 특별 전시관', desc: '특별 전시관 · 44마리 · 수입 +52%' },
+    { level: 5, cap: 60, cost: 200000, income: 1.8, name: 'Lv.5 최고급 수조', desc: '최고급 수조 · 60마리 · 수입 +80%' },
+  ],
 };
+export const MAX_AQUARIUM_LEVEL = AQUARIUM.levels.length;
+export const aquariumLevelDef = (lv) => AQUARIUM.levels[Math.max(0, Math.min(MAX_AQUARIUM_LEVEL - 1, (lv | 0) - 1))] || AQUARIUM.levels[0];
+export const aquariumCap = (lv) => aquariumLevelDef(lv).cap;
+
+/* ────────────────────────────── 화석 ────────────────────────────── */
+// 낚시 중 아주 드물게 잡히는 화석. 같은 화석 10개를 모으면 교환소에서 선사시대 동물을 부활시킨다.
+export const FOSSILS = [
+  {
+    id: 'megalodon', name: '메갈로돈 화석', short: '메갈로돈', icon: '🦈', animal: 'megalodon',
+    bone: '#e8dfc8', rock: '#6f6a5c', need: 10, weight: 1.0,
+    desc: '손바닥만 한 이빨 화석. 1,600만 년 전 바다를 지배한 거대 상어의 흔적.',
+  },
+  {
+    id: 'mosasaurus', name: '모사사우루스 화석', short: '모사사우루스', icon: '🦎', animal: 'mosasaurus',
+    bone: '#e2ddc4', rock: '#5f6a5e', need: 10, weight: 0.9,
+    desc: '납작한 두개골 조각. 백악기 바다를 헤엄친 거대 해양 파충류.',
+  },
+  {
+    id: 'dunkleosteus', name: '둔클레오스테우스 화석', short: '둔클레오스테우스', icon: '🛡️', animal: 'dunkleosteus',
+    bone: '#ded2b2', rock: '#5a5a52', need: 10, weight: 1.1,
+    desc: '단단한 갑옷 판 조각. 이빨 대신 뼈 칼날로 먹이를 베던 데본기 어류.',
+  },
+  {
+    id: 'plesiosaurus', name: '플레시오사우루스 화석', short: '네시', icon: '🐉', animal: 'plesiosaurus',
+    bone: '#e6e4d0', rock: '#5c6a6a', need: 10, weight: 0.8,
+    desc: '길게 뻗은 목뼈 조각. 네시의 전설과 닮은 긴 목의 바다 파충류.',
+  },
+  {
+    id: 'helicoprion', name: '헬리코프리온 화석', short: '헬리코프리온', icon: '🌀', animal: 'helicoprion',
+    bone: '#e9e0c6', rock: '#63605a', need: 10, weight: 1.2,
+    desc: '나선형으로 감긴 톱니 화석. 하악에 톱니바퀴 같은 이빨을 두른 고대 상어.',
+  },
+];
+export const FOSSIL_BY_ID = Object.fromEntries(FOSSILS.map((f) => [f.id, f]));
+export const fossilOf = (id) => FOSSIL_BY_ID[id] || null;
+// 한 번 던질 때 화석이 걸릴 확률 (아주 드물게). 깊은 바다일수록 조금 더 잘 나온다.
+export const FOSSIL_CHANCE = 0.014;
+export const FOSSIL_CHANCE_BY_BIOME = { lake: 1, river: 1.05, swamp: 1.1, coral: 0.95, offshore: 1.25, deep: 1.6 };
+
+/* ────────────────────────────── 선사시대 동물 ────────────────────────────── */
+// 화석 10개로 부활 → 큰 골드로 구매 → 거대한 선사시대 수조에 전시
+const P = (id, name, fossilId, minCm, maxCm, minKg, maxKg, reviveGold, price, strength, desc, model, extra = {}) => ({
+  id, name, biome: 'deep', rarity: 'mythic', prehistoric: true, fossilId,
+  minCm, maxCm, minKg, maxKg, reviveGold, price, strength, desc, model,
+  requires: { fossils: FOSSIL_BY_ID[fossilId] ? FOSSIL_BY_ID[fossilId].need : 10 },
+  ...extra,
+});
+
+export const PREHISTORIC = [
+  P('megalodon', '메갈로돈', 'megalodon', 900, 1800, 15000, 60000, 140000, 42000, 1.35,
+    '신생대 바다의 제왕. 18m에 이르는 몸과 손바닥보다 큰 이빨로 고래를 사냥했다.',
+    MODEL('shark', '#5d6f7d', '#eef4f8', '#3f4f5c', {
+      len: 3.1, height: 0.52, width: 0.56, tail: 'crescent', tailSize: 1.35, dorsal: 'shark',
+      pattern: 'grad', patternColor: '#2f3d48', extras: ['gill', 'megatooth', 'scar'], sail: 0.2, eyes: 0.9,
+    })),
+  P('mosasaurus', '모사사우루스', 'mosasaurus', 700, 1500, 5000, 20000, 120000, 34000, 1.3,
+    '백악기 바다의 거대 파충류. 악어 같은 긴 주둥이와 노 같은 지느러미로 헤엄쳤다.',
+    MODEL('mosasaur', '#3f5f5a', '#cfe4d4', '#2a443f', {
+      len: 2.9, height: 0.42, width: 0.36, tail: 'crescent', tailSize: 1.0,
+      pattern: 'bands', patternColor: '#27403b', extras: ['teeth', 'gill'], eyes: 0.8,
+    })),
+  P('dunkleosteus', '둔클레오스테우스', 'dunkleosteus', 500, 900, 2000, 8000, 70000, 18000, 1.2,
+    '데본기의 갑옷 어류. 이빨 대신 단단한 뼈 칼날로 무엇이든 잘라 냈다.',
+    MODEL('dunkle', '#5a6560', '#cfd8c8', '#3a423d', {
+      len: 2.4, height: 0.5, width: 0.44, tail: 'crescent', tailSize: 1.0,
+      pattern: 'spots', patternColor: '#3f4a44', extras: ['armor'], eyes: 0.7,
+    })),
+  P('plesiosaurus', '플레시오사우루스', 'plesiosaurus', 700, 1200, 6000, 18000, 110000, 30000, 1.25,
+    '긴 목을 뱀처럼 늘어뜨린 바다 파충류. 네 개의 큰 지느러미로 물속을 날았다.',
+    MODEL('plesio', '#3f6f74', '#d8eef0', '#2a4c50', {
+      len: 2.7, height: 0.4, width: 0.4, tail: 'fan', tailSize: 0.8,
+      pattern: 'spots', patternColor: '#8fd0d4', extras: ['teeth'], eyes: 0.75,
+    })),
+  P('helicoprion', '헬리코프리온', 'helicoprion', 300, 700, 300, 900, 50000, 12000, 1.15,
+    '하악에 나선형 톱니를 두른 고대 상어. 소용돌이 이빨로 먹이를 잘라 냈다.',
+    MODEL('helico', '#4f5a6a', '#d8e0e8', '#333c47', {
+      len: 2.2, height: 0.44, width: 0.4, tail: 'crescent', tailSize: 1.05, dorsal: 'shark',
+      pattern: 'spots', patternColor: '#8fa0b0', extras: ['whorl', 'gill'], eyes: 0.6,
+    })),
+];
+export const PREHISTORIC_BY_ID = Object.fromEntries(PREHISTORIC.map((f) => [f.id, f]));
+export const prehistoricOf = (id) => PREHISTORIC_BY_ID[id] || null;
+
+// 도감·모델 점검에 쓰는 전체 종 목록 (79종 + 선사시대 5종 = 84종)
+export const SPECIES = [...FISH, ...PREHISTORIC];
+export const SPECIES_BY_ID = Object.fromEntries(SPECIES.map((f) => [f.id, f]));
+export const speciesOf = (id) => SPECIES_BY_ID[id] || null;
+
+// 선사시대 수조 — 일반 아쿠아리움보다 훨씬 거대한 전용 전시관
+export const PREHISTORIC_TANK = {
+  capacity: 6,
+  maxCollectHours: 10,
+  incomePerMinute: 0.004,
+  decayPerHour: 8,
+  width: 44, height: 18, depth: 30,
+};
+
+// 수조 안 표시 크기 (모델 단위). 선사시대 동물은 압도적으로 크게.
+export const PREHISTORIC_TANK_SCALE = 6.2;
 
 /* ────────────────────────────── 차량·보트 ────────────────────────────── */
 export const CARS = [
@@ -446,6 +553,8 @@ export const SHOPS = [
   { id: 'feedshop', name: '사료 상점', icon: '🌾', kind: 'feed', x: -16, z: 50, rot: 1.67, desc: '아쿠아리움 물고기 먹이' },
   { id: 'boatshop', name: '보트 상점', icon: '⛵', kind: 'boat', x: 150, z: 344, rot: 1.57, desc: '바다로 나갈 배를 구매' },
   { id: 'aquarium', name: '아쿠아리움', icon: '🐠', kind: 'aquarium', x: 112, z: 58, rot: -1.77, desc: '잡은 물고기를 수조에 들인다' },
+  { id: 'fossil', name: '화석 교환소', icon: '🦴', kind: 'fossil', x: 92, z: 96, rot: -2.35, desc: '화석 10개로 선사시대 동물을 부활시킨다' },
+  { id: 'prehistoric', name: '선사시대 수조', icon: '🦕', kind: 'prehistoric', x: 148, z: 104, rot: -2.4, desc: '부활시킨 거대 동물을 전시하는 초대형 수조' },
 ];
 export const SHOP_BY_ID = Object.fromEntries(SHOPS.map((s) => [s.id, s]));
 
@@ -457,6 +566,8 @@ export const POIS = [
   { id: 'swamp', name: '늪지 부두', icon: '🌫️', x: -228, z: 231, yaw: -2.44 },
   { id: 'coral', name: '산호초 부두', icon: '🐠', x: 408, z: 143, yaw: -2.09 },
   { id: 'harbor', name: '보트 선착장', icon: '⛵', x: 166, z: 330, yaw: Math.PI },
+  { id: 'fossil', name: '화석 교환소', icon: '🦴', x: 92, z: 96, yaw: 0.8 },
+  { id: 'prehistoric', name: '선사시대 수조', icon: '🦕', x: 148, z: 104, yaw: 0.75 },
 ];
 export const POI_BY_ID = Object.fromEntries(POIS.map((p) => [p.id, p]));
 export const SPAWN = { x: 30, z: 52, yaw: Math.PI };

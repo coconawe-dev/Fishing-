@@ -23,8 +23,8 @@ globalThis.HTMLElement = dom.window.HTMLElement;
 globalThis.Node = dom.window.Node;
 
 const { UI } = await import('../src/ui.js');
-const { defaultSave, addCatch, PHASE } = await import('../src/sim.js');
-const { FISH, BIOMES, PARTS, BOATS, BAITS, FEEDS, SHOPS } = await import('../src/config.js');
+const { defaultSave, addCatch, PHASE, aquariumMaxSlots } = await import('../src/sim.js');
+const { FISH, BIOMES, PARTS, BOATS, BAITS, FEEDS, SHOPS, FOSSILS, PREHISTORIC, AQUARIUM } = await import('../src/config.js');
 
 let pass = 0;
 const fails = [];
@@ -34,7 +34,7 @@ const $$ = (s) => [...document.querySelectorAll(s)];
 
 const calls = {
   actionDown: 0, actionUp: 0, interact: 0, vehicle: 0, jump: 0, toggleSound: 0,
-  open: [], catchChoice: [], action: [], sheetClosed: 0, pedal: [],
+  open: [], catchChoice: [], action: [], sheetClosed: 0, pedal: [], view: 0,
 };
 const ui = new UI({
   onActionDown: () => calls.actionDown++,
@@ -48,6 +48,7 @@ const ui = new UI({
   onAction: (a, d) => calls.action.push({ a, d }),
   onSheetClosed: () => calls.sheetClosed++,
   onPedal: (v) => calls.pedal.push(v),
+  onView: () => calls.view++,
 });
 
 const save = defaultSave();
@@ -66,6 +67,12 @@ save.boats = ['fisher'];
 const ctx = { save, biome: 'lake', drawMap: () => { ctx.mapDrawn = (ctx.mapDrawn || 0) + 1; } };
 
 /* ── 상단 버튼 ── */
+$('#btn-view').click();
+check(calls.view === 1, '시점 전환 버튼');
+ui.setView('tp');
+check($('#btn-view').textContent.length > 0 && $('#app').className.includes('view-tp'), '3인칭 표시');
+ui.setView('fp');
+check(!$('#app').className.includes('view-tp'), '1인칭 표시');
 for (const [sel, name] of [['#btn-bag', 'bag'], ['#btn-codex', 'codex'], ['#btn-map', 'map'], ['#btn-party', 'party'], ['#btn-menu', 'menu']]) {
   $(sel).click();
   check(calls.open.includes(name), `${sel} → ${name}`);
@@ -212,15 +219,71 @@ $('[data-act="feed-aq"][data-id="normal"]').click();
 check(calls.action.some((x) => x.a === 'feed-aq' && x.d.id === 'normal'), '먹이 액션');
 $('[data-act="collect-aq"]').click();
 check(calls.action.some((x) => x.a === 'collect-aq'), '수입 받기 액션');
+// 레벨·한도·먹이 뿌리기
+check($('#sheet-body').textContent.includes('Lv.1'), '아쿠아리움 레벨 표시');
+check($('#sheet-body').textContent.includes(`/${aquariumMaxSlots(save)}`), '레벨별 수용 한도 표시');
+check(!!$('[data-act="upgrade-aquarium"]'), '수조 레벨 업 버튼');
+check($('[data-act="upgrade-aquarium"]').textContent.includes('레벨 업'), '레벨 업 라벨');
+check($$('#sheet-body [data-act="sprinkle-aq"]').length === FEEDS.length, '사료 뿌리기 버튼');
+$('[data-act="upgrade-aquarium"]').click();
+check(calls.action.some((x) => x.a === 'upgrade-aquarium'), '레벨 업 액션');
+$('[data-act="sprinkle-aq"][data-id="normal"]').click();
+check(calls.action.some((x) => x.a === 'sprinkle-aq' && x.d.id === 'normal'), '사료 뿌리기 액션');
+// 가득 찼을 때 다음 레벨 안내
+const saveFull = { ...save, aquarium: { ...save.aquarium, fish: Array.from({ length: AQUARIUM.capacity }, (_, i) => ({ id: 'pira', cm: 9, kg: 0.02, at: i })) } };
+ui.renderAquarium({ ...ctx, save: saveFull });
+check($('#sheet-body').textContent.includes('가득'), '수조 가득 참 안내');
+check($('#sheet-body').textContent.includes('Lv.2'), '다음 레벨 안내');
+
+/* ── 화석 교환소 ── */
+ui.renderFossil(ctx);
+check($('#sheet-title').textContent.includes('화석'), '화석 교환소 제목');
+for (const f of FOSSILS) check($('#sheet-body').textContent.includes(f.name), `화석 목록: ${f.name}`);
+check($$('#sheet-body [data-act="revive-fossil"]').length === FOSSILS.length, '화석별 부활 버튼');
+check($('[data-act="revive-fossil"]').disabled, '화석이 모자라면 부활 버튼 잠김');
+const saveFossil = { ...save, fossils: { megalodon: 10 }, revived: {}, gold: 500000 };
+ui.renderFossil({ ...ctx, save: saveFossil });
+const revBtn = $('[data-act="revive-fossil"][data-id="megalodon"]');
+check(revBtn && !revBtn.disabled, '화석 10개면 부활 가능');
+revBtn.click();
+check(calls.action.some((x) => x.a === 'revive-fossil' && x.d.id === 'megalodon'), '부활 액션');
+const saveRevived = { ...save, fossils: {}, revived: { megalodon: true }, gold: 500000 };
+ui.renderFossil({ ...ctx, save: saveRevived });
+check($('#sheet-body').textContent.includes('부활 완료'), '부활 완료 표시');
+check(!!$('[data-act="buy-prehistoric"][data-id="megalodon"]'), '부활 후 구매 버튼');
+$('[data-act="buy-prehistoric"][data-id="megalodon"]').click();
+check(calls.action.some((x) => x.a === 'buy-prehistoric' && x.d.id === 'megalodon'), '선사시대 동물 구매 액션');
+const saveOwned = { ...save, recovered: true, revived: { megalodon: true }, prehistoric: [{ id: 'megalodon', at: 1 }] };
+ui.renderFossil({ ...ctx, save: saveOwned });
+check(!!$('[data-act="prehistoric-add"][data-id="megalodon"]'), '수조에 넣기 버튼');
+
+/* ── 선사시대 수조 ── */
+const savePre = { ...save, prehistoricTank: { fish: [{ id: 'megalodon', cm: 1500, kg: 40000, at: 1 }], fullness: 60, lastAt: 1, pendingGold: 50, fed: 1 } };
+ui.renderPrehistoric({ ...ctx, save: savePre });
+check($('#sheet-title').textContent.includes('선사시대'), '선사시대 수조 제목');
+check($('#sheet-body').textContent.includes('거대 전시관 1/'), '거대 전시관 수용 표시');
+check($('#sheet-body').textContent.includes('메갈로돈'), '전시 중인 동물');
+check($$('#sheet-body [data-act="sprinkle-pre"]').length === FEEDS.length, '선사시대 사료 뿌리기 버튼');
+check(!!$('[data-act="collect-pre"]'), '전시관 수입 받기');
+$('[data-act="sprinkle-pre"][data-id="normal"]').click();
+check(calls.action.some((x) => x.a === 'sprinkle-pre'), '선사시대 사료 액션');
+
+/* ── 포획 카드 (화석 동봉) ── */
+ui.showCatch({ phase: 'land', id: 'bungeo', name: '붕어', rarity: 'common', cm: 22, kg: 0.4, value: 30, record: false, difficulty: 1, fossil: { id: 'megalodon', name: '메갈로돈 화석', count: 3, need: 10 } }, FISH.find((f) => f.id === 'bungeo'), save);
+check($('#catch-note').textContent.includes('화석'), '포획 카드에 화석 안내');
+check($('#catch-note').textContent.includes('3/10'), '포획 카드 화석 개수');
+ui.hideCatch();
 
 /* ── 도감 ── */
 ui.renderCodex(ctx);
 check($('#sheet-title').textContent.includes('도감'), '도감 제목');
-check($('#sheet-body').textContent.includes('79'), '도감 전체 종 수');
+check($('#sheet-body').textContent.includes('84'), '도감 전체 종 수(79+선사시대 5)');
 check($('#sheet-body').textContent.includes('악어'), '도감 악어');
 check($('#sheet-body').textContent.includes('고기 미끼'), '악어 특별 조건 안내');
 check($('#sheet-body').textContent.includes('먼바다'), '도감 먼바다 섹션');
 check($('#sheet-body').textContent.includes('심해'), '도감 심해 섹션');
+check($('#sheet-body').textContent.includes('선사시대'), '도감 선사시대 섹션');
+check($('#sheet-body').textContent.includes('메갈로돈 화석'), '도감 화석 진행 표시');
 
 /* ── 지도 ── */
 ui.renderMap(ctx);
@@ -234,6 +297,9 @@ check(calls.action.some((x) => x.a === 'travel' && x.d.id === 'coral'), '빠른 
 ui.renderParty({ ...ctx, net: { active: false, status: '대기', players: [] } });
 check($('#sheet-body').textContent.includes('방 만들기'), '방 만들기');
 check($('#sheet-body').textContent.includes('참가하기'), '방 참가');
+check($('#sheet-body').textContent.includes('공용 광장'), '공용 광장 참가');
+$('[data-act="party-public"]').click();
+check(calls.action.some((x) => x.a === 'party-public'), '공용 광장 액션');
 $('#nick-input').value = '지우';
 $('[data-act="party-host"]').click();
 check(calls.action.some((x) => x.a === 'party-host'), '방 만들기 액션');
@@ -250,7 +316,7 @@ check(calls.action.some((x) => x.a === 'party-leave'), '나가기 액션');
 ui.renderMenu(ctx);
 check($('#sheet-body').textContent.includes('화질'), '화질 설정');
 check($('#sheet-body').textContent.includes('조작 방법'), '조작 안내');
-check($('#sheet-body').textContent.includes('48종') || $('#sheet-body').textContent.includes('79종') || $('#sheet-body').textContent.includes('v2.0'), '버전 표기');
+check($('#sheet-body').textContent.includes('84종') || $('#sheet-body').textContent.includes('v2.1'), '버전 표기');
 $('[data-act="quality"][data-q="high"]').click();
 check(calls.action.some((x) => x.a === 'quality' && x.d.q === 'high'), '화질 변경 액션');
 $('[data-act="quality"][data-q="medium"]').click();

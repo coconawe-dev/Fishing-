@@ -1,0 +1,41 @@
+// 수조 물고기 확인
+import { chromium } from '/workspace/.headless/node_modules/playwright/index.mjs';
+import fs from 'node:fs';
+import { spawn } from 'node:child_process';
+const port = 8914;
+const OUT = `/workspace/render-local/tank${Date.now()}`;
+fs.mkdirSync(OUT, { recursive: true });
+const srv = spawn('python3', ['-m', 'http.server', String(port), '--bind', '127.0.0.1'], { cwd: '/workspace/Fishing-', stdio: 'ignore' });
+await new Promise((r) => setTimeout(r, 900));
+const b = await chromium.launch({ args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+const p = await b.newPage({ viewport: { width: 900, height: 600 } });
+p.on('pageerror', (e) => console.log('ERR', e.message));
+const shot = async (n) => { for (let i = 0; i < 4; i++) { try { await p.screenshot({ path: `${OUT}/${n}.png`, timeout: 60000 }); console.log('shot', n); return; } catch (e) { await p.waitForTimeout(1000); } } };
+await p.goto(`http://127.0.0.1:${port}/index.html?quality=medium&t=${Date.now()}`, { waitUntil: 'load' });
+await p.waitForSelector('#loading.done', { timeout: 120000 });
+await p.waitForTimeout(1200);
+const info = await p.evaluate(async () => {
+  const M = await import('/src/sim.js?c=1');
+  const f = window.fishing;
+  for (const id of ['clown', 'butterfly', 'goldfish', 'seahorse', 'bluetang', 'pira', 'bungeo', 'trout']) f.forceCatch(id);
+  let g = 0;
+  while (f.save.bag.length && g++ < 40) M.addToAquarium(f.save, 0, Date.now());
+  f.syncTank(true);
+  const t = f.tank;
+  const kids = [];
+  f.world.tank.inner.children.forEach((c) => {
+    if (!c.userData || !c.userData.swim) return;
+    const wp = c.getWorldPosition(new (c.position.constructor)());
+    kids.push({ id: c.userData.fishId, scale: +c.scale.x.toFixed(2), wp: wp.toArray().map((v) => +v.toFixed(1)), vis: c.visible });
+  });
+  return { count: t.count(), kids: kids.slice(0, 10), innerPos: f.world.tank.inner.getWorldPosition(new (f.world.tank.inner.position.constructor)()).toArray().map((v) => +v.toFixed(1)) };
+});
+console.log(JSON.stringify(info, null, 1));
+await p.evaluate(() => { window.fishing.teleport(112, 26, Math.PI); window.fishing.player.pitch = -0.02; });
+await p.waitForTimeout(2000);
+await shot('t1-front');
+await p.evaluate(() => { window.fishing.teleport(106, 33, Math.PI * 1.5); });
+await p.waitForTimeout(2000);
+await shot('t2-side');
+console.log('OUT', OUT);
+await b.close(); srv.kill();

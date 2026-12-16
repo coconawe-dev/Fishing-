@@ -9,6 +9,8 @@ import * as THREE from '../vendor/three.module.js';
 
 import {
   TUNING, RARITIES, RARITY_ORDER, BIOMES, BIOME_IDS, FISH, FISH_BY_ID, FISH_IDS,
+  SPECIES, SPECIES_BY_ID, PREHISTORIC, PREHISTORIC_BY_ID, PREHISTORIC_TANK, FOSSILS, FOSSIL_BY_ID,
+  FOSSIL_CHANCE, MAX_AQUARIUM_LEVEL, aquariumCap, aquariumLevelDef,
   PARTS, PART_SLOTS, PART_BY_ID, DEFAULT_PARTS, BAITS, BAIT_BY_ID, FEEDS,
   BOATS, BOAT_BY_ID, CARS, SHOPS, POIS, AQUARIUM, SAVE_KEY,
   fishOf, fishOfBiome, partOf, partsOfSlot, partAffinity, affinityScore, affinityEffects,
@@ -22,13 +24,21 @@ import {
   updateAquarium, collectAquarium, aquariumRate, aquariumValue, aquariumCapacity,
   travelToPOI, visitPOI, FishingSession, fightParams,
   bagValue, codexProgress, nextGoal, formatKg,
+  aquariumMaxSlots, aquariumNextLevel, aquariumLevel, upgradeAquarium,
+  rollFossil, addFossil, fossilCount, totalFossils, canRevive, reviveFossil,
+  buyPrehistoric, ownsPrehistoric, addToPrehistoricTank, removeFromPrehistoricTank,
+  prehistoricTankRate, updatePrehistoricTank, collectPrehistoricTank, feedPrehistoricTank,
 } from '../src/sim.js';
-import { buildFish, fishDisplayScale } from '../src/models.js';
+import { buildFish, buildFossil, fishDisplayScale } from '../src/models.js';
 import { FishHoldView } from '../src/hold.js';
-import { buildShop, buildAquariumTank, buildCar, buildBoatModel, buildDock, buildVillageProps } from '../src/props.js';
+import {
+  buildShop, buildAquariumTank, buildPrehistoricTank, buildCar, buildBoatModel, buildDock,
+  buildVillageProps, buildAvatar, buildFirstPersonBody, poseAvatar, buildRodProp,
+} from '../src/props.js';
 import {
   heightAt, groundHeightAt, waterDepth, fishingBiomeAt, isWater, isOnRoad,
   placeNameAt, coastRadius, PADS, DOCK_DEFS, PLATFORMS, roadInfoAt, lakeInside,
+  createTankFishManager, createPrehistoricFishManager,
 } from '../src/world.js';
 import { Net, MemoryHub, normalizeRoomCode, isValidRoomCode, makeRoomCode } from '../src/net.js';
 import { Player } from '../src/player.js';
@@ -550,6 +560,280 @@ check(host.role === 'host' && host.roomCode === code, '방장 유지');
 host.stop();
 check(!host.active && host.peers.size === 0, '방 닫기');
 check(makeRoomCode().length === 4, '방 코드 길이');
+
+
+/* ────────────────── 13. 아쿠아리움 레벨·수용 한도 ────────────────── */
+{
+  const s = defaultSave();
+  check(aquariumLevel(s) === 1, '아쿠아리움 시작 레벨 1');
+  check(aquariumMaxSlots(s) === AQUARIUM.levels[0].cap, 'Lv.1 수용 한도');
+  check(aquariumMaxSlots(s) === 14, 'Lv.1 한도 14마리');
+  const next = aquariumNextLevel(s);
+  check(next && next.level === 2 && next.cap > aquariumMaxSlots(s), '다음 레벨 정보');
+  const poor = upgradeAquarium(s);
+  check(!poor.ok && poor.reason === 'gold', '골드 부족하면 레벨 업 불가');
+  check(poor.need === next.cost - s.gold, '레벨 업 필요 골드 안내');
+  s.gold = next.cost;
+  const up = upgradeAquarium(s);
+  check(up.ok && s.aquarium.level === 2, '골드로 레벨 업');
+  check(s.gold === 0, '레벨 업 골드 차감');
+  check(aquariumMaxSlots(s) === aquariumCap(2), 'Lv.2 한도 적용');
+  check(aquariumRate({ ...s, aquarium: { ...s.aquarium, fish: [{ id: 'bungeo', cm: 20, kg: 0.3 }], fullness: 100 } })
+    > aquariumRate({ ...s, aquarium: { ...s.aquarium, level: 1, fish: [{ id: 'bungeo', cm: 20, kg: 0.3 }], fullness: 100 } }), '레벨이 높으면 수입 보너스');
+  // 최고 레벨까지
+  for (let i = 2; i < MAX_AQUARIUM_LEVEL; i++) {
+    s.gold = aquariumNextLevel(s).cost;
+    check(upgradeAquarium(s).ok, `Lv.${i + 1} 레벨 업`);
+  }
+  check(aquariumLevel(s) === MAX_AQUARIUM_LEVEL, '최고 레벨 도달');
+  check(aquariumNextLevel(s) === null, '최고 레벨에서는 다음 없음');
+  check(upgradeAquarium(s).reason === 'max', '최고 레벨 업그레이드 거부');
+  // 수용 한도 초과 방지
+  const s2 = defaultSave();
+  s2.bag = Array.from({ length: 20 }, () => ({ id: 'pira', cm: 10, kg: 0.02, value: 20, rarity: 'common' }));
+  let added = 0;
+  while (addToAquarium(s2, 0, 1).ok) added++;
+  check(added === aquariumMaxSlots(s2), `Lv.1 한도만큼만 입수 (${added})`);
+  check(addToAquarium(s2, 0, 1).reason === 'full', '한도 초과 시 입수 거부');
+  check(aquariumCapacity(s2) === 0, '남은 자리 0');
+  s2.aquarium.level = 3;
+  check(aquariumCapacity(s2) === aquariumCap(3) - added, '레벨 업 후 자리 증가');
+  check(addToAquarium(s2, 0, 1).ok, '레벨 업 후 입수 가능');
+}
+
+/* ────────────────── 14. 먹이 뿌리기 연출 (사료·물고기) ────────────────── */
+{
+  const s = defaultSave();
+  s.aquarium.fish = [{ id: 'clown', cm: 8, kg: 0.02 }, { id: 'butterfly', cm: 12, kg: 0.05 }];
+  s.feeds.normal = 3;
+  const fullness0 = s.aquarium.fullness;
+  const feed = feedAquarium(s, 'normal', 1000);
+  check(feed.ok && feed.grew >= 1, '먹이 주기 성장');
+  check(s.aquarium.fullness > fullness0, '포만감 상승');
+  check(s.feeds.normal === 2, '사료 소모');
+  check(feedAquarium(s, 'normal', 1000).ok, '사료가 있으면 계속 가능');
+  s.feeds.normal = 0;
+  check(feedAquarium(s, 'normal', 1000).reason === 'none', '사료 없으면 거부');
+
+  const tank = { inner: new THREE.Group(), group: new THREE.Group() };
+  const mgr = createTankFishManager(tank);
+  mgr.sync([{ id: 'clown', cm: 8, kg: 0.02 }, { id: 'butterfly', cm: 12, kg: 0.05 }, { id: 'crab', cm: 20, kg: 0.4 }]);
+  check(mgr.count() === 3, '수조 물고기 3마리 생성');
+  const scaleClown = tank.inner.children[0].scale.x;
+  check(scaleClown > 0.3 && scaleClown < 1.2, `수조 물고기 크기 축소 (${scaleClown.toFixed(2)})`);
+  const sprinkled = mgr.sprinkle('normal', 8);
+  check(sprinkled === 8 && mgr.feeder.pellets.length === 8, '사료 8개 뿌리기');
+  let t = 0;
+  for (let i = 0; i < 240; i++) { t += 1 / 60; mgr.update(t, 1 / 60); }
+  check(mgr.feeder.pellets.length < 8, `물고기가 사료를 먹는다 (남은 ${mgr.feeder.pellets.length}개)`);
+  check(tank.inner.children.some((c) => c.userData && c.userData.feed && c.userData.feed.happy >= 0), '먹이 반응 상태');
+}
+
+/* ────────────────── 15. 화석 시스템 ────────────────── */
+{
+  check(FOSSILS.length >= 4 && FOSSILS.length <= 5, `화석 ${FOSSILS.length}종`);
+  const names = FOSSILS.map((f) => f.name);
+  for (const n of ['메갈로돈', '모사사우루스', '둔클레오스테우스', '헬리코프리온']) {
+    check(names.some((x) => x.includes(n)), `화석 포함: ${n}`);
+  }
+  check(names.some((x) => x.includes('네시') || x.includes('플레시오')), '화석 포함: 플레시오사우루스(네시)');
+  check(FOSSILS.every((f) => f.need === 10), '화석 10개로 부활');
+  check(FOSSILS.every((f) => FISH_BY_ID[f.animal] || PREHISTORIC_BY_ID[f.animal]), '화석마다 선사시대 동물 연결');
+
+  // 아주 드물게 잡힌다
+  check(rollFossil('lake', () => 0.99) === null, '대부분은 화석이 나오지 않는다');
+  check(!!rollFossil('lake', () => 0), '낮은 확률에 걸리면 화석');
+  let hit = 0;
+  const rng = mulberry32(12345);
+  for (let i = 0; i < 20000; i++) if (rollFossil('lake', rng)) hit++;
+  const rate = hit / 20000;
+  check(rate < 0.04 && rate > FOSSIL_CHANCE * 0.4, `화석 확률이 낮다 (${(rate * 100).toFixed(2)}%)`);
+
+  const s = defaultSave();
+  check(totalFossils(s) === 0, '처음엔 화석 0');
+  addFossil(s, 'megalodon', 1);
+  check(fossilCount(s, 'megalodon') === 1 && totalFossils(s) === 1, '화석 획득');
+  for (let i = 0; i < 8; i++) addFossil(s, 'megalodon', 1);
+  check(!canRevive(s, 'megalodon').ok, '9개로는 부활 불가');
+  addFossil(s, 'megalodon', 1);
+  const can = canRevive(s, 'megalodon');
+  check(can.ok && can.def.need === 10, '10개 모으면 부활 가능');
+  const rev = reviveFossil(s, 'megalodon');
+  check(rev.ok && rev.animal && rev.animal.id === 'megalodon', '화석 10개로 부활');
+  check(!s.revived.megalodon === false, '부활 해금 상태');
+  check(fossilCount(s, 'megalodon') === 0, '부활 시 화석 10개 소모');
+  check(canRevive(s, 'megalodon').reason === 'already', '같은 화석은 한 번만');
+
+  // 유료 구매
+  s.gold = 0;
+  check(buyPrehistoric(s, 'megalodon').reason === 'gold', '골드 부족 시 구매 불가');
+  s.gold = PREHISTORIC_BY_ID.megalodon.reviveGold;
+  const buy = buyPrehistoric(s, 'megalodon', 10);
+  check(buy.ok && s.gold === 0, '부활 후 골드로 구매');
+  check(ownsPrehistoric(s, 'megalodon'), '보유 목록에 추가');
+  check(buyPrehistoric(s, 'megalodon').reason === 'owned', '중복 구매 거부');
+  check(buyPrehistoric(s, 'mosasaurus').reason === 'locked', '부활 안 한 동물은 구매 불가');
+
+  // 거대 수조
+  check(PREHISTORIC_TANK.capacity >= 4, '선사시대 수조 수용 한도');
+  check(addToPrehistoricTank(s, 'megalodon', 20).ok, '선사시대 수조에 전시');
+  check(s.prehistoricTank.fish.length === 1, '수조에 1마리');
+  const rate2 = prehistoricTankRate(s);
+  check(rate2 > 0, '선사시대 수조 수입');
+  s.prehistoricTank.lastAt = 0;
+  const upd = updatePrehistoricTank(s, 3600000 * 2);
+  check(upd.gained > 0, '시간 경과 수입 적립');
+  const col = collectPrehistoricTank(s);
+  check(col.ok && col.gold > 0, '전시관 수입 수령');
+  s.feeds.normal = 0;
+  check(feedPrehistoricTank(s, 'normal', 1000).reason === 'none', '사료 없으면 거부');
+  s.feeds.special = 1;
+  check(feedPrehistoricTank(s, 'special', 1000).ok, '선사시대 수조 먹이 주기');
+  check(removeFromPrehistoricTank(s, 0).ok && s.prehistoricTank.fish.length === 0, '수조에서 보관함으로');
+}
+
+/* ────────────────── 16. 선사시대 동물 데이터·모델 ────────────────── */
+{
+  check(PREHISTORIC.length === 5, `선사시대 동물 5종 (${PREHISTORIC.length})`);
+  check(SPECIES.length === FISH.length + PREHISTORIC.length, '전체 종 수 = 일반 + 선사시대');
+  check(SPECIES.length >= 84, `전체 84종 (${SPECIES.length})`);
+  for (const a of PREHISTORIC) {
+    check(!!FOSSIL_BY_ID[a.fossilId], `${a.id}: 화석 연결`);
+    check(a.reviveGold > 10000, `${a.id}: 큰 골드로 구매`);
+    check(a.maxCm >= 300, `${a.id}: 거대한 크기`);
+    check(a.prehistoric === true, `${a.id}: 선사시대 표시`);
+    const g = buildFish(a);
+    check(g.children.length > 0 && g.userData.update, `${a.id}: 3D 모델`);
+    check(g.userData.kind === a.model.kind, `${a.id}: 체형 ${a.model.kind}`);
+  }
+  for (const f of FOSSILS) {
+    const g = buildFossil(f, { scale: 1 });
+    check(g.children.length > 2, `${f.id}: 화석 3D 모델`);
+  }
+  check(codexProgress(defaultSave()).total === SPECIES.length, '도감 총 종 수에 선사시대 포함');
+}
+
+/* ────────────────── 17. 낚시 중 화석 드롭 ────────────────── */
+{
+  const s = defaultSave();
+  const session = new FishingSession({ save: s, biome: 'deep', rng: mulberry32(7), now: () => 1000 });
+  session.startCharge();
+  session.power = 0.8;
+  session.releaseCast();
+  session.tick(1);
+  session.waitT = session.biteDelay + 0.01;
+  session.tick(0.02);
+  check(session.phase === PHASE.BITE, '입질 발생');
+  const hooked = session.hook();
+  check(hooked.ok, '챔질');
+  session.progress = 100;
+  session.rng = () => 0;   // 화석 확률 강제
+  session.land();
+  check(session.result && session.result.fossil && session.result.fossil.count === 1, '포획 결과에 화석 동봉');
+  check(fossilCount(s, session.result.fossil.id) === 1, '화석 저장');
+  const evs = session.drain();
+  check(evs.some((e) => e.type === 'fossil'), '화석 이벤트');
+}
+
+/* ────────────────── 18. 84종 모델 전수 점검 (떨어진 파츠·NaN) ────────────────── */
+{
+  const EPS = (def) => Math.max(0.006, 0.012 * (def.model.len || 1));
+  const detached = [];
+  const nanList = [];
+  for (const def of SPECIES) {
+    const g = buildFish(def);
+    g.updateMatrixWorld(true);
+    const parts = [];
+    g.traverse((o) => {
+      if (!o.isMesh) return;
+      const box = new THREE.Box3().setFromObject(o);
+      if (!Number.isFinite(box.min.x)) { nanList.push(def.id); return; }
+      const s3 = box.getSize(new THREE.Vector3());
+      parts.push({ box, vol: Math.max(1e-9, s3.x * s3.y * s3.z) });
+    });
+    if (parts.length < 3) { detached.push(def.id + ':parts'); continue; }
+    const start = parts.reduce((a, b) => (b.vol > a.vol ? b : a), parts[0]);
+    const seen = new Set([start]);
+    const queue = [start];
+    const eps = EPS(def);
+    while (queue.length) {
+      const cur = queue.pop();
+      for (const p of parts) {
+        if (seen.has(p)) continue;
+        if (cur.box.clone().expandByScalar(eps).intersectsBox(p.box)) { seen.add(p); queue.push(p); }
+      }
+    }
+    const orphans = parts.filter((p) => !seen.has(p));
+    const real = orphans.filter((p) => {
+      for (const q of parts) {
+        if (q === p || !seen.has(q)) continue;
+        if (q.box.clone().expandByScalar(eps * 2.2).intersectsBox(p.box)) return false;
+      }
+      return true;
+    });
+    if (real.length) detached.push(def.id + ':' + real.length);
+  }
+  check(!detached.length, `84종 모두 파츠가 몸통에 붙어 있음 (${detached.slice(0, 5).join(',')})`);
+  check(!nanList.length, `84종 정점 NaN 없음 (${nanList.slice(0, 4).join(',')})`);
+}
+
+/* ────────────────── 19. 화석 교환소·선사시대 수조 건물·충돌 ────────────────── */
+{
+  check(SHOPS.some((s) => s.id === 'fossil' && s.kind === 'fossil'), '섬에 화석 교환소');
+  check(SHOPS.some((s) => s.id === 'prehistoric' && s.kind === 'prehistoric'), '섬에 선사시대 수조');
+  check(POIS.some((p) => p.id === 'fossil'), '지도에 화석 교환소 빠른 이동');
+  check(POIS.some((p) => p.id === 'prehistoric'), '지도에 선사시대 수조 빠른 이동');
+  const shop = SHOPS.find((s) => s.id === 'fossil');
+  const g = buildShop(shop);
+  check(g.children.length > 3, '화석 교환소 건물 모델');
+  const box = new THREE.Box3().setFromObject(g);
+  check(box.max.y > 8, `지붕 위 큰 간판 (높이 ${box.max.y.toFixed(1)}m)`);
+  const tank = buildPrehistoricTank();
+  check(tank.group.children.length > 10, '선사시대 수조 구조물');
+  check(tank.size.W >= 40 && tank.size.H >= 15, '선사시대 수조가 거대함');
+  // 플레이어 충돌 (수조 안으로 걸어 들어갈 수 없다)
+  const player = new Player({ x: 30, z: 52, yaw: 0 });
+  const colliders = [{ x: 112, z: 40, hw: 7.8, hd: 4.0, rot: -Math.PI / 2 }];
+  check(!player.canStandAt(112, 40, colliders), '수조 안으로 들어갈 수 없다');
+  check(!player.canStandAt(110, 34, colliders), '수조 모서리도 막힌다');
+  check(player.canStandAt(112, 30, colliders), '수조 앞은 지나갈 수 있다');
+}
+
+/* ────────────────── 20. 플레이어 캐릭터·시점 ────────────────── */
+{
+  const av = buildAvatar({ hat: '#d8b56a' });
+  check(av.userData.legs.length === 2 && av.userData.arms.length === 2, '캐릭터 팔다리');
+  const legX = av.userData.legs[0].rotation.x;
+  poseAvatar(av, 1.2, { walk: 1, run: true });
+  check(av.userData.legs[0].rotation.x !== legX, '걷기 다리 애니메이션');
+  check(av.userData.legs[0].rotation.x !== av.userData.legs[1].rotation.x, '두 다리가 교차');
+  poseAvatar(av, 1.2, { seated: true });
+  check(av.userData.body.position.y < 0, '앉은 자세');
+  const fp = buildFirstPersonBody({});
+  check(fp.children.length >= 5, '1인칭 몸(가슴·다리·발)');
+  const rodProp = buildRodProp({});
+  check(rodProp.children.length >= 3, '손에 든 낚싯대');
+}
+
+/* ────────────────── 21. 공용 광장 (방 코드 없이) ────────────────── */
+{
+  const hub = new MemoryHub();
+  hub.delay = 0;
+  const mk = () => new Net({ transportFactory: () => hub.create(), onPeers: () => {}, onStatus: () => {} });
+  const a = mk();
+  const b = mk();
+  const ra = await a.joinPublic('나');
+  check(ra.roomCode === 'PUBLIC' && a.active, '공용 광장 입장');
+  await b.joinPublic('친구');
+  a.setLocal({ x: 10, z: 20, y: 3, yaw: 1, mode: 'foot', run: true, hold: 'pira' });
+  a.tick(0.05);
+  b.tick(0.05);
+  check(b.peers.size >= 1, '공용 광장에서 서로 보인다');
+  const peer = [...b.peers.values()][0];
+  check(peer.state.run === true && peer.state.hold === 'pira', '달리기·든 물고기 동기화');
+  a.stop(); b.stop();
+  check(!a.active && !b.active, '공용 광장 나가기');
+}
 
 /* ────────────────── 결과 ────────────────── */
 console.log(`\n${pass} checks passed, ${fails.length} failed`);

@@ -46,6 +46,15 @@ export class Player {
     const g = groundHeightAt(x, z);
     if (g < -1.25) return false;   // 깊은 물에는 걸어 들어갈 수 없다
     for (const c of colliders) {
+      if (c.hw != null && c.hd != null) {
+        // 회전한 사각형 충돌체 (수조·큰 건물)
+        const dx = x - c.x, dz = z - c.z;
+        const cos = Math.cos(c.rot || 0), sin = Math.sin(c.rot || 0);
+        const lx = dx * cos - dz * sin;
+        const lz = dx * sin + dz * cos;
+        if (Math.abs(lx) < c.hw + PLAYER_RADIUS && Math.abs(lz) < c.hd + PLAYER_RADIUS) return false;
+        continue;
+      }
       if (Math.hypot(x - c.x, z - c.z) < (c.r || 1) + PLAYER_RADIUS) return false;
     }
     return true;

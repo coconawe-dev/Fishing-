@@ -3,15 +3,18 @@
 // tests/smoke.mjs 가 이 모듈을 그대로 불러 검증한다.
 
 import {
-  TUNING, SAVE_KEY, VERSION, RARITY_ORDER, RARITIES, AQUARIUM,
-  BIOMES, BIOME_BY_ID, BIOME_IDS, FISH, FISH_BY_ID,
+  TUNING, SAVE_KEY, VERSION, RARITY_ORDER, RARITIES, AQUARIUM, MAX_AQUARIUM_LEVEL,
+  aquariumLevelDef, aquariumCap,
+  BIOMES, BIOME_BY_ID, BIOME_IDS, FISH, FISH_BY_ID, SPECIES,
   PARTS, PART_BY_ID, PART_SLOTS, DEFAULT_PARTS, partsOfSlot,
   BAITS, BAIT_BY_ID, FEEDS, FEED_BY_ID,
   BOATS, BOAT_BY_ID, CARS, CAR_BY_ID,
+  FOSSILS, FOSSIL_BY_ID, FOSSIL_CHANCE, FOSSIL_CHANCE_BY_BIOME,
+  PREHISTORIC, PREHISTORIC_BY_ID, PREHISTORIC_TANK,
   fishOf, fishOfBiome, baitOf, partOf, biomeOf, equippedParts,
   affinityScore, affinityEffects, partAffinity, rodCapacity, canHandle,
   rarityWeights, catchValue, fightDifficulty, formatGold, POI_BY_ID, POIS, SPAWN,
-  SHOP_BY_ID,
+  SHOP_BY_ID, speciesOf, fossilOf, prehistoricOf,
 } from './config.js';
 
 /* ────────────────────────────── 난수 ────────────────────────────── */
@@ -57,7 +60,11 @@ export function defaultSave() {
     car: 'pickup',
     codex: {},
     bag: [],
-    aquarium: { fish: [], fullness: 55, lastAt: 0, pendingGold: 0, fed: 0 },
+    aquarium: { fish: [], level: 1, fullness: 55, lastAt: 0, pendingGold: 0, fed: 0 },
+    fossils: {},              // { megalodon: 3, ... }
+    revived: {},              // { megalodon: true } — 화석 10개로 부활시킨 동물
+    prehistoric: [],          // 구매한 선사시대 동물 [{ id, at }]
+    prehistoricTank: { fish: [], fullness: 60, lastAt: 0, pendingGold: 0, fed: 0 },
     visited: ['village'],
     stats: { casts: 0, catches: 0, lost: 0, sold: 0, goldEarned: 0, bestValue: 0, biggestCm: 0, playTime: 0, distance: 0 },
     settings: { sound: true, quality: 'high' },
@@ -146,9 +153,10 @@ export function normalizeSave(raw, now = 0) {
 
   // 아쿠아리움
   const aq = raw.aquarium && typeof raw.aquarium === 'object' ? raw.aquarium : {};
+  s.aquarium.level = Math.floor(num(aq.level, 1, 1, MAX_AQUARIUM_LEVEL));
   s.aquarium.fish = [];
   if (Array.isArray(aq.fish)) {
-    for (const it of aq.fish.slice(0, AQUARIUM.capacity)) {
+    for (const it of aq.fish.slice(0, aquariumCap(s.aquarium.level))) {
       const def = it && FISH_BY_ID[it.id];
       if (!def) continue;
       s.aquarium.fish.push({
@@ -163,6 +171,37 @@ export function normalizeSave(raw, now = 0) {
   s.aquarium.lastAt = Math.floor(num(aq.lastAt, now, 0)) || now;
   s.aquarium.pendingGold = num(aq.pendingGold, 0, 0, 9e9);
   s.aquarium.fed = Math.floor(num(aq.fed, 0, 0, 1e9));
+
+  // 화석 · 부활 · 선사시대 동물
+  s.fossils = {};
+  if (raw.fossils && typeof raw.fossils === 'object') {
+    for (const f of FOSSILS) {
+      const n = Math.floor(num(raw.fossils[f.id], 0, 0, 9999));
+      if (n > 0) s.fossils[f.id] = n;
+    }
+  }
+  s.revived = {};
+  if (raw.revived && typeof raw.revived === 'object') {
+    for (const f of FOSSILS) if (raw.revived[f.id]) s.revived[f.id] = true;
+  }
+  s.prehistoric = [];
+  if (Array.isArray(raw.prehistoric)) {
+    for (const it of raw.prehistoric.slice(0, 40)) {
+      const id = it && (typeof it === 'string' ? it : it.id);
+      const def = prehistoricOf(id);
+      if (!def || !s.revived[def.fossilId]) continue;
+      s.prehistoric.push({ id: def.id, at: Math.floor(num(it.at, 0, 0)) });
+    }
+  }
+  const pt = raw.prehistoricTank && typeof raw.prehistoricTank === 'object' ? raw.prehistoricTank : {};
+  s.prehistoricTank = { fish: [], fullness: num(pt.fullness, 60, 0, 100), lastAt: Math.floor(num(pt.lastAt, now, 0)) || now, pendingGold: num(pt.pendingGold, 0, 0, 9e9), fed: Math.floor(num(pt.fed, 0, 0, 1e9)) };
+  if (Array.isArray(pt.fish)) {
+    for (const it of pt.fish.slice(0, PREHISTORIC_TANK.capacity)) {
+      const def = it && prehistoricOf(it.id);
+      if (!def) continue;
+      s.prehistoricTank.fish.push({ id: def.id, cm: num(it.cm, def.maxCm * 0.7, 0.1, def.maxCm * 1.2), kg: num(it.kg, def.maxKg * 0.5, 0.001, def.maxKg * 1.5), at: Math.floor(num(it.at, 0, 0)) });
+    }
+  }
 
   // 방문 지점
   s.visited = Array.isArray(raw.visited) ? [...new Set(raw.visited.filter((id) => POI_BY_ID[id]))] : ['village'];
@@ -378,24 +417,48 @@ export function buyBoat(save, boatId) {
 }
 
 /* ────────────────────────────── 아쿠아리움 ────────────────────────────── */
-export function aquariumCapacity(save) { return AQUARIUM.capacity - save.aquarium.fish.length; }
-
-export function aquariumValue(save) {
-  return save.aquarium.fish.reduce((a, it) => a + (FISH_BY_ID[it.id] ? catchValue(FISH_BY_ID[it.id], Math.min(1, it.cm / FISH_BY_ID[it.id].maxCm)) : 0), 0);
+export function aquariumLevel(save) { return aquariumLevelDef(save.aquarium.level || 1).level; }
+// 레벨에 따른 수용 한도
+export function aquariumMaxSlots(save) { return aquariumCap(save.aquarium.level || 1); }
+export function aquariumCapacity(save) { return aquariumMaxSlots(save) - save.aquarium.fish.length; }
+// 다음 레벨 정보 (최고 레벨이면 null)
+export function aquariumNextLevel(save) {
+  const lv = Math.max(1, Math.min(MAX_AQUARIUM_LEVEL, save.aquarium.level || 1));
+  if (lv >= MAX_AQUARIUM_LEVEL) return null;
+  return AQUARIUM.levels[lv] || null;
 }
 
-// 분당 골드 (포만감 100 기준)
-export function aquariumRate(save) {
-  const base = save.aquarium.fish.reduce((a, it) => {
+export function upgradeAquarium(save) {
+  const next = aquariumNextLevel(save);
+  if (!next) return { ok: false, reason: 'max' };
+  if (save.gold < next.cost) return { ok: false, reason: 'gold', need: next.cost - save.gold, next };
+  save.gold -= next.cost;
+  save.aquarium.level = next.level;
+  save.stats.goldEarned = (save.stats.goldEarned || 0);
+  return { ok: true, level: next.level, spent: next.cost, def: next };
+}
+
+export function aquariumValue(save) {
+  return save.aquarium.fish.reduce((a, it) => {
     const def = FISH_BY_ID[it.id];
-    if (!def) return a;
-    return a + def.price * AQUARIUM.incomePerMinute;
+    return a + (def ? catchValue(def, Math.min(1, it.cm / def.maxCm)) : 0);
   }, 0);
-  return base * (save.aquarium.fullness / 100);
+}
+
+// 분당 골드 (포만감 100 기준 · 레벨 수입 보너스 포함)
+export function aquariumRate(save) {
+  const def = aquariumLevelDef(save.aquarium.level || 1);
+  const base = save.aquarium.fish.reduce((a, it) => {
+    const f = FISH_BY_ID[it.id];
+    if (!f) return a;
+    return a + f.price * AQUARIUM.incomePerMinute;
+  }, 0);
+  return base * (save.aquarium.fullness / 100) * (def.income || 1);
 }
 
 export function addToAquarium(save, bagIndex, now = 0) {
-  if (save.aquarium.fish.length >= AQUARIUM.capacity) return { ok: false, reason: 'full' };
+  const cap = aquariumMaxSlots(save);
+  if (save.aquarium.fish.length >= cap) return { ok: false, reason: 'full', cap, level: save.aquarium.level || 1 };
   if (bagIndex < 0 || bagIndex >= save.bag.length) return { ok: false, reason: 'bag' };
   const [it] = save.bag.splice(bagIndex, 1);
   save.aquarium.fish.push({ id: it.id, cm: it.cm, kg: it.kg, at: now });
@@ -418,16 +481,17 @@ export function removeFromAquarium(save, tankIndex) {
 // 시간 경과: 포만감 감소 + 수입 적립 (최대 8시간)
 export function updateAquarium(save, now = Date.now()) {
   const aq = save.aquarium;
-  const last = aq.lastAt || now;
+  const last = Number.isFinite(aq.lastAt) ? aq.lastAt : now;
   const hours = Math.max(0, Math.min(AQUARIUM.maxCollectHours, (now - last) / 3600000));
   aq.lastAt = now;
   if (hours <= 0) return { gained: 0, decayed: 0 };
   const avgFull = Math.max(0, aq.fullness - (AQUARIUM.decayPerHour * hours) / 2) / 100;
+  const mul = aquariumLevelDef(aq.level || 1).income || 1;
   const base = aq.fish.reduce((a, it) => {
     const def = FISH_BY_ID[it.id];
     return a + (def ? def.price * AQUARIUM.incomePerMinute : 0);
   }, 0);
-  const gained = base * avgFull * hours * 60;
+  const gained = base * mul * avgFull * hours * 60;
   aq.pendingGold = Math.min(9e9, aq.pendingGold + gained);
   aq.fullness = Math.max(0, aq.fullness - AQUARIUM.decayPerHour * hours);
   return { gained, decayed: AQUARIUM.decayPerHour * hours };
@@ -462,6 +526,143 @@ export function feedAquarium(save, feedId, now = Date.now()) {
   }
   save.aquarium.fed += 1;
   return { ok: true, feed, fullness: save.aquarium.fullness, grew };
+}
+
+/* ────────────────────────────── 화석 ────────────────────────────── */
+export function fossilCount(save, id) { return (save.fossils && save.fossils[id]) || 0; }
+export function totalFossils(save) { return FOSSILS.reduce((a, f) => a + fossilCount(save, f.id), 0); }
+
+// 낚시 한 번에 화석이 걸릴지 — 아주 드물게
+export function rollFossil(biomeId = 'lake', rng = Math.random) {
+  const mul = FOSSIL_CHANCE_BY_BIOME[biomeId] || 1;
+  if (rng() >= FOSSIL_CHANCE * mul) return null;
+  const total = FOSSILS.reduce((a, f) => a + (f.weight || 1), 0);
+  let roll = rng() * total;
+  for (const f of FOSSILS) {
+    roll -= (f.weight || 1);
+    if (roll <= 0) return f;
+  }
+  return FOSSILS[0];
+}
+
+export function addFossil(save, fossilId, now = 0) {
+  const def = fossilOf(fossilId);
+  if (!def) return { ok: false };
+  save.fossils[def.id] = fossilCount(save, def.id) + 1;
+  return { ok: true, fossil: def, count: save.fossils[def.id], at: now };
+}
+
+export function canRevive(save, fossilId) {
+  const def = fossilOf(fossilId);
+  if (!def) return { ok: false, reason: 'invalid' };
+  if (save.revived[def.id]) return { ok: false, reason: 'already', def };
+  const have = fossilCount(save, def.id);
+  if (have < def.need) return { ok: false, reason: 'fossils', have, need: def.need, def };
+  return { ok: true, def, have };
+}
+
+// 화석 10개 → 선사시대 동물 부활(해금)
+export function reviveFossil(save, fossilId) {
+  const r = canRevive(save, fossilId);
+  if (!r.ok) return r;
+  save.fossils[fossilId] = fossilCount(save, fossilId) - r.def.need;
+  if (save.fossils[fossilId] <= 0) delete save.fossils[fossilId];
+  save.revived[fossilId] = true;
+  const animal = prehistoricOf(r.def.animal);
+  return { ok: true, fossil: r.def, animal, spent: r.def.need };
+}
+
+/* ────────────────────────────── 선사시대 동물 ────────────────────────────── */
+export function ownsPrehistoric(save, id) {
+  return (save.prehistoric || []).some((it) => it.id === id);
+}
+export function prehistoricTankFull(save) { return save.prehistoricTank.fish.length >= PREHISTORIC_TANK.capacity; }
+
+export function buyPrehistoric(save, id, now = 0) {
+  const def = prehistoricOf(id);
+  if (!def) return { ok: false, reason: 'invalid' };
+  if (!save.revived[def.fossilId]) return { ok: false, reason: 'locked', def };
+  if (ownsPrehistoric(save, id)) return { ok: false, reason: 'owned', def };
+  if (save.gold < def.reviveGold) return { ok: false, reason: 'gold', need: def.reviveGold - save.gold, def };
+  save.gold -= def.reviveGold;
+  save.prehistoric.push({ id: def.id, at: now });
+  return { ok: true, animal: def, spent: def.reviveGold };
+}
+
+// 구매한 동물을 거대한 선사시대 수조에 넣는다
+export function addToPrehistoricTank(save, id, now = 0) {
+  const def = prehistoricOf(id);
+  if (!def) return { ok: false, reason: 'invalid' };
+  if (!ownsPrehistoric(save, id)) return { ok: false, reason: 'notOwned' };
+  if (prehistoricTankFull(save)) return { ok: false, reason: 'full' };
+  const idx = save.prehistoric.findIndex((it) => it.id === id);
+  if (idx < 0) return { ok: false, reason: 'notOwned' };
+  save.prehistoric.splice(idx, 1);
+  save.prehistoricTank.fish.push({ id, cm: Math.round(def.minCm + (def.maxCm - def.minCm) * 0.7), kg: Math.round(def.minKg + (def.maxKg - def.minKg) * 0.5), at: now });
+  return { ok: true, animal: def };
+}
+
+export function removeFromPrehistoricTank(save, index) {
+  if (index < 0 || index >= save.prehistoricTank.fish.length) return { ok: false, reason: 'tank' };
+  const [it] = save.prehistoricTank.fish.splice(index, 1);
+  save.prehistoric.push({ id: it.id, at: Date.now() });
+  return { ok: true, item: it };
+}
+
+export function prehistoricTankRate(save) {
+  const base = save.prehistoricTank.fish.reduce((a, it) => {
+    const def = prehistoricOf(it.id);
+    return a + (def ? def.price * PREHISTORIC_TANK.incomePerMinute : 0);
+  }, 0);
+  return base * (save.prehistoricTank.fullness / 100);
+}
+
+export function updatePrehistoricTank(save, now = Date.now()) {
+  const pt = save.prehistoricTank;
+  const last = Number.isFinite(pt.lastAt) ? pt.lastAt : now;
+  const hours = Math.max(0, Math.min(PREHISTORIC_TANK.maxCollectHours, (now - last) / 3600000));
+  pt.lastAt = now;
+  if (hours <= 0) return { gained: 0 };
+  const avgFull = Math.max(0, pt.fullness - (PREHISTORIC_TANK.decayPerHour * hours) / 2) / 100;
+  const base = pt.fish.reduce((a, it) => {
+    const def = prehistoricOf(it.id);
+    return a + (def ? def.price * PREHISTORIC_TANK.incomePerMinute : 0);
+  }, 0);
+  const gained = base * avgFull * hours * 60;
+  pt.pendingGold = Math.min(9e9, pt.pendingGold + gained);
+  pt.fullness = Math.max(0, pt.fullness - PREHISTORIC_TANK.decayPerHour * hours);
+  return { gained };
+}
+
+export function collectPrehistoricTank(save, now = Date.now()) {
+  updatePrehistoricTank(save, now);
+  const gold = Math.floor(save.prehistoricTank.pendingGold);
+  if (gold <= 0) return { ok: false, gold: 0 };
+  save.prehistoricTank.pendingGold -= gold;
+  save.gold += gold;
+  save.stats.goldEarned += gold;
+  return { ok: true, gold };
+}
+
+export function feedPrehistoricTank(save, feedId, now = Date.now()) {
+  const feed = FEED_BY_ID[feedId];
+  if (!feed) return { ok: false, reason: 'invalid' };
+  if (!save.prehistoricTank.fish.length) return { ok: false, reason: 'empty' };
+  if ((save.feeds[feedId] || 0) <= 0) return { ok: false, reason: 'none' };
+  updatePrehistoricTank(save, now);
+  save.feeds[feedId] -= 1;
+  save.prehistoricTank.fullness = Math.min(100, save.prehistoricTank.fullness + feed.fullness);
+  let grew = 0;
+  for (const it of save.prehistoricTank.fish) {
+    const def = prehistoricOf(it.id);
+    if (!def) continue;
+    const before = it.cm;
+    it.cm = Math.min(def.maxCm, it.cm + (def.maxCm - it.cm) * feed.grow * 0.6);
+    it.kg = Math.min(def.maxKg, it.kg + (def.maxKg - it.kg) * feed.grow * 0.5);
+    if (it.cm > before) grew++;
+  }
+  save.prehistoricTank.fed += 1;
+  return { ok: true, feed, fullness: save.prehistoricTank.fullness, grew };
 }
 
 /* ────────────────────────────── 빠른 이동 ────────────────────────────── */
@@ -826,9 +1027,16 @@ export class FishingSession {
       autoSold: res.autoSold || 0, sizeT, biome: this.biome.id, difficulty: this.pendingDifficulty || 1,
       kg: size.kg, needStronger: this.needStronger, capacity: this.capacity,
     };
+    // 아주 드물게 함께 올라오는 화석
+    const fossil = rollFossil(this.biome.id, this.rng);
+    if (fossil) {
+      const fr = addFossil(this.save, fossil.id, this.now());
+      this.result.fossil = { id: fossil.id, name: fossil.name, icon: fossil.icon, count: fr.count, need: fossil.need };
+    }
     this.phase = PHASE.LAND;
     this.reelOn = false;
     this.emit('land', this.result);
+    if (this.result.fossil) this.emit('fossil', this.result.fossil);
     if (res.autoSold) this.emit('autoSold', { value: res.autoSold });
   }
 
@@ -883,9 +1091,10 @@ export function formatCm(cm) { return `${cm.toFixed(cm < 100 ? 1 : 0)}cm`; }
 export { formatGold };
 
 export function codexProgress(save) {
-  const total = FISH.length;
-  const got = FISH.filter((f) => save.codex[f.id] && save.codex[f.id].n > 0).length;
-  return { got, total, pct: Math.round((got / total) * 100) };
+  const total = SPECIES.length;
+  const got = SPECIES.filter((f) => save.codex[f.id] && save.codex[f.id].n > 0).length;
+  const revived = PREHISTORIC.filter((f) => save.revived && save.revived[f.fossilId]).length;
+  return { got, total, pct: Math.round((got / total) * 100), revived, prehistoricTotal: PREHISTORIC.length };
 }
 
 export function nextGoal(save) {
@@ -904,4 +1113,4 @@ export function nextGoal(save) {
   return cands[0];
 }
 
-export { TUNING, FISH, PARTS, BAITS, FEEDS, BOATS, CARS, BIOMES, BIOME_IDS, RARITIES, POIS };
+export { TUNING, FISH, SPECIES, PARTS, BAITS, FEEDS, BOATS, CARS, BIOMES, BIOME_IDS, RARITIES, POIS, FOSSILS, PREHISTORIC, AQUARIUM, PREHISTORIC_TANK };

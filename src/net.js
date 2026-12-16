@@ -15,6 +15,7 @@ const STATE_MS = 140;
 const PEER_TIMEOUT_MS = 14000;
 const MAX_PLAYERS = 8;
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const PUBLIC_ROOM = 'PUBLIC';
 
 export function makePid() {
   let s = '';
@@ -213,6 +214,7 @@ export class Net {
   constructor(opts = {}) {
     this.role = null;
     this.active = false;
+    this.public = false;
     this.roomCode = '';
     this.pid = opts.pid || makePid();
     this.nick = '낚시꾼';
@@ -286,6 +288,24 @@ export class Net {
     this.active = true;
     this._emitPeers();
     return this.roomCode;
+  }
+
+  // 공용 광장 — 방 코드 없이 누구나 같은 섬에 모인다
+  async joinPublic(nick) {
+    this.role = 'guest';
+    this.public = true;
+    this.nick = (nick || '낚시꾼').slice(0, 10);
+    this.roomCode = PUBLIC_ROOM;
+    this.hostPid = '';
+    this.onStatus('공용 광장에 접속하는 중…');
+    await this._connectAll();
+    this._subscribeAll();
+    this.active = true;
+    this._sendJoin();
+    this._joinRetry = setInterval(() => { if (this.active) this._sendJoin(); }, 8000);
+    this.onStatus('공용 광장에 들어왔어요 · 같은 곳에 있는 사람이 보입니다');
+    this._emitPeers();
+    return { roomCode: this.roomCode, players: [] };
   }
 
   async join(code, nick) {

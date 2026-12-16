@@ -3,24 +3,29 @@ import * as THREE from '../vendor/three.module.js';
 import {
   SHOPS, SHOP_BY_ID, POIS, POI_BY_ID, BIOMES, CARS, BOATS, BOAT_BY_ID, FEEDS, BAITS,
   AQUARIUM, TUNING, PART_SLOTS, partOf, affinityScore, fishOf, formatGold,
+  FOSSILS, PREHISTORIC, PREHISTORIC_TANK, FOSSIL_BY_ID, prehistoricOf, aquariumLevelDef,
 } from './config.js';
 import {
   loadSave, writeSave, clearSave, defaultSave, PHASE, FishingSession,
   updateAquarium, collectAquarium, feedAquarium, addToAquarium, removeFromAquarium,
   buyPart, equipPart, buyBait, selectBait, buyFeed, buyBoat, ownsBoat, baitCount,
   sellFromBag, sellAll, addCatch, travelToPOI, visitPOI, aquariumRate, codexProgress,
+  aquariumLevel, aquariumMaxSlots, aquariumNextLevel, upgradeAquarium,
+  reviveFossil, buyPrehistoric, addToPrehistoricTank, removeFromPrehistoricTank,
+  updatePrehistoricTank, collectPrehistoricTank, feedPrehistoricTank, prehistoricTankRate,
+  fossilCount, totalFossils,
 } from './sim.js';
 import {
   buildWorld, heightAt, groundHeightAt, fishingBiomeAt, placeNameAt,
-  createTankFishManager, isWater, waterDepth, WORLD_SIZE,
+  createTankFishManager, createPrehistoricFishManager, isWater, waterDepth, WORLD_SIZE,
 } from './world.js';
 import { Player } from './player.js';
 import { Vehicle } from './vehicles.js';
 import { Net, MemoryHub } from './net.js';
 import { UI } from './ui.js';
 import { Sfx } from './audio.js';
-import { buildFish } from './models.js';
-import { buildAvatar, buildNameTag, buildCar, buildBoatModel } from './props.js';
+import { buildFish, buildFossil } from './models.js';
+import { buildAvatar, buildNameTag, buildCar, buildBoatModel, buildRodProp, poseAvatar, buildFirstPersonBody } from './props.js';
 import { RodView, makeLine, updateLine, buildBobberView } from './rod.js';
 import { FishHoldView } from './hold.js';
 import { VFX } from './vfx.js';
@@ -75,9 +80,17 @@ let bobberState = 'off';    // off | cast | wait | bite | fight | land
 let bobberFrom = new THREE.Vector3();
 let bobberTarget = new THREE.Vector3();
 let fishShow = null;
+let fossilShow = null;
 let ripple = null;
 let tankMgr = null;
 let tankLastSig = '';
+let preTankMgr = null;
+let preTankSig = '';
+let viewMode = 'fp';        // fp = 1인칭 · tp = 3인칭
+let avatar = null;          // 3인칭·탑승·1인칭 몸통에 쓰는 내 캐릭터
+let avatarRod = null;
+let avatarFish = null;
+let fpsBody = null;         // 1인칭 시점에서 내려다볼 때 보이는 몸
 let net = null;
 let netFactory = null;
 let partyStatus = '';
@@ -149,7 +162,34 @@ async function boot() {
   // 탱크 물고기
   tankMgr = createTankFishManager(world.tank);
   tankMgr.sync(save.aquarium.fish);
-  world.tank.inner.userData.update = (t) => tankMgr.update(t);
+  world.tank.inner.userData.update = (t) => tankMgr.update(t, tankDt);
+  if (world.setTankLevel) world.setTankLevel(save.aquarium.level || 1);
+
+  // 선사시대 수조 (거대 전시관)
+  if (world.preTank) {
+    preTankMgr = createPrehistoricFishManager(world.preTank);
+    preTankMgr.sync(save.prehistoricTank.fish);
+    world.preTank.inner.userData.update = (t) => preTankMgr.update(t, tankDt);
+  }
+
+  // 내 캐릭터 (3인칭·탑승·1인칭 몸통)
+  avatar = buildAvatar({ shirt: '#2f6d86', pants: '#37414d', hat: '#d8b56a' });
+  avatar.visible = false;
+  scene.add(avatar);
+  avatarRod = buildRodProp({ color: '#2f6d86' });
+  avatarRod.position.set(0.16, 0.02, 0.05);
+  avatarRod.rotation.set(0.2, 0, 0.2);
+  avatarRod.visible = false;
+  if (avatar.userData.arms && avatar.userData.arms[1]) avatar.userData.arms[1].add(avatarRod);
+  avatarFish = new THREE.Group();
+  avatarFish.position.set(0, 1.12, 0.34);
+  avatarFish.visible = false;
+  avatar.add(avatarFish);
+  // 1인칭 몸통 — 아래를 내려다볼 때 가슴·다리·발이 보인다
+  fpsBody = buildFirstPersonBody({ shirt: '#2f6d86', pants: '#37414d' });
+  fpsBody.position.set(0, 0, 0);
+  fpsBody.visible = false;
+  camera.add(fpsBody);
 
   // 차·보트
   const carDef = CARS[0];
@@ -195,6 +235,7 @@ async function boot() {
 }
 
 const tick = () => new Promise((r) => setTimeout(r, 24));
+let tankDt = 1 / 60;
 
 function cullSpawn() {
   if (player.canStandAt(player.pos.x, player.pos.z, world.colliders)) return;
@@ -264,6 +305,7 @@ function bindInputs() {
     if (k === 'e') interact();
     if (k === 'f') { if (mode === 'fishing') actionDown(); else actionDown(); }
     if (k === 'c') vehicleToggle();
+    if (k === 'v') toggleView();
     if (k === 'm') openNamed('map');
     if (k === 'b') openNamed('bag');
     if (k === 'j') openNamed('party');
@@ -282,6 +324,26 @@ function bindInputs() {
     else lastTs = 0;
   });
   window.addEventListener('pagehide', () => { rememberPos(); saveNow(); });
+
+  // iOS/iPadOS Safari: 두 번 탭(더블 탭) 확대·축소와 핀치 확대를 막는다.
+  // 버튼·입력창·시트 스크롤은 그대로 눌리도록, 게임 화면(캔버스·배경) 더블탭만 막는다.
+  let lastTapAt = 0;
+  let lastTapPos = null;
+  const interactiveTap = (target) => !!(target && target.closest
+    && target.closest('button, a, input, textarea, select, label, .btn, .icon-btn, [data-act], #joystick, #pedals, .sheet-body, #sheet-body'));
+  document.addEventListener('touchend', (e) => {
+    const target = e.target;
+    const touch = (e.changedTouches && e.changedTouches[0]) || null;
+    const now = Date.now();
+    const near = !lastTapPos || !touch || (Math.abs(touch.clientX - lastTapPos.x) < 46 && Math.abs(touch.clientY - lastTapPos.y) < 46);
+    const isDouble = now - lastTapAt < 330 && near;
+    if (isDouble && !interactiveTap(target) && e.cancelable) e.preventDefault();
+    lastTapAt = now;
+    lastTapPos = touch ? { x: touch.clientX, y: touch.clientY } : null;
+  }, { passive: false });
+  document.addEventListener('gesturestart', (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
+  document.addEventListener('gesturechange', (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
+  document.addEventListener('dblclick', (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
 }
 
 function onPointerDown(e) {
@@ -349,6 +411,7 @@ function handlers() {
     onToggleSound: toggleSound,
     onCatch: handleCatchChoice,
     onPutAway: putAwayHeldFish,
+    onView: toggleView,
     onSheetClosed: () => { saveNow(); },
     onAction: handleAction,
   };
@@ -375,6 +438,7 @@ function partyCtx() {
     ...ctx(),
     net: {
       active: !!(net && net.active), code: net ? net.roomCode : '', role: net ? net.role : '',
+      public: !!(net && net.public), link: net && net.active && !net.public ? inviteLinkFor(net.roomCode) : '',
       status: partyStatus, players: net ? [...net.peers.values()].map((p) => ({ nick: p.nick, pid: p.pid })) : [],
     },
   };
@@ -611,6 +675,29 @@ function sceneShake(v) {
   camera.userData.shake = Math.max(camera.userData.shake || 0, v);
 }
 
+function showFossilPop(fossilId) {
+  const def = FOSSIL_BY_ID[fossilId];
+  if (!def || !scene) return;
+  if (fossilShow) { scene.remove(fossilShow.group); fossilShow = null; }
+  const g = buildFossil(def, { scale: 0.55 });
+  const base = bobber && bobber.visible ? bobber.position.clone() : (player ? new THREE.Vector3(player.pos.x, player.pos.y + 1.2, player.pos.z) : new THREE.Vector3());
+  g.position.copy(base);
+  g.rotation.set(0.3, 0, 0.12);
+  scene.add(g);
+  fossilShow = { group: g, t: 0, base };
+  if (vfx) vfx.ring(base.x, 0.05, base.z, 1.4);
+}
+
+function updateFossilShow(dt) {
+  if (!fossilShow) return;
+  fossilShow.t += dt;
+  const t = fossilShow.t;
+  fossilShow.group.position.y = fossilShow.base.y + 0.4 + Math.min(1.4, t * 2.2) - Math.max(0, (t - 1.2)) * 0.8;
+  fossilShow.group.rotation.y += dt * 1.6;
+  fossilShow.group.rotation.z = 0.12 + Math.sin(t * 3) * 0.06;
+  if (t > 2.2) { scene.remove(fossilShow.group); fossilShow = null; }
+}
+
 function showFishJump(def, cm) {
   if (fishShow) { scene.remove(fishShow.group); fishShow = null; }
   const g = buildFish(def);
@@ -668,6 +755,11 @@ function handleEvents(events) {
       case 'reelStart': sfx.setReelLoop(true); break;
       case 'reelStop': sfx.setReelLoop(false); break;
       case 'land': onLand(ev); break;
+      case 'fossil':
+        ui.toast(`🦴 ${ev.name} 발견! (${ev.count}/${ev.need})`, 'good');
+        showFossilPop(ev.id);
+        sfx.upgrade();
+        break;
       case 'autoSold': ui.toast(`가방이 가득 차 자동 판매 +${formatGold(ev.value)} G`, 'warn'); sfx.coin(); break;
       case 'lost': onLost(ev); break;
       case 'retrieve': resetBobber(); break;
@@ -794,8 +886,9 @@ function holdBagFish(i) {
 /* ────────────────────────────── 상호작용 ────────────────────────────── */
 function interactables() {
   const list = [];
-  for (const s of SHOPS) list.push({ kind: 'shop', id: s.id, name: s.name, icon: s.icon, x: s.x, z: s.z, r: 9 });
+  for (const s of SHOPS) list.push({ kind: 'shop', id: s.id, name: s.name, icon: s.icon, x: s.x, z: s.z, r: s.id === 'prehistoric' ? 30 : s.id === 'fossil' ? 10 : 9 });
   list.push({ kind: 'tank', id: 'aquarium', name: '아쿠아리움 수조', icon: '🐠', x: 112, z: 40, r: 9.5 });
+  if (world && world.prePos) list.push({ kind: 'pre', id: 'prehistoric', name: '선사시대 수조', icon: '🦕', x: world.prePos.x, z: world.prePos.z, r: 30 });
   list.push({ kind: 'boats', id: 'dock', name: '보트 선착장', icon: '⛵', x: 166, z: 356, r: 34 });
   if (car) list.push({ kind: 'car', id: 'pickup', name: '낡은 픽업트럭', icon: '🚗', x: car.pos.x, z: car.pos.z, r: 5 });
   for (const [id, b] of boats) {
@@ -823,6 +916,7 @@ function interact() {
   sfx.click();
   if (it.kind === 'shop') openShop(it.id);
   else if (it.kind === 'tank') openAquarium();
+  else if (it.kind === 'pre') openPrehistoric();
   else if (it.kind === 'boats') openBoatDock();
   else if (it.kind === 'car') boardVehicle(car);
   else if (it.kind === 'boat') boardVehicle(boats.get(it.id));
@@ -838,6 +932,8 @@ function openShop(id) {
   else if (shop.kind === 'boat') ui.renderBoat(ctx());
   else if (shop.kind === 'market') ui.renderMarket(ctx());
   else if (shop.kind === 'aquarium') openAquarium();
+  else if (shop.kind === 'fossil') ui.renderFossil(ctx());
+  else if (shop.kind === 'prehistoric') openPrehistoric();
 }
 
 function openAquarium() {
@@ -930,6 +1026,8 @@ function handleAction(act, data) {
     else if (ui.sheetKind === 'boat') ui.renderBoat(ctx());
     else if (ui.sheetKind === 'market') ui.renderMarket(ctx());
     else if (ui.sheetKind === 'aquarium') ui.renderAquarium(ctx());
+    else if (ui.sheetKind === 'fossil') ui.renderFossil(ctx());
+    else if (ui.sheetKind === 'prehistoric') ui.renderPrehistoric(ctx());
     else if (ui.sheetKind === 'bag') ui.renderBag(ctx());
     else if (ui.sheetKind === 'party') ui.renderParty(partyCtx());
     else if (ui.sheetKind === 'menu') ui.renderMenu(ctx());
@@ -1011,17 +1109,67 @@ function handleAction(act, data) {
       else ui.toast('받을 수입이 아직 없어요', 'warn');
       break;
     }
-    case 'feed-aq': {
-      const r = feedAquarium(save, data.id, nowMs());
-      if (r.ok) {
-        sfx.coin();
-        ui.toast(`먹이를 줬어요 · 포만감 ${Math.round(r.fullness)}% · ${r.grew}마리 성장`, 'good');
-        spawnFeedAnim();
-        syncTank(true);
-        saveNow(); ref();
-      } else ui.toast(r.reason === 'empty' ? '수조에 물고기가 없어요' : '먹이가 없어요. 사료 상점에서 사세요', 'warn');
+    case 'feed-aq':
+    case 'sprinkle-aq': {
+      sprinkleTank(data.id || 'normal');
       break;
     }
+    case 'sprinkle-pre': {
+      sprinklePreTank(data.id || 'normal');
+      break;
+    }
+    case 'upgrade-aquarium': {
+      const r = upgradeAquarium(save);
+      if (r.ok) {
+        sfx.upgrade(); ui.setGold(save.gold, true);
+        ui.toast(`${r.def.name}! 이제 ${r.def.cap}마리까지 전시할 수 있어요`, 'good');
+        syncTank(true); saveNow(); ref();
+      } else if (r.reason === 'gold') ui.toast(`골드가 ${formatGold(r.need)} G 부족해요`, 'bad');
+      else ui.toast('이미 최고 레벨이에요', 'warn');
+      break;
+    }
+    case 'revive-fossil': {
+      const r = reviveFossil(save, data.id);
+      if (r.ok) {
+        sfx.upgrade();
+        ui.toast(`🦴 ${r.animal ? r.animal.name : r.fossil.short} 부활! 교환소에서 골드로 구매할 수 있어요`, 'good');
+        saveNow(); ref();
+      } else if (r.reason === 'fossils') ui.toast(`화석이 ${r.need - r.have}개 더 필요해요`, 'warn');
+      else if (r.reason === 'already') ui.toast('이미 부활시킨 화석이에요', 'warn');
+      break;
+    }
+    case 'buy-prehistoric': {
+      const r = buyPrehistoric(save, data.id, nowMs());
+      if (r.ok) {
+        sfx.upgrade(); ui.setGold(save.gold, true);
+        ui.toast(`🦕 ${r.animal.name} 구매! 선사시대 수조에 넣어 보세요`, 'good');
+        saveNow(); ref();
+      } else if (r.reason === 'gold') ui.toast(`골드가 ${formatGold(r.need)} G 부족해요`, 'bad');
+      else if (r.reason === 'locked') ui.toast('먼저 화석 10개로 부활시켜야 해요', 'warn');
+      else ui.toast('이미 보유한 동물이에요', 'warn');
+      break;
+    }
+    case 'prehistoric-add': {
+      const r = addToPrehistoricTank(save, data.id, nowMs());
+      if (r.ok) {
+        syncPreTank(true); sfx.upgrade();
+        ui.toast(`${r.animal.name}을(를) 선사시대 수조에 넣었어요`, 'good');
+        saveNow(); openPrehistoric();
+      } else ui.toast(r.reason === 'full' ? '수조가 가득 찼어요' : '넣지 못했어요', 'warn');
+      break;
+    }
+    case 'prehistoric-remove': {
+      const r = removeFromPrehistoricTank(save, Number(data.i));
+      if (r.ok) { syncPreTank(true); ui.toast('보관함으로 옮겼어요', 'good'); saveNow(); openPrehistoric(); }
+      break;
+    }
+    case 'collect-pre': {
+      const r = collectPrehistoricTank(save, nowMs());
+      if (r.ok) { sfx.coin(); ui.setGold(save.gold, true); ui.toast(`전시관 수입 +${formatGold(r.gold)} G`, 'good'); saveNow(); ref(); }
+      else ui.toast('받을 수입이 아직 없어요', 'warn');
+      break;
+    }
+    case 'view-toggle': setViewMode(viewMode === 'fp' ? 'tp' : 'fp'); break;
     case 'travel': {
       const r = travelToPOI(save, data.id, nowMs());
       if (r.ok) {
@@ -1046,6 +1194,7 @@ function handleAction(act, data) {
     case 'hold-bag': holdBagFish(Number(data.i)); break;
     case 'put-away': putAwayHeldFish(); break;
     case 'party-host': startPartyHost(); break;
+    case 'party-public': startPartyPublic(); break;
     case 'party-join': startPartyJoin(); break;
     case 'party-copy': copyInvite(); break;
     case 'party-leave': leaveParty(); break;
@@ -1075,6 +1224,7 @@ function handleAction(act, data) {
       ui.closeSheet();
       ui.setGold(save.gold); ui.setBagCount(0); ui.setSound(true);
       syncTank(true);
+      syncPreTank(true);
       for (const [id, v] of boats) v.model.visible = ownsBoat(save, id);
       ui.toast('새로운 낚시를 시작합니다 🏝️', 'good');
       saveNow();
@@ -1086,25 +1236,72 @@ function handleAction(act, data) {
 
 function syncTank(force = false) {
   if (!tankMgr) return;
-  const sig = save.aquarium.fish.map((f) => f.id + f.cm.toFixed(1)).join('|');
+  const sig = save.aquarium.fish.map((f) => f.id + f.cm.toFixed(1)).join('|') + '|L' + (save.aquarium.level || 1);
   if (!force && sig === tankLastSig) return;
   tankLastSig = sig;
   tankMgr.sync(save.aquarium.fish);
+  if (world && world.setTankLevel) world.setTankLevel(save.aquarium.level || 1);
 }
 
-function spawnFeedAnim() {
-  if (!world || !world.tank) return;
-  const pos = world.tank.group.position;
-  for (let i = 0; i < 14; i++) {
-    const flake = new THREE.Mesh(new THREE.SphereGeometry(0.05, 5, 4), new THREE.MeshBasicMaterial({ color: 0xffd38a }));
-    flake.position.set(pos.x + (Math.random() - 0.5) * 8, pos.y + 6.2, pos.z + (Math.random() - 0.5) * 3);
-    scene.add(flake);
-    const vy = 1 + Math.random();
-    flake.userData.drift = { vy, t: 0 };
-    feedFlakes.push(flake);
-  }
+function syncPreTank(force = false) {
+  if (!preTankMgr) return;
+  const sig = save.prehistoricTank.fish.map((f) => f.id + f.cm.toFixed(0)).join('|');
+  if (!force && sig === preTankSig) return;
+  preTankSig = sig;
+  preTankMgr.sync(save.prehistoricTank.fish);
 }
-const feedFlakes = [];
+
+// 사료를 뿌리고 물고기들이 와서 받아먹는 연출
+function sprinkleTank(feedId = 'normal') {
+  const r = feedAquarium(save, feedId, nowMs());
+  if (!r.ok) {
+    ui.toast(r.reason === 'empty' ? '수조에 물고기가 없어요' : '먹이가 없어요. 사료 상점에서 사세요', 'warn');
+    return false;
+  }
+  if (tankMgr) tankMgr.sprinkle(feedId);
+  syncTank(true);
+  ui.closeSheet();
+  sfx.coin();
+  ui.toast(`🌾 사료를 뿌렸어요 · 포만감 ${Math.round(r.fullness)}% · ${r.grew}마리 성장`, 'good');
+  saveNow();
+  return true;
+}
+
+function sprinklePreTank(feedId = 'normal') {
+  const r = feedPrehistoricTank(save, feedId, nowMs());
+  if (!r.ok) {
+    ui.toast(r.reason === 'empty' ? '수조에 동물이 없어요' : '먹이가 없어요', 'warn');
+    return false;
+  }
+  if (preTankMgr) preTankMgr.sprinkle(feedId);
+  syncPreTank(true);
+  ui.closeSheet();
+  sfx.coin();
+  ui.toast(`🦴 거대한 사료를 뿌렸어요 · 포만감 ${Math.round(r.fullness)}%`, 'good');
+  saveNow();
+  return true;
+}
+
+function openPrehistoric() {
+  updatePrehistoricTank(save, nowMs());
+  syncPreTank();
+  ui.renderPrehistoric(ctx());
+}
+
+// 1인칭 ↔ 3인칭
+function setViewMode(next) {
+  viewMode = next || (viewMode === 'fp' ? 'tp' : 'fp');
+  if (ui.setView) ui.setView(viewMode);
+  if (avatar) avatar.visible = viewMode === 'tp';
+  if (fpsBody) fpsBody.visible = viewMode === 'fp';
+  ui.toast(viewMode === 'tp' ? '3인칭 시점 — 내 캐릭터가 보여요' : '1인칭 시점', 'good');
+  sfx.click();
+}
+
+function toggleView() {
+  if (ui.isSheetOpen() || catchOpen) return;
+  setViewMode(viewMode === 'fp' ? 'tp' : 'fp');
+}
 
 /* ────────────────────────────── 같이하기 ────────────────────────────── */
 function makeNet() {
@@ -1163,6 +1360,30 @@ async function startPartyJoin() {
   }
 }
 
+async function startPartyPublic() {
+  const nick = readNick();
+  save.nick = nick; saveNow();
+  if (net && net.active) net.stop();
+  net = makeNet();
+  partyStatus = '공용 광장에 들어가는 중…';
+  ui.renderParty(partyCtx());
+  try {
+    await net.joinPublic(nick);
+    partyStatus = '공용 광장에 들어왔어요!';
+    ui.toast('공용 광장에 들어왔어요 — 같은 섬의 사람들이 보여요', 'good');
+    ui.renderParty(partyCtx());
+    saveNow();
+  } catch (e) {
+    partyStatus = e.message;
+    ui.toast(e.message, 'bad');
+    ui.renderParty(partyCtx());
+  }
+}
+
+function inviteLinkFor(code) {
+  try { return `${location.origin}${location.pathname}?room=${encodeURIComponent(code)}`; } catch (e) { return code || ''; }
+}
+
 function readNick() {
   const el = document.querySelector('#nick-input');
   const v = el && el.value ? el.value.trim().slice(0, 10) : save.nick;
@@ -1207,6 +1428,7 @@ function syncRemotePeers(peers) {
       r.mode = p.state.mode || 'foot';
       r.fishing = !!p.state.fish;
       r.holdId = p.state.hold || null;
+      r.running = !!p.state.run;
       r.hasState = true;
     }
   }
@@ -1237,43 +1459,76 @@ function createRemote(pid, nick) {
   const hue = parseInt(pid.slice(0, 4), 36) % 360 || 200;
   const shirt = `hsl(${hue}, 55%, 45%)`;
   const avatar = buildAvatar({ shirt, pants: '#3a3f4a', hat: null });
+  avatar.rotation.y = Math.PI;
   group.add(avatar);
+  const rodProp = buildRodProp({ color: shirt });
+  rodProp.visible = false;
+  if (avatar.userData.arms && avatar.userData.arms[1]) avatar.userData.arms[1].add(rodProp);
   const tag = buildNameTag(nick || '낚시꾼');
   group.add(tag);
   const carModel = buildCar('pickup');
   carModel.visible = false;
-  carModel.scale.setScalar(1);
   group.add(carModel);
   const boatModel = buildBoatModel('fisher');
   boatModel.visible = false;
   group.add(boatModel);
   // 친구가 들고 있는 물고기 (가슴 앞에 살짝 보이게)
   const heldGroup = new THREE.Group();
-  heldGroup.position.set(0, 1.16, 0.38);
+  heldGroup.position.set(0, 1.12, 0.34);
   heldGroup.visible = false;
-  group.add(heldGroup);
+  avatar.add(heldGroup);
   group.position.set(0, 0, 0);
   scene.add(group);
-  return { pid, nick, group, avatar, tag, carModel, boatModel, heldGroup, holdId: null, holdShown: null, target: new THREE.Vector3(), yawTarget: 0, mode: 'foot', fishing: false, hasState: false };
+  return {
+    pid, nick, group, avatar, tag, carModel, boatModel, heldGroup, rodProp,
+    holdId: null, holdShown: null, target: new THREE.Vector3(), lastPos: new THREE.Vector3(),
+    yawTarget: 0, mode: 'foot', fishing: false, hasState: false, walking: 0, running: false,
+  };
 }
 
 function updateRemotes(dt) {
   for (const r of remotes.values()) {
     if (!r.hasState) continue;
     const k = Math.min(1, dt * 8);
+    r.lastPos.copy(r.group.position);
     r.group.position.lerp(r.target, k);
+    const moved = r.lastPos.distanceTo(r.group.position);
     const dy = ((r.yawTarget - r.group.rotation.y + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
     r.group.rotation.y += dy * k;
     const inCar = r.mode === 'car';
     const inBoat = r.mode === 'boat';
-    r.avatar.visible = !inCar && !inBoat;
     r.carModel.visible = inCar;
     r.boatModel.visible = inBoat;
-    r.tag.position.y = inCar ? 2.6 : inBoat ? 3.2 : 2.15;
-    if (r.avatar.visible) {
-      r.avatar.rotation.y = r.fishing ? Math.PI : 0;
-      r.avatar.position.y = r.fishing ? 0.02 : 0;
+    r.tag.position.y = inCar ? 2.9 : inBoat ? 3.2 : 2.15;
+    const vehicle = inCar ? r.carModel : inBoat ? r.boatModel : null;
+    if (vehicle) {
+      // 차·보트 좌석에 앉힌 모습
+      if (r.avatar.parent !== vehicle) {
+        vehicle.add(r.avatar);
+        r.avatar.position.set(0, inBoat ? 0.52 : 0.46, inBoat ? -0.9 : 0.15);
+        r.avatar.rotation.set(0, 0, 0);
+      }
+      r.avatar.visible = true;
+      poseAvatar(r.avatar, performance.now() / 1000, { seated: true });
+      r.rodProp.visible = false;
+      r.heldGroup.visible = false;
+      continue;
     }
+    if (r.avatar.parent !== r.group) {
+      r.group.add(r.avatar);
+      r.avatar.position.set(0, 0, 0);
+      r.avatar.rotation.set(0, Math.PI, 0);
+    }
+    r.avatar.visible = true;
+    const walkNow = moved > 0.004 ? Math.min(1, moved / Math.max(0.0001, dt) / 4.5) : 0;
+    r.walking += (walkNow - r.walking) * Math.min(1, dt * 6);
+    poseAvatar(r.avatar, performance.now() / 1000, {
+      walk: r.walking,
+      run: r.running,
+      fishing: r.fishing,
+      hold: !!r.holdId,
+    });
+    r.rodProp.visible = r.fishing;
     // 들고 있는 물고기 모델 교체·표시
     if (r.holdShown !== r.holdId) {
       r.holdShown = r.holdId;
@@ -1286,7 +1541,7 @@ function updateRemotes(dt) {
         r.heldGroup.add(g);
       }
     }
-    r.heldGroup.visible = !!r.holdId && r.avatar.visible;
+    r.heldGroup.visible = !!r.holdId;
   }
 }
 
@@ -1372,6 +1627,7 @@ function frame(ts) {
   lastTs = ts;
   if (paused || !scene) return;
   const t = ts / 1000;
+  tankDt = dt;
 
   const { mx, my } = axis();
   input.moveX = mx; input.moveY = my;
@@ -1381,7 +1637,7 @@ function frame(ts) {
     player.update(dt, input, world.colliders);
     input.lookX = 0; input.lookY = 0;
     input.jump = false;
-    player.applyCamera(camera);
+    applyCameraWithView();
     if (player.moving) save.stats.distance += player.speedNow * dt;
     rememberPos();
   } else if ((mode === 'car' || mode === 'boat') && riding) {
@@ -1405,7 +1661,7 @@ function frame(ts) {
       camera.position.set(riding.pos.x, riding.pos.y + 1.65, riding.pos.z);
       camera.rotation.set(player.pitch, player.yaw, 0, 'YXZ');
     } else {
-      player.applyCamera(camera);
+      applyCameraWithView();
     }
     input.lookX = 0; input.lookY = 0;
   }
@@ -1435,12 +1691,13 @@ function frame(ts) {
   }
   world.update(dt, t, riding ? riding.pos : (player ? player.pos : null), camera.position);
   updateFishShow(dt);
+  updateFossilShow(dt);
+  updateAvatar(dt, t);
   if (hold) hold.update(dt, t);
   if (dbgFish) {
     if (dbgFish.userData.update) dbgFish.userData.update(t);
   }
   updateRemotes(dt);
-  updateFlakes(dt);
 
   // 낚싯대 자세·낚싯줄
   if (rod) {
@@ -1451,7 +1708,7 @@ function frame(ts) {
       tension: session ? session.tension : 0,
       reelOn: session ? session.reelOn : false,
       moving: !!player && player.moving,
-      holding: !!(hold && hold.holding),
+      holding: !!(hold && hold.holding) || viewMode === 'tp',
     });
   }
 
@@ -1499,13 +1756,13 @@ function frame(ts) {
     near = findNear();
     if (mode === 'foot' && near) {
       const key = isTouch ? '✋' : 'E';
-      ui.setPrompt(`${near.name} · ${near.kind === 'shop' ? '열기' : near.kind === 'car' || near.kind === 'boat' ? '타기' : near.kind === 'tank' ? '수조 보기' : '보트 고르기'}`, key);
+      ui.setPrompt(`${near.name} · ${near.kind === 'shop' ? '열기' : near.kind === 'car' || near.kind === 'boat' ? '타기' : near.kind === 'tank' ? '수조 보기' : near.kind === 'pre' ? '전시관 보기' : '보트 고르기'}`, key);
     } else if (!ui.isSheetOpen()) ui.setPrompt(null);
   }
   minimapTimer += dt;
   if (minimapTimer > 0.35) { minimapTimer = 0; drawMinimap(); }
   aquaTimer += dt;
-  if (aquaTimer > 2) { aquaTimer = 0; updateAquarium(save, nowMs()); syncTank(); }
+  if (aquaTimer > 2) { aquaTimer = 0; updateAquarium(save, nowMs()); updatePrehistoricTank(save, nowMs()); syncTank(); syncPreTank(); }
 
   // 네트워크
   if (net && net.active) {
@@ -1515,7 +1772,10 @@ function frame(ts) {
       yaw: +(riding ? riding.yaw : player.yaw).toFixed(3), mode,
       fish: mode === 'fishing' && session ? session.phase : null,
       riding: riding ? riding.id : null,
+      rideKind: riding ? riding.kind : null,
       hold: heldFish ? heldFish.id : null,
+      run: !!player && player.running && player.moving,
+      view: viewMode,
     });
     net.tick(dt);
   }
@@ -1526,16 +1786,83 @@ function frame(ts) {
   if (saveTimer > 15) { saveTimer = 0; rememberPos(); writeSave(typeof localStorage !== 'undefined' ? localStorage : null, save); }
 }
 
-function updateFlakes(dt) {
-  for (let i = feedFlakes.length - 1; i >= 0; i--) {
-    const f = feedFlakes[i];
-    f.position.y -= dt * 1.2;
-    f.rotation.x += dt * 3;
-    if (f.position.y < world.tank.group.position.y + 2.0) {
-      scene.remove(f);
-      feedFlakes.splice(i, 1);
+// 내 캐릭터 — 3인칭·탑승석·낚시 자세
+function updateAvatar(dt, t) {
+  if (!avatar || !player) return;
+  const inVehicle = (mode === 'car' || mode === 'boat') && riding;
+  if (inVehicle) {
+    const model = riding.model;
+    if (model && avatar.parent !== model) {
+      model.add(avatar);
+      const boat = riding.kind === 'boat';
+      avatar.position.set(0, boat ? 0.52 : 0.46, boat ? -0.9 : 0.15);
+      avatar.rotation.set(0, 0, 0);
     }
+    avatar.visible = true;
+    poseAvatar(avatar, t, { seated: true });
+  } else {
+    if (avatar.parent !== scene) scene.add(avatar);
+    avatar.visible = viewMode === 'tp';
+    avatar.position.set(player.pos.x, player.pos.y, player.pos.z);
+    avatar.rotation.y = player.yaw + Math.PI;
+    poseAvatar(avatar, t, {
+      walk: player.moving ? (player.running ? 1 : 0.6) : 0,
+      run: player.running,
+      fishing: mode === 'fishing',
+      casting: !!(session && session.phase === PHASE.CHARGE),
+      hold: !!(hold && hold.holding),
+    });
   }
+  if (avatarRod) avatarRod.visible = mode === 'fishing';
+  // 들고 있는 물고기를 3인칭에서도 손에 쥐여 준다
+  if (avatarFish) {
+    const want = viewMode === 'tp' && heldFish ? heldFish.id : null;
+    if (avatarFish.userData.id !== want) {
+      avatarFish.userData.id = want;
+      while (avatarFish.children.length) avatarFish.remove(avatarFish.children[0]);
+      const def = want ? fishOf(want) : null;
+      if (def) {
+        const g = buildFish(def);
+        g.scale.setScalar(0.45);
+        g.rotation.y = Math.PI / 2;
+        avatarFish.add(g);
+      }
+    }
+    avatarFish.visible = !!want;
+  }
+  if (fpsBody) {
+    fpsBody.visible = viewMode === 'fp' && !(hold && hold.holding) && !inVehicle && player.pitch < -0.32;
+    fpsBody.position.y = Math.sin(player.bobPhase) * 0.012 * player.bobAmp;
+  }
+}
+
+function applyCameraWithView() {
+  if (!player) return;
+  if (viewMode !== 'tp') { player.applyCamera(camera); return; }
+  const pitch = Math.max(-1.1, Math.min(0.9, player.pitch));
+  const tx = player.pos.x, ty = player.camY - 0.1, tz = player.pos.z;
+  const bx = Math.sin(player.yaw), bz = Math.cos(player.yaw);
+  // 건물·나무에 파묻히지 않게 뒤쪽으로 물러설 거리를 줄여 간다
+  let d = 4.6;
+  const colliders = (world && world.colliders) || [];
+  for (let s = 1.0; s <= 5.0; s += 0.35) {
+    const px = tx + bx * s * Math.cos(pitch);
+    const pz = tz + bz * s * Math.cos(pitch);
+    let blocked = false;
+    for (const c of colliders) {
+      if (Math.hypot(px - c.x, pz - c.z) < (c.r || 1) + 0.5) { blocked = true; break; }
+    }
+    if (blocked) { d = Math.max(1.0, s - 0.35); break; }
+    d = s;
+  }
+  const back = Math.cos(pitch) * d;
+  const cx = tx + bx * back;
+  const cz = tz + bz * back;
+  const cy = ty + 0.35 - Math.sin(pitch) * d * 0.92;
+  let groundY = 0;
+  try { groundY = groundHeightAt(cx, cz); } catch (e) { groundY = -10; }
+  camera.position.set(cx, Math.max(cy, groundY + 0.6), cz);
+  camera.lookAt(tx, ty + 0.1, tz);
 }
 
 /* ────────────────────────────── 디버그/테스트 ────────────────────────────── */
@@ -1581,11 +1908,28 @@ if (typeof window !== 'undefined') {
     get errors() { return bootErrors.slice(); },
     get tank() { return tankMgr; },
     get hold() { return hold; },
+    get avatar() { return avatar; },
+    get fpsBody() { return fpsBody; },
+    get viewMode() { return viewMode; },
     holdBag(i) { holdBagFish(Number(i)); },
     putAway() { putAwayHeldFish(); },
     get mode() { return mode; },
     get session() { return session; },
     get net() { return net; },
+    debugPeer(nick = '친구', x = 34, z = 48, mode = 'foot', extra = {}) {
+      const pid = 'TESTPEER';
+      let r = remotes.get(pid);
+      if (!r) { r = createRemote(pid, nick); remotes.set(pid, r); }
+      r.hasState = true;
+      r.target.set(x, extra.y || groundHeightAt(x, z), z);
+      r.yawTarget = extra.yaw || 0;
+      r.mode = mode;
+      r.fishing = !!extra.fishing;
+      r.holdId = extra.hold || null;
+      r.running = !!extra.run;
+      r.group.position.copy(r.target);
+      return true;
+    },
     get remotes() { return remotes; },
     get car() { return car; },
     boats,
@@ -1685,6 +2029,14 @@ if (typeof window !== 'undefined') {
     updateAquarium: () => updateAquarium(save, nowMs()),
     aquariumRate: () => aquariumRate(save),
     syncTank,
+    syncPreTank,
+    get preTank() { return preTankMgr; },
+    sprinkleTank,
+    sprinklePreTank,
+    setViewMode,
+    openFossil: () => ui.renderFossil(ctx()),
+    openPrehistoric,
+    get viewModeOf() { return viewMode; },
     version: '2.0.0',
   };
 }
