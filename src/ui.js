@@ -5,6 +5,7 @@ import {
   BAITS, FEEDS, BOATS, CARS, POIS, AQUARIUM, MAX_AQUARIUM_LEVEL, PREHISTORIC_TANK,
   FOSSILS, PREHISTORIC, fishOfBiome, partOf, partAffinity, aquariumLevelDef,
   affinityScore, formatGold, equippedParts, rodCapacity,
+  PORTAL_PARTS, PORTAL_NEED, PORTAL_PART_BY_ID, REALM2, REALM2_POIS,
 } from './config.js';
 import {
   bagValue, codexProgress, aquariumRate, aquariumValue, aquariumCapacity,
@@ -379,6 +380,7 @@ export class UI {
       if (part.power) s.push(`캐스팅 <b>+${Math.round(part.power * 100)}%</b>`);
       if (part.big) s.push(`대어 <b>+${Math.round(part.big * 100)}%</b>`);
       if (part.maxKg) s.push(`버팀 <b>${part.maxKg >= 1000 ? (part.maxKg / 1000) + '톤' : part.maxKg + 'kg'}</b>`);
+      if (part.fossilBoost) s.push(`화석 <b>×${part.fossilBoost.toFixed(1)}</b>`);
     } else if (part.slot === 'reel') {
       s.push(`감기 <b>×${part.speed.toFixed(2)}</b>`);
       s.push(`장력 제어 <b>${Math.round(part.control * 100)}%</b>`);
@@ -404,7 +406,7 @@ export class UI {
     const eq = equippedParts(save);
     const cap = rodCapacity(eq.rod, eq.line);
     const capLabel = cap >= 1000 ? `${(cap / 1000).toFixed(cap >= 10000 ? 0 : 1)}톤` : `${Math.round(cap)}kg`;
-    const list = partsOfSlot(slot).map((p) => {
+    const list = partsOfSlot(slot).slice().sort((a, b) => a.tier - b.tier).map((p) => {
       const owned = ownsPart(save, p.id);
       const equipped = save.equipped[p.slot] === p.id;
       const can = save.gold >= p.cost;
@@ -414,10 +416,10 @@ export class UI {
         : owned
           ? `<button class="btn primary" data-act="equip-part" data-id="${p.id}">장착</button>`
           : `<button class="btn gold" data-act="buy-part" data-id="${p.id}" ${can ? '' : 'disabled'}>구매</button>`;
-      return `<div class="card ${owned ? 'owned' : ''} ${equipped ? 'equipped' : ''}">
+      return `<div class="card ${owned ? 'owned' : ''} ${equipped ? 'equipped' : ''} ${p.tier >= 7 ? 'top-tier' : ''} ${p.tier >= 11 ? 'tier-max' : ''}">
         <div class="card-head">
-          <div class="card-icon">${PART_SLOTS.find((s) => s.id === p.slot).icon}</div>
-          <div class="card-title"><b>${esc(p.name)}</b><small>${p.tier}등급 · ${esc(p.desc)}</small></div>
+          <div class="card-icon">${p.fossilBoost ? '🦴' : PART_SLOTS.find((s) => s.id === p.slot).icon}</div>
+          <div class="card-title"><b>${esc(p.name)}</b><small>${p.tier}등급${p.fossilBoost ? ' · 화석 전용' : ''} · ${esc(p.desc)}</small></div>
           ${aff}
         </div>
         <div class="card-stats">${this.statLine(p)}</div>
@@ -549,6 +551,11 @@ export class UI {
   renderBag(ctx) {
     this.ctx = ctx;
     const { save } = ctx;
+    const portal = ctx.portal || { owned: 0, need: PORTAL_NEED, parts: [], unlocked: false };
+    const portalRows = PORTAL_PARTS.map((p) => {
+      const got = portal.parts && portal.parts.find((x) => x.id === p.id) ? portal.parts.find((x) => x.id === p.id).got : false;
+      return `<span class="portal-chip ${got ? 'on' : ''}" style="--pcolor:${p.color}">${got ? p.icon : '❔'} ${p.name}</span>`;
+    }).join('');
     const rows = save.bag.map((it, i) => {
       const def = FISH.find((f) => f.id === it.id);
       const rar = RARITIES[it.rarity] || RARITIES.common;
@@ -567,8 +574,45 @@ export class UI {
         <div class="stat"><b>${aq}/${AQUARIUM.capacity}</b><small>수조</small></div>
       </div>
       <div class="note">물고기는 <b style="color:#fff">물고기 판매대</b>에서 팔 수 있고, <b style="color:#fff">아쿠아리움</b> 수조에 넣어 기를 수 있어요.</div>
+      <div class="card ${portal.unlocked ? 'top-tier' : ''}">
+        <div class="card-head"><div class="card-icon">🌀</div>
+          <div class="card-title"><b>2세계 포탈 · 차원 부품 ${portal.owned}/${portal.need}</b><small>${portal.unlocked ? '포탈이 열렸어요 — 섬 마을 동쪽 포탈로 들어가세요' : '낚시를 하다 보면 차원 부품이 함께 올라와요'}</small></div>
+        </div>
+        <div class="portal-chips">${portalRows}</div>
+      </div>
       <div class="grid" style="grid-template-columns:1fr">${rows || '<div class="empty">가방이 비어 있어요.<br>낚시해서 물고기를 잡아 보세요!</div>'}</div>
     `, '가방은 판매대에서 팔거나 아쿠아리움에 넣을 수 있어요');
+  }
+
+  /* ── 2세계 포탈 ── */
+  renderPortal(ctx) {
+    this.ctx = ctx;
+    const portal = ctx.portal || { owned: 0, need: PORTAL_NEED, parts: [], unlocked: false };
+    const inRealm2 = ctx.realm === 'realm2';
+    const rows = PORTAL_PARTS.map((p) => {
+      const got = portal.parts && portal.parts.find((x) => x.id === p.id) ? portal.parts.find((x) => x.id === p.id).got : false;
+      return `<div class="card ${got ? 'owned' : ''}" style="border-color:${got ? p.color + '88' : 'var(--line)'}">
+        <div class="card-head"><div class="card-icon">${got ? p.icon : '❔'}</div>
+          <div class="card-title"><b style="color:${got ? p.color : '#8fa4b0'}">${got ? p.name : '???'}</b><small>${got ? esc(p.desc) : '아직 건지지 못한 차원 부품'}</small></div>
+          <span class="aff ${got ? 'good' : ''}">${got ? '획득' : '미획득'}</span>
+        </div>
+      </div>`;
+    }).join('');
+    const action = inRealm2
+      ? '<button class="btn primary" data-act="return-island">🏝️ 1세계로 돌아가기</button>'
+      : (portal.unlocked
+        ? '<button class="btn primary" data-act="enter-realm2" style="font-size:16px">🌀 2세계로 들어가기</button>'
+        : `<button class="btn" disabled>부품 ${portal.need - portal.owned}개 더 필요해요</button>`);
+    this.openSheet('portal', inRealm2 ? '🌀 1세계 귀환 포탈' : '🌀 2세계 포탈', `
+      <div class="card hero"><div class="card-head"><div class="card-icon">🌀</div>
+        <div class="card-title"><b>${inRealm2 ? '이계의 포탈 — 1세계로 돌아갈 수 있어요' : (portal.unlocked ? '포탈이 활성화되었습니다' : '잠겨 있는 차원문')}</b>
+        <small>${inRealm2 ? '들어가면 섬 마을 동쪽 포탈로 돌아갑니다' : '차원 부품 3개를 모으면 용암·핏물·전설이 흐르는 2세계가 열립니다'}</small></div>
+        <span class="aff">${portal.owned}/${portal.need}</span>
+      </div></div>
+      <div class="grid" style="grid-template-columns:1fr">${rows}</div>
+      <div class="note">2세계에서는 <b style="color:#fff">모든 지역 상성(로드 등급 7~10)</b>이 유리하고, 일반 어종보다 훨씬 비싼 물고기가 잡힙니다. 잡은 물고기는 1세계의 판매대·아쿠아리움에서 그대로 팔거나 전시할 수 있어요.</div>
+      <div class="row-btns" style="justify-content:center">${action}</div>
+    `, '차원 부품 3개로 2세계를 여세요');
   }
 
   renderAquarium(ctx) {
@@ -727,7 +771,7 @@ export class UI {
           <span class="bv" style="color:${rar.color}">${f.maxKg >= 1000 ? (f.maxKg / 1000) + 't' : f.maxKg + 'kg'}</span>
         </div>`;
       }).join('');
-      return `<div class="sect"><span>${b.icon} ${b.name}</span><span>${fishOfBiome(bid).filter((f) => save.codex[f.id] && save.codex[f.id].n > 0).length}/${fishOfBiome(bid).length}</span></div>
+      return `<div class="sect"><span>${b.icon} ${b.name}${b.realm === 'realm2' ? ' · 2세계' : ''}</span><span>${fishOfBiome(bid).filter((f) => save.codex[f.id] && save.codex[f.id].n > 0).length}/${fishOfBiome(bid).length}</span></div>
         <div class="tank-fish">${list}</div>`;
     }).join('');
     const preSection = (() => {
@@ -761,18 +805,27 @@ export class UI {
     this.ctx = ctx;
     const { save } = ctx;
     const here = save.pos;
-    const buttons = POIS.map((p) => {
+    const list = ctx.pois || POIS;
+    const r2 = ctx.realm === 'realm2';
+    const buttons = list.map((p) => {
       const d = Math.round(Math.hypot(p.x - here.x, p.z - here.z));
       return `<button class="poi-btn" data-act="travel" data-id="${p.id}">
         <span>${p.icon}</span><span>${esc(p.name)}<small>${d}m · 빠른 이동</small></span>
       </button>`;
     }).join('');
-    this.openSheet('map', '🗺️ 섬 지도', `
+    const portal = ctx.portal || { owned: 0, need: PORTAL_NEED, unlocked: false };
+    const portalBtn = r2
+      ? '<button class="btn primary" data-act="return-island">🌀 1세계로 귀환</button>'
+      : `<button class="btn ${portal.unlocked ? 'primary' : 'ghost'}" data-act="enter-realm2" ${portal.unlocked ? '' : 'disabled'}>🌀 2세계 포탈 ${portal.unlocked ? '· 들어가기' : `· 부품 ${portal.owned}/${portal.need}`}</button>`;
+    this.openSheet('map', r2 ? '🗺️ 2세계 지도' : '🗺️ 섬 지도', `
       <div class="map-wrap"><canvas id="map-canvas" width="512" height="512"></canvas></div>
-      <div class="sect"><span>빠른 이동</span><span>가까운 곳부터</span></div>
+      <div class="sect"><span>빠른 이동</span><span>${r2 ? '이계의 바다' : '가까운 곳부터'}</span></div>
       <div class="poi-grid">${buttons}</div>
-      <div class="note">지도를 누르지 않아도, 이정표와 가로등을 따라 걸어가거나 차·보트를 몰아 이동할 수 있어요.</div>
-    `, '이정표를 따라 걸어가거나 빠른 이동을 쓰세요');
+      <div class="row-btns" style="justify-content:center">${portalBtn}</div>
+      <div class="note">${r2
+    ? '2세계에서는 <b style="color:#fff">용암 · 핏물호수 · 전설의강</b>에서만 낚시가 됩니다. 귀환 포탈로 언제든 1세계로 돌아갈 수 있어요.'
+    : '지도를 누르지 않아도, 이정표와 가로등을 따라 걸어가거나 차·보트를 몰아 이동할 수 있어요.'}</div>
+    `, r2 ? '귀환 포탈로 1세계로 돌아갈 수 있어요' : '이정표를 따라 걸어가거나 빠른 이동을 쓰세요');
     if (typeof ctx.drawMap === 'function') {
       const cv = $('#map-canvas', this.el.sheetBody);
       if (cv) ctx.drawMap(cv, ctx);
@@ -872,7 +925,7 @@ export class UI {
       <div class="card"><div class="card-head"><div class="card-icon">🧹</div><div class="card-title"><b>모든 기록 지우기</b><small>골드·도감·가방·수조가 초기화됩니다</small></div></div>
         <div class="row-btns" style="justify-content:flex-end"><button class="btn ghost" data-act="reset">두 번 눌러 초기화</button></div>
       </div>
-      <div class="note" style="text-align:center;margin-top:16px">🏝️ 낚시의 섬 v2.1 · 84종(선사시대 5종 포함)의 물고기 · 5개 바이옴 · 화석·선사시대 수조</div>
+      <div class="note" style="text-align:center;margin-top:16px">🏝️ 낚시의 섬 v2.2 · 99종(2세계 15종 · 선사시대 5종 포함)의 물고기 · 9개 지역 · 2세계 포탈</div>
     `);
   }
 }

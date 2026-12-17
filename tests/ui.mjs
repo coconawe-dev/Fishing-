@@ -24,7 +24,7 @@ globalThis.Node = dom.window.Node;
 
 const { UI } = await import('../src/ui.js');
 const { defaultSave, addCatch, PHASE, aquariumMaxSlots } = await import('../src/sim.js');
-const { FISH, BIOMES, PARTS, BOATS, BAITS, FEEDS, SHOPS, FOSSILS, PREHISTORIC, AQUARIUM } = await import('../src/config.js');
+const { FISH, BIOMES, PARTS, BOATS, BAITS, FEEDS, SHOPS, FOSSILS, PREHISTORIC, AQUARIUM, POIS, REALM2_POIS, PORTAL_PARTS } = await import('../src/config.js');
 
 let pass = 0;
 const fails = [];
@@ -154,7 +154,20 @@ check($('#sheet-title').textContent.includes('낚싯대 상점'), '부품 상점
 check($$('#sheet-body .tab').length === 4, '부품 탭 4개');
 check($('#sheet-body').textContent.includes('버팀'), '로드 버팀 스탯');
 check($('#sheet-body').textContent.includes('30kg'), '기본 로드 30kg');
-check($$('#sheet-body .card').length === 6, '로드 6종');
+check($$('#sheet-body .card').length === 12, '로드 12종');
+check($('#sheet-body').textContent.includes('10등급'), '10등급 로드 표시');
+check($('#sheet-body').textContent.includes('1,200,000'), '최상위 일반 로드 가격 표시');
+check($('#sheet-body').textContent.includes('2,000,000') && $('#sheet-body').textContent.includes('3,000,000'), '화석 전용 로드 가격 표시');
+check($$('#sheet-body .card.top-tier').length === 6, '상위 등급 카드 6장 강조');
+check($$('#sheet-body .card.tier-max').length === 2, '화석 전용 최상위 카드 2장');
+const topCard = $$('#sheet-body .card.top-tier').pop();
+check(topCard.className.includes('tier-max'), '최상위 카드 강조');
+check(topCard.textContent.includes('시공의 화석 탐사대'), '최상위 로드 이름');
+check(topCard.textContent.includes('700톤'), '최상위 로드 버팀 표시');
+check(topCard.textContent.includes('화석 ×6.0'), '화석 전용 효과 표시');
+check(topCard.textContent.includes('화석 전용'), '화석 전용 라벨');
+const topBuy = $('[data-act="buy-part"][data-id="rod12"]');
+check(!!topBuy && topBuy.disabled, '골드 부족 시 최상위 로드 구매 버튼 잠김');
 const buyBtn = $('[data-act="buy-part"][data-id="rod3"]');
 check(!!buyBtn, '구매 버튼');
 buyBtn.click();
@@ -277,12 +290,14 @@ ui.hideCatch();
 /* ── 도감 ── */
 ui.renderCodex(ctx);
 check($('#sheet-title').textContent.includes('도감'), '도감 제목');
-check($('#sheet-body').textContent.includes('84'), '도감 전체 종 수(79+선사시대 5)');
+check($('#sheet-body').textContent.includes('99'), '도감 전체 종 수(94+선사시대 5)');
 check($('#sheet-body').textContent.includes('악어'), '도감 악어');
 check($('#sheet-body').textContent.includes('고기 미끼'), '악어 특별 조건 안내');
 check($('#sheet-body').textContent.includes('먼바다'), '도감 먼바다 섹션');
 check($('#sheet-body').textContent.includes('심해'), '도감 심해 섹션');
 check($('#sheet-body').textContent.includes('선사시대'), '도감 선사시대 섹션');
+check($('#sheet-body').textContent.includes('용암'), '도감 2세계 · 용암 섹션');
+check($('#sheet-body').textContent.includes('전설의강'), '도감 2세계 · 전설의강 섹션');
 check($('#sheet-body').textContent.includes('메갈로돈 화석'), '도감 화석 진행 표시');
 
 /* ── 지도 ── */
@@ -292,6 +307,37 @@ check(!!$('#map-canvas'), '지도 캔버스');
 check($$('#sheet-body [data-act="travel"]').length >= 6, '빠른 이동 6곳');
 $('[data-act="travel"][data-id="coral"]').click();
 check(calls.action.some((x) => x.a === 'travel' && x.d.id === 'coral'), '빠른 이동 액션');
+check(!!$('[data-act="enter-realm2"]'), '지도에 2세계 포탈 버튼');
+
+/* ── 2세계 포탈 · 가방 · 2세계 지도 ── */
+const locked = {
+  owned: 1, need: 3, unlocked: false,
+  parts: [{ id: 'core', got: true }, { id: 'frame', got: false }, { id: 'rune', got: false }],
+};
+const pctx = { ...ctx, realm: 'island', portal: locked, pois: POIS };
+ui.renderPortal(pctx);
+check($('#sheet-title').textContent.includes('2세계 포탈'), '포탈 시트 제목');
+check($('#sheet-body').textContent.includes('차원핵'), '포획한 부품 이름');
+check($('#sheet-body').textContent.includes('부품 2개 더 필요'), '부족 부품 안내');
+check(!$('[data-act="enter-realm2"]'), '부품 부족 시 입장 버튼 없음');
+ui.renderPortal({ ...pctx, portal: { ...locked, owned: 3, unlocked: true, parts: PORTAL_PARTS.map((p) => ({ id: p.id, got: true })) } });
+check(!!$('[data-act="enter-realm2"]'), '부품 3개 완성 시 입장 버튼');
+$('[data-act="enter-realm2"]').click();
+check(calls.action.some((x) => x.a === 'enter-realm2'), '2세계 입장 액션');
+ui.renderPortal({ ...pctx, realm: 'realm2', portal: { ...locked, owned: 3, unlocked: true } });
+check($('#sheet-title').textContent.includes('1세계 귀환'), '귀환 포탈 시트');
+$('[data-act="return-island"]').click();
+check(calls.action.some((x) => x.a === 'return-island'), '1세계 귀환 액션');
+ui.renderBag(pctx);
+check($('#sheet-body').textContent.includes('차원 부품 1/3'), '가방에 부품 진행도');
+check($$('#sheet-body .portal-chip').length === 3, '가방 부품 칩 3개');
+check($$('#sheet-body .portal-chip.on').length === 1, '가진 부품만 켜짐');
+ui.renderMap({ ...pctx, realm: 'realm2', portal: { ...locked, unlocked: true }, pois: REALM2_POIS });
+check($('#sheet-title').textContent.includes('2세계 지도'), '2세계 지도 제목');
+check($$('#sheet-body [data-act="travel"]').length === REALM2_POIS.length, '2세계 빠른 이동 지점');
+check(!!$('[data-act="return-island"]'), '2세계 지도에 귀환 버튼');
+check($('#sheet-body').textContent.includes('용암'), '2세계 지도 안내');
+ui.closeSheet();
 
 /* ── 같이하기 ── */
 ui.renderParty({ ...ctx, net: { active: false, status: '대기', players: [] } });
@@ -316,7 +362,7 @@ check(calls.action.some((x) => x.a === 'party-leave'), '나가기 액션');
 ui.renderMenu(ctx);
 check($('#sheet-body').textContent.includes('화질'), '화질 설정');
 check($('#sheet-body').textContent.includes('조작 방법'), '조작 안내');
-check($('#sheet-body').textContent.includes('84종') || $('#sheet-body').textContent.includes('v2.1'), '버전 표기');
+check($('#sheet-body').textContent.includes('99종') || $('#sheet-body').textContent.includes('v2.2'), '버전 표기');
 $('[data-act="quality"][data-q="high"]').click();
 check(calls.action.some((x) => x.a === 'quality' && x.d.q === 'high'), '화질 변경 액션');
 $('[data-act="quality"][data-q="medium"]').click();

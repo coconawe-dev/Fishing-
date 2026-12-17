@@ -1,21 +1,36 @@
 // 🏝️ 낚시의 섬 — 오픈월드 지형·바이옴·도로·식생·물·하늘·대기
 // heightAt / fishingBiomeAt / roadInfoAt 은 THREE 없이도 동작한다 (테스트용).
 import * as THREE from '../vendor/three.module.js';
-import { SHOPS, POIS, BIOMES, FISH, FISH_BY_ID, AQUARIUM, PREHISTORIC_BY_ID, PREHISTORIC_TANK, PREHISTORIC_TANK_SCALE } from './config.js';
+import { SHOPS, POIS, BIOMES, FISH, FISH_BY_ID, AQUARIUM, PREHISTORIC_BY_ID, PREHISTORIC_TANK, PREHISTORIC_TANK_SCALE, REALM2, REALM2_POIS } from './config.js';
 import { buildFish, buildSkyDome, buildSun, buildClouds, buildBirds, mat } from './models.js';
 import {
   buildShop, buildAquariumTank, buildPrehistoricTank, buildCar, buildBoatModel, buildDock,
-  buildSignpost, buildLamp, buildVillageProps,
+  buildSignpost, buildLamp, buildVillageProps, buildPortalGate,
 } from './props.js';
 import {
   groundDetail, sandDetail, asphaltTexture, woodTexture, stoneTexture,
   shingleTexture, plasterTexture, reedTexture, glowTexture,
 } from './textures.js';
+import {
+  realm2HeightAt, realm2BiomeAt, realm2LandTint, realm2PlaceNameAt,
+  buildRealm2, buildRealm2Minimap, R2_WATER,
+  realm2LavaDist, realm2BloodDist, realm2RiverDist, R2_LAVA, R2_BLOOD,
+} from './realm2.js';
+
+const realm2LavaDistClose = (x, z) => realm2LavaDist(x, z) < R2_LAVA.r + 74;
+const realm2BloodDistClose = (x, z) => realm2BloodDist(x, z) < R2_BLOOD.r + 70;
+const realm2RiverDistClose = (x, z) => realm2RiverDist(x, z) < 58;
 
 export const SEA_LEVEL = 0;
 export const WORLD_SIZE = 1700;
 export const HALF = WORLD_SIZE / 2;
 const TAU = Math.PI * 2;
+
+/* 현재 세계: island | realm2 — 지형·물·바이옴 함수가 이 값을 보고 갈아탄다 */
+let activeRealm = 'island';
+export function setActiveRealm(id) { activeRealm = id === 'realm2' ? 'realm2' : 'island'; return activeRealm; }
+export function getActiveRealm() { return activeRealm; }
+export function defaultBiomeForRealm() { return activeRealm === 'realm2' ? 'magma' : 'coral'; }
 
 /* ────────────────────────────── 노이즈 ────────────────────────────── */
 function hash2(ix, iz) {
@@ -131,6 +146,7 @@ const PAD_DEFS = [
 export const PADS = PAD_DEFS;
 
 export function heightAt(x, z) {
+  if (activeRealm === 'realm2') return realm2HeightAt(x, z);
   let h = baseHeight(x, z);
   for (const p of PADS) {
     const d = Math.hypot(x - p.x, z - p.z);
@@ -148,6 +164,7 @@ export function isWater(x, z) { return heightAt(x, z) < -0.02; }
 export function waterDepth(x, z) { return Math.max(0, -heightAt(x, z)); }
 
 export function fishingBiomeAt(x, z) {
+  if (activeRealm === 'realm2') return realm2BiomeAt(x, z);
   const h = heightAt(x, z);
   if (h >= -0.05) return null;
   if (lakeInside(x, z) > -30) return 'lake';
@@ -163,6 +180,7 @@ export function fishingBiomeAt(x, z) {
 }
 
 export function landTint(x, z, h) {
+  if (activeRealm === 'realm2') return realm2LandTint(x, z, h);
   if (swampDepth(x, z) > -14) return h < 0 ? [0.16, 0.18, 0.11] : [0.22, 0.27, 0.16];
   if (h < -0.05) {
     // 물밑 바닥: 얕은 곳은 밝은 모래, 깊은 곳은 어두운 청록
@@ -190,6 +208,9 @@ export const BIOME_WATER_COLOR = {
   coral: [0.03, 0.52, 0.50],
   offshore: [0.02, 0.20, 0.40],
   deep: [0.01, 0.05, 0.16],
+  magma: R2_WATER.magma,
+  blood: R2_WATER.blood,
+  legendriver: R2_WATER.legendriver,
 };
 
 /* ────────────────────────────── 도로 ────────────────────────────── */
@@ -272,6 +293,7 @@ export const PLATFORMS = DOCK_DEFS.map((d) => ({
 }));
 
 export function groundHeightAt(x, z) {
+  if (activeRealm === 'realm2') return realm2HeightAt(x, z);
   let h = heightAt(x, z);
   const r = roadInfoAt(x, z);
   if (r.dist < ROAD_WIDTH * 0.62 && r.y > h) h = r.y;
@@ -325,11 +347,38 @@ export const ATMOSPHERES = {
     sun: '#9fc4e0', sunI: 0.55, hemiSky: '#5f8fb0', hemiGround: '#101b22', hemiI: 0.6,
     waterTint: '#9fd8ff', glitter: 0.6,
   },
+  /* ── 2세계 대기 ── */
+  realm2: {
+    skyTop: '#2a0f2e', skyMid: '#7a2340', skyBottom: '#d8603a', fog: '#5a1c2e', fogDensity: 0.0028,
+    sun: '#ffb98a', sunI: 1.15, hemiSky: '#c98aa8', hemiGround: '#2a1218', hemiI: 0.85,
+    waterTint: '#ff9a7a', glitter: 0.45,
+  },
+  magma: {
+    skyTop: '#1e0606', skyMid: '#6a1a08', skyBottom: '#ff8a3a', fog: '#4a1206', fogDensity: 0.0036,
+    sun: '#ff8a4a', sunI: 1.2, hemiSky: '#ff9a5a', hemiGround: '#2a0a04', hemiI: 0.95,
+    waterTint: '#ff9a55', glitter: 0.5,
+  },
+  blood: {
+    skyTop: '#17040c', skyMid: '#5c0a1e', skyBottom: '#b8203a', fog: '#3a0814', fogDensity: 0.0034,
+    sun: '#ff6a7a', sunI: 0.95, hemiSky: '#c8405a', hemiGround: '#22040a', hemiI: 0.8,
+    waterTint: '#ff6a80', glitter: 0.35,
+  },
+  legendriver: {
+    skyTop: '#07102e', skyMid: '#1a4a8a', skyBottom: '#7ad8ff', fog: '#163a5a', fogDensity: 0.0022,
+    sun: '#cfe8ff', sunI: 1.25, hemiSky: '#a8dcff', hemiGround: '#101a2a', hemiI: 0.9,
+    waterTint: '#c8f0ff', glitter: 1.1,
+  },
 };
 
 function atmosphereKeyAt(x, z) {
   const b = fishingBiomeAt(x, z);
   if (b) return b;
+  if (activeRealm === 'realm2') {
+    if (realm2LavaDistClose(x, z)) return 'magma';
+    if (realm2BloodDistClose(x, z)) return 'blood';
+    if (realm2RiverDistClose(x, z)) return 'legendriver';
+    return 'realm2';
+  }
   if (swampDepth(x, z) > -26) return 'swamp';
   return 'land';
 }
@@ -358,6 +407,10 @@ function buildHeightField(size) {
 export function buildWorld(scene, { quality = 'auto' } = {}) {
   const root = new THREE.Group();
   root.name = 'world';
+  // 하늘·해·구름·새는 두 세계가 함께 쓰므로 별도 그룹에 둔다 (세계 전환 시 섬만 숨긴다)
+  const skyRoot = new THREE.Group();
+  skyRoot.name = 'sky';
+  scene.add(skyRoot);
   const isTouchLike = typeof window !== 'undefined'
     && (('ontouchstart' in window) || (navigator.maxTouchPoints || 0) > 0);
   const isMobile = isTouchLike || (typeof window !== 'undefined' && Math.min(window.innerWidth, window.innerHeight) < 760);
@@ -376,17 +429,17 @@ export function buildWorld(scene, { quality = 'auto' } = {}) {
     sun: startAtmo.sun, sunPos: [-230, 118, -430], sunDir: SUN_DIR.toArray(), night: false,
   };
   const sky = buildSkyDome(theme);
-  root.add(sky);
+  skyRoot.add(sky);
   const sun = buildSun(theme);
   sun.scale.setScalar(0.6);
-  root.add(sun);
+  skyRoot.add(sun);
   const clouds = buildClouds(false);
   clouds.scale.setScalar(2.6);
   clouds.position.set(0, 30, 0);
-  root.add(clouds);
+  skyRoot.add(clouds);
   const birds = buildBirds(8);
   birds.scale.setScalar(5);
-  root.add(birds);
+  skyRoot.add(birds);
 
   /* 조명 */
   const hemi = new THREE.HemisphereLight(startAtmo.hemiSky, startAtmo.hemiGround, startAtmo.hemiI);
@@ -395,7 +448,9 @@ export function buildWorld(scene, { quality = 'auto' } = {}) {
   dir.position.set(-110, 118, -140);
   if (shadows) {
     dir.castShadow = true;
-    dir.shadow.mapSize.set(2048, 2048);
+    // 터치 기기에서는 그림자 해상도를 낮춰(1024) 프레임을 확보한다
+    const sm = isTouchLike ? 1024 : 2048;
+    dir.shadow.mapSize.set(sm, sm);
     dir.shadow.camera.near = 1;
     dir.shadow.camera.far = 360;
     dir.shadow.camera.left = -78;
@@ -413,7 +468,7 @@ export function buildWorld(scene, { quality = 'auto' } = {}) {
   scene.add(fill);
 
   /* 지형 */
-  const SEG = isTouchLike ? 224 : 256;
+  const SEG = isTouchLike ? 176 : 256;
   const terrainGeo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, SEG, SEG);
   terrainGeo.rotateX(-Math.PI / 2);
   const pos = terrainGeo.attributes.position;
@@ -449,7 +504,7 @@ export function buildWorld(scene, { quality = 'auto' } = {}) {
   /* 물 */
   const fieldSize = 1024;
   const heightField = buildHeightField(fieldSize);
-  const waterGeo = buildWaterGeometry(isTouchLike ? 200 : 224);
+  const waterGeo = buildWaterGeometry(isTouchLike ? 160 : 224);
   const water = new THREE.Mesh(waterGeo, makeWaterMaterial(fogColor, startAtmo.fogDensity, heightField));
   water.renderOrder = 2;
   water.frustumCulled = false;
@@ -565,7 +620,21 @@ export function buildWorld(scene, { quality = 'auto' } = {}) {
   const schools = buildFishSchools(DOCK_DEFS);
   root.add(schools.mesh);
 
+  /* 2세계 포탈 (섬 마을 동쪽) */
+  const portalGate = buildPortalGate({ mode: 'island', active: false });
+  portalGate.position.set(REALM2.islandPortal.x, heightAt(REALM2.islandPortal.x, REALM2.islandPortal.z) + 0.02, REALM2.islandPortal.z);
+  portalGate.rotation.y = REALM2.islandPortal.yaw;
+  root.add(portalGate);
+  const portalSign = buildSignpost('2세계 포탈', '차원 부품 3개를 모으면 열린다', '🌀');
+  portalSign.position.set(REALM2.islandPortal.x - 5.4, heightAt(REALM2.islandPortal.x - 5.4, REALM2.islandPortal.z + 3) + 0.02, REALM2.islandPortal.z + 3);
+  portalSign.rotation.y = REALM2.islandPortal.yaw + 0.4;
+  root.add(portalSign);
+
   scene.add(root);
+
+  /* ── 2세계 ── */
+  const realm2 = buildRealm2({ shadows, isTouchLike });
+  scene.add(realm2.group);
 
   /* 충돌체 */
   const colliders = [];
@@ -574,13 +643,19 @@ export function buildWorld(scene, { quality = 'auto' } = {}) {
   colliders.push({ x: prePos.x, z: prePos.z, hw: 22.6, hd: 15.4, rot: preShop ? preShop.rot : -2.4 });
   colliders.push({ x: 42, z: 30, r: 4 });
   colliders.push({ x: 34, z: 62, r: 2.6 });
+  colliders.push({ x: REALM2.islandPortal.x, z: REALM2.islandPortal.z, r: 3.4 });
+  const realm2Colliders = [
+    { x: REALM2.returnPortal.x, z: REALM2.returnPortal.z, r: 3.4 },
+  ];
 
   /* 미니맵 */
   const minimap = buildMinimapCanvas(220);
+  const minimapRealm2 = buildRealm2Minimap(220);
 
   /* 대기 상태 */
   const atmo = {
     key: 'land',
+    acc: 0,
     cur: {
       skyTop: new THREE.Color(startAtmo.skyTop),
       skyMid: new THREE.Color(startAtmo.skyMid),
@@ -640,9 +715,22 @@ export function buildWorld(scene, { quality = 'auto' } = {}) {
   applyAtmosphere('land', 1);
 
   const api = {
-    root, scene, sky, sun, clouds, birds, terrain, water, vegetation: vegetation.group, vegInfo: vegetation.info,
+    root, skyRoot, scene, sky, sun, clouds, birds, terrain, water, vegetation: vegetation.group, vegInfo: vegetation.info,
     shops: shopGroups, tank, preTank, tankPos, prePos, docks, carGroup, boatGroups, colliders, minimap, levelSign,
+    realm2, minimapRealm2, portalGate, realm: 'island',
     shadows, atmo,
+    setPortalActive(on) { if (portalGate.userData.setActive) portalGate.userData.setActive(!!on); },
+    setRealm(id) {
+      const r2 = id === 'realm2';
+      setActiveRealm(r2 ? 'realm2' : 'island');
+      api.realm = r2 ? 'realm2' : 'island';
+      root.visible = !r2;
+      realm2.setVisible(r2);
+      api.colliders = r2 ? realm2Colliders : colliders;
+      atmo.key = r2 ? 'realm2' : 'land';
+      applyAtmosphere(atmo.key, 1);
+      return api.realm;
+    },
     update(dt, t, playerPos, camPos) {
       if (camPos) {
         sky.position.set(camPos.x, camPos.y - 30, camPos.z);
@@ -654,24 +742,43 @@ export function buildWorld(scene, { quality = 'auto' } = {}) {
       });
       if (camPos) clouds.position.set(camPos.x, 0, camPos.z);
       if (birds.userData.update) birds.userData.update(t);
-      water.material.uniforms.uTime.value = t;
 
-      // 대기 전환 (바이옴)
+      // 대기 전환 (바이옴) — 두 세계 공통. 매 프레임 색 계산을 피하려고 0.1초 간격으로만 적용
       if (playerPos) {
         const key = atmosphereKeyAt(playerPos.x, playerPos.z);
-        if (key !== atmo.key) atmo.key = key;
-        applyAtmosphere(atmo.key, Math.min(1, dt * 2.2));
+        if (key !== atmo.key) { atmo.key = key; atmo.acc = 1; }
+        atmo.acc += dt;
+        if (atmo.acc >= 0.1) {
+          applyAtmosphere(atmo.key, Math.min(1, atmo.acc * 2.2));
+          atmo.acc = 0;
+        }
       }
-      if (vegetation.update) vegetation.update(t, dt, playerPos);
+
+      if (root.visible) {
+        water.material.uniforms.uTime.value = t;
+        if (vegetation.update) vegetation.update(t, dt, playerPos);
+        // 수조·소품은 가까울 때만 갱신한다 (멀리 있으면 프레임을 아낀다)
+        if (playerPos) {
+          const dTank = Math.hypot(playerPos.x - tankPos.x, playerPos.z - tankPos.z);
+          if (dTank < 70) tank.update(dt, t);
+          const dPre = Math.hypot(playerPos.x - prePos.x, playerPos.z - prePos.z);
+          if (dPre < 95) preTank.update(dt, t);
+          if (dTank < 90) schools.update(t, playerPos);
+        } else {
+          tank.update(dt, t);
+          preTank.update(dt, t);
+        }
+        if (villageProps.userData.update) villageProps.userData.update(t);
+        if (portalGate.userData.update) portalGate.userData.update(t);
+      } else {
+        // 2세계에 있는 동안은 섬 오브젝트를 아예 건너뛴다
+        realm2.update(t, dt);
+      }
       if (playerPos && dir.shadow) {
         dir.position.set(playerPos.x - 75, 128, playerPos.z - 95);
         dir.target.position.set(playerPos.x, 0, playerPos.z);
         dir.target.updateMatrixWorld();
       }
-      if (playerPos) schools.update(t, playerPos);
-      if (villageProps.userData.update) villageProps.userData.update(t);
-      tank.update(dt, t);
-      preTank.update(dt, t);
     },
     showBoat(id, on) { if (boatGroups[id]) boatGroups[id].visible = on; },
     setTankLevel(level) { if (levelSign) levelSign.set(level); if (tank.setLevel) tank.setLevel(level); },
@@ -1452,6 +1559,7 @@ function buildFishSchools(docks) {
 
 /* ────────────────────────────── 위치 이름 ────────────────────────────── */
 export function placeNameAt(x, z) {
+  if (activeRealm === 'realm2') return realm2PlaceNameAt(x, z);
   let best = null, bd = 170;
   for (const p of POIS) {
     const d = Math.hypot(x - p.x, z - p.z);
@@ -1466,7 +1574,8 @@ export function placeNameAt(x, z) {
 }
 
 /* ────────────────────────────── 미니맵 ────────────────────────────── */
-export function buildMinimapCanvas(size = 200) {
+export function buildMinimapCanvas(size = 200, realm = 'island') {
+  if (realm === 'realm2') return buildRealm2Minimap(size);
   if (typeof document === 'undefined') return null;
   const cv = document.createElement('canvas');
   cv.width = size; cv.height = size;

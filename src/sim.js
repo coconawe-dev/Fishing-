@@ -9,12 +9,13 @@ import {
   PARTS, PART_BY_ID, PART_SLOTS, DEFAULT_PARTS, partsOfSlot,
   BAITS, BAIT_BY_ID, FEEDS, FEED_BY_ID,
   BOATS, BOAT_BY_ID, CARS, CAR_BY_ID,
-  FOSSILS, FOSSIL_BY_ID, FOSSIL_CHANCE, FOSSIL_CHANCE_BY_BIOME,
+  FOSSILS, FOSSIL_BY_ID, FOSSIL_CHANCE, FOSSIL_CHANCE_BY_BIOME, SPECIAL_CHANCE,
   PREHISTORIC, PREHISTORIC_BY_ID, PREHISTORIC_TANK,
   fishOf, fishOfBiome, baitOf, partOf, biomeOf, equippedParts,
   affinityScore, affinityEffects, partAffinity, rodCapacity, canHandle,
   rarityWeights, catchValue, fightDifficulty, formatGold, POI_BY_ID, POIS, SPAWN,
   SHOP_BY_ID, speciesOf, fossilOf, prehistoricOf,
+  PORTAL_PARTS, PORTAL_PART_BY_ID, PORTAL_NEED, PORTAL_DROP, REALM2, REALM2_POIS,
 } from './config.js';
 
 /* ────────────────────────────── 난수 ────────────────────────────── */
@@ -66,6 +67,9 @@ export function defaultSave() {
     prehistoric: [],          // 구매한 선사시대 동물 [{ id, at }]
     prehistoricTank: { fish: [], fullness: 60, lastAt: 0, pendingGold: 0, fed: 0 },
     visited: ['village'],
+    realm: 'island',          // 현재 세계: island | realm2
+    // 2세계 포탈 — 부품 3종을 모으면 열린다
+    portal: { parts: Object.fromEntries(PORTAL_PARTS.map((p) => [p.id, 0])), unlocked: false, dry: 0, openedAt: 0 },
     stats: { casts: 0, catches: 0, lost: 0, sold: 0, goldEarned: 0, bestValue: 0, biggestCm: 0, playTime: 0, distance: 0 },
     settings: { sound: true, quality: 'high' },
     startedAt: 0,
@@ -206,6 +210,14 @@ export function normalizeSave(raw, now = 0) {
   // 방문 지점
   s.visited = Array.isArray(raw.visited) ? [...new Set(raw.visited.filter((id) => POI_BY_ID[id]))] : ['village'];
 
+  // 세계 · 포탈
+  s.realm = raw.realm === 'realm2' ? 'realm2' : 'island';
+  const rp = raw.portal && typeof raw.portal === 'object' ? raw.portal : {};
+  const rpParts = rp.parts && typeof rp.parts === 'object' ? rp.parts : {};
+  s.portal = { parts: {}, unlocked: false, dry: Math.floor(num(rp.dry, 0, 0, 9999)), openedAt: Math.floor(num(rp.openedAt, 0, 0)) };
+  for (const p of PORTAL_PARTS) s.portal.parts[p.id] = Math.floor(num(rpParts[p.id], 0, 0, 1));
+  s.portal.unlocked = PORTAL_PARTS.every((p) => s.portal.parts[p.id] > 0);
+
   // 통계
   const st = raw.stats && typeof raw.stats === 'object' ? raw.stats : {};
   for (const k of Object.keys(s.stats)) s.stats[k] = num(st[k], 0, 0, 9e12);
@@ -250,22 +262,37 @@ export function rollFish({
   rng = Math.random, distanceT = 0.5,
 } = {}) {
   const b = biomeOf(biome);
-  // 특별 조건(예: 악어=고기 미끼)이 있는 어종은 조건이 맞을 때만 후보에 든다.
+  // 특별 조건(예: 악어=고기 미끼)이 있는 어종은 조건 미끼에서 확률이 크게 오르고,
+  // 다른 미끼로도 낮은 확률로 올라온다.
   const all = fishOfBiome(b.id);
-  const pool = all.filter((f) => !f.requires || !f.requires.bait || f.requires.bait === baitId);
-  const usePool = pool.length ? pool : all;
+  const special = all.find((f) => f.requires && f.requires.bait);
+  let forced = null;
+  if (special) {
+    const p = baitId === special.requires.bait ? SPECIAL_CHANCE.meat : SPECIAL_CHANCE.other;
+    if (rng() < p) forced = special;
+  }
+  // 조건 어종은 일반 풀에서 빼고, 위의 전용 확률로만 등장하게 한다 (확률이 정확해진다)
+  const pool = all.filter((f) => f !== special && (!f.requires || !f.requires.bait || f.requires.bait === baitId));
+  const usePool = pool.length ? pool : all.filter((f) => f !== special);
   const partsObj = parts || equippedParts({ equipped: DEFAULT_PARTS });
   const weights = rarityWeights(b.id, { parts: partsObj, baitId, score });
-  const avail = RARITY_ORDER.filter((r) => usePool.some((f) => f.rarity === r));
-  const total = avail.reduce((a, r) => a + Math.max(0, weights[r] || 0), 0) || 1;
-  let roll = rng() * total;
-  let rarity = avail[0];
-  for (const r of avail) {
-    roll -= Math.max(0, weights[r] || 0);
-    if (roll <= 0) { rarity = r; break; }
+  let def = null;
+  let rarity = null;
+  if (forced) {
+    def = forced;
+    rarity = forced.rarity;
+  } else {
+    const avail = RARITY_ORDER.filter((r) => usePool.some((f) => f.rarity === r));
+    const total = avail.reduce((a, r) => a + Math.max(0, weights[r] || 0), 0) || 1;
+    let roll = rng() * total;
+    rarity = avail[0];
+    for (const r of avail) {
+      roll -= Math.max(0, weights[r] || 0);
+      if (roll <= 0) { rarity = r; break; }
+    }
+    const cands = usePool.filter((f) => f.rarity === rarity);
+    def = pick(rng, cands);
   }
-  const cands = usePool.filter((f) => f.rarity === rarity);
-  const def = pick(rng, cands);
   const rod = partsObj.rod || partOf('rod1');
   const bait = baitOf(baitId);
   const bias = 1 + rod.big * 2.1 + bait.big * 1.5 + Math.max(0, Math.min(1, distanceT)) * 0.35;
@@ -532,10 +559,11 @@ export function feedAquarium(save, feedId, now = Date.now()) {
 export function fossilCount(save, id) { return (save.fossils && save.fossils[id]) || 0; }
 export function totalFossils(save) { return FOSSILS.reduce((a, f) => a + fossilCount(save, f.id), 0); }
 
-// 낚시 한 번에 화석이 걸릴지 — 아주 드물게
-export function rollFossil(biomeId = 'lake', rng = Math.random) {
+// 낚시 한 번에 화석이 걸릴지 — 아주 드물게. 화석 전용 낚싯대는 boost 배율만큼 잘 나온다.
+export function rollFossil(biomeId = 'lake', rng = Math.random, { boost = 1 } = {}) {
   const mul = FOSSIL_CHANCE_BY_BIOME[biomeId] || 1;
-  if (rng() >= FOSSIL_CHANCE * mul) return null;
+  const chance = Math.min(0.9, FOSSIL_CHANCE * mul * Math.max(1, boost || 1));
+  if (rng() >= chance) return null;
   const total = FOSSILS.reduce((a, f) => a + (f.weight || 1), 0);
   let roll = rng() * total;
   for (const f of FOSSILS) {
@@ -667,11 +695,13 @@ export function feedPrehistoricTank(save, feedId, now = Date.now()) {
 
 /* ────────────────────────────── 빠른 이동 ────────────────────────────── */
 export function travelToPOI(save, poiId, now = 0) {
-  const poi = POI_BY_ID[poiId];
+  const poi = POI_BY_ID[poiId] || REALM2_POIS.find((p) => p.id === poiId);
   if (!poi) return { ok: false, reason: 'invalid' };
+  if (poi.realm === 'realm2' && !portalUnlocked(save)) return { ok: false, reason: 'locked' };
+  save.realm = poi.realm === 'realm2' ? 'realm2' : 'island';
   save.pos = { x: poi.x, z: poi.z, yaw: poi.yaw };
   if (!save.visited.includes(poiId)) save.visited.push(poiId);
-  return { ok: true, poi };
+  return { ok: true, poi, realm: save.realm };
 }
 
 export function visitPOI(save, poiId) {
@@ -679,6 +709,65 @@ export function visitPOI(save, poiId) {
   if (save.visited.includes(poiId)) return false;
   save.visited.push(poiId);
   return true;
+}
+
+/* ────────────────────────────── 2세계 포탈 ────────────────────────────── */
+export function portalPartCount(save, id) {
+  return (save.portal && save.portal.parts && save.portal.parts[id]) || 0;
+}
+export function portalOwnedCount(save) {
+  return PORTAL_PARTS.filter((p) => portalPartCount(save, p.id) > 0).length;
+}
+export function portalUnlocked(save) {
+  return PORTAL_PARTS.every((p) => portalPartCount(save, p.id) > 0);
+}
+export function portalProgress(save) {
+  const owned = portalOwnedCount(save);
+  return {
+    owned, need: PORTAL_NEED, unlocked: portalUnlocked(save),
+    parts: PORTAL_PARTS.map((p) => ({ ...p, count: portalPartCount(save, p.id), got: portalPartCount(save, p.id) > 0 })),
+  };
+}
+
+// 낚시 한 번에 포탈 부품이 함께 올라올지 — 못 건질수록 확률이 올라간다(피티)
+// 이미 가진 부품은 다시 나오지 않으므로 항상 3종을 차례로 모은다.
+export function rollPortalPart(save, rng = Math.random, realm = 'island') {
+  if (!save || !save.portal) return null;
+  if (portalUnlocked(save)) return null;
+  const missing = PORTAL_PARTS.filter((p) => portalPartCount(save, p.id) < 1);
+  if (!missing.length) return null;
+  const dry = Math.max(0, save.portal.dry || 0);
+  let chance = Math.min(PORTAL_DROP.max, PORTAL_DROP.base + dry * PORTAL_DROP.pityStep);
+  if (realm === 'realm2') chance = Math.min(PORTAL_DROP.max, chance * PORTAL_DROP.realm2Bonus);
+  if (rng() >= chance) {
+    save.portal.dry = dry + 1;
+    return null;
+  }
+  const pickDef = missing[Math.min(missing.length - 1, Math.floor(rng() * missing.length))];
+  return pickDef;
+}
+
+export function addPortalPart(save, partId, now = 0) {
+  const def = PORTAL_PART_BY_ID[partId];
+  if (!def || !save.portal) return { ok: false, reason: 'invalid' };
+  if (portalPartCount(save, partId) > 0) return { ok: false, reason: 'owned', part: def };
+  save.portal.parts[partId] = 1;
+  save.portal.dry = 0;
+  const owned = portalOwnedCount(save);
+  const unlocked = portalUnlocked(save);
+  if (unlocked && !save.portal.openedAt) save.portal.openedAt = now;
+  save.portal.unlocked = unlocked;
+  return { ok: true, part: def, count: owned, need: PORTAL_NEED, unlocked };
+}
+
+// 1세계 ↔ 2세계 이동: 위치·세계를 함께 기록한다
+export function travelToRealm(save, realm) {
+  if (realm !== 'realm2' && realm !== 'island') return { ok: false, reason: 'invalid' };
+  if (realm === 'realm2' && !portalUnlocked(save)) return { ok: false, reason: 'locked' };
+  save.realm = realm;
+  const at = realm === 'realm2' ? REALM2.spawn : { x: REALM2.islandPortal.x - 6, z: REALM2.islandPortal.z + 10, yaw: 2.55 };
+  save.pos = { x: at.x, z: at.z, yaw: at.yaw };
+  return { ok: true, realm, pos: save.pos };
 }
 
 /* ────────────────────────────── 파이팅 밸런스 ────────────────────────────── */
@@ -1027,8 +1116,9 @@ export class FishingSession {
       autoSold: res.autoSold || 0, sizeT, biome: this.biome.id, difficulty: this.pendingDifficulty || 1,
       kg: size.kg, needStronger: this.needStronger, capacity: this.capacity,
     };
-    // 아주 드물게 함께 올라오는 화석
-    const fossil = rollFossil(this.biome.id, this.rng);
+    // 아주 드물게 함께 올라오는 화석 (화석 전용 낚싯대는 확률 상승)
+    const fossilBoost = (this.parts.rod && this.parts.rod.fossilBoost) || 1;
+    const fossil = rollFossil(this.biome.id, this.rng, { boost: fossilBoost });
     if (fossil) {
       const fr = addFossil(this.save, fossil.id, this.now());
       this.result.fossil = { id: fossil.id, name: fossil.name, icon: fossil.icon, count: fr.count, need: fossil.need };
@@ -1037,6 +1127,16 @@ export class FishingSession {
     this.reelOn = false;
     this.emit('land', this.result);
     if (this.result.fossil) this.emit('fossil', this.result.fossil);
+    // 함께 올라온 포탈 부품 (2세계 포탈)
+    const realm = (this.biome && this.biome.realm) === 'realm2' ? 'realm2' : 'island';
+    const partDef = rollPortalPart(this.save, this.rng, realm);
+    if (partDef) {
+      const pr = addPortalPart(this.save, partDef.id, this.now());
+      if (pr.ok) {
+        this.result.portalPart = { id: partDef.id, name: partDef.name, icon: partDef.icon, count: pr.count, need: pr.need, unlocked: pr.unlocked };
+        this.emit('portalPart', this.result.portalPart);
+      }
+    }
     if (res.autoSold) this.emit('autoSold', { value: res.autoSold });
   }
 

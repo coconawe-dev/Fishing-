@@ -1796,8 +1796,7 @@ export function buildSignpost(text, sub, icon = '') {
   return g;
 }
 
-export function buildLamp() {
-  const g = new THREE.Group();
+export function buildLamp() {  const g = new THREE.Group();
   const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.13, 4.2, 7), new THREE.MeshStandardMaterial({ color: 0x36444c, roughness: 0.5, metalness: 0.4 }));
   pole.position.y = 2.1;
   g.add(pole);
@@ -2066,3 +2065,203 @@ export function buildVillageProps(groundY = 0, { isMobile = false } = {}) {
 
 // props 내부에서 지형 높이 없이도 쓸 수 있게 (마을은 평평한 pad 위)
 function height0() { return 0; }
+
+/* ────────────────────────────── 2세계 포탈 ────────────────────────────── */
+// 빛나는 차원문 + 양면 간판 + 룬 조각이 떠 있는 돌문.
+// mode: 'island' (1세계 → 2세계) | 'realm2' (2세계 → 1세계)
+export function buildPortalGate({ mode = 'island', active = false } = {}) {
+  const g = new THREE.Group();
+  const isReturn = mode === 'realm2';
+  const stone = std(isReturn ? '#3a3a52' : '#4a4a46', { roughness: 0.82, metalness: 0.12, flatShading: true });
+  const trim = new THREE.MeshStandardMaterial({
+    color: isReturn ? 0x5a7ad8 : 0x8a6ad8,
+    roughness: 0.28, metalness: 0.7,
+    emissive: new THREE.Color(isReturn ? 0x2a5ad8 : 0x6a2ad8),
+    emissiveIntensity: 0.8,
+  });
+
+  // 발판
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(4.6, 5.2, 0.5, 18), stone);
+  base.position.y = 0.22;
+  base.receiveShadow = true;
+  g.add(base);
+  const stepRing = new THREE.Mesh(new THREE.TorusGeometry(4.2, 0.12, 6, 28), trim);
+  stepRing.rotation.x = Math.PI / 2;
+  stepRing.position.y = 0.5;
+  g.add(stepRing);
+
+  // 기둥 2개 + 상인방
+  for (const s of [-1, 1]) {
+    const pillar = new THREE.Mesh(new THREE.BoxGeometry(1.5, 7.4, 1.5), stone);
+    pillar.position.set(s * 3.5, 3.9, 0);
+    pillar.rotation.z = s * 0.02;
+    pillar.castShadow = true;
+    g.add(pillar);
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.55, 2.0), stone);
+    cap.position.set(s * 3.5, 7.5, 0);
+    g.add(cap);
+    // 기둥 룬
+    for (let i = 0; i < 4; i++) {
+      const rune = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.5, 0.06), trim);
+      rune.position.set(s * 2.98, 2.2 + i * 1.35, 0.02);
+      g.add(rune);
+      const rune2 = rune.clone();
+      rune2.position.z = -0.02;
+      g.add(rune2);
+    }
+  }
+  const lintel = new THREE.Mesh(new THREE.BoxGeometry(9.2, 1.1, 1.6), stone);
+  lintel.position.y = 7.95;
+  lintel.castShadow = true;
+  g.add(lintel);
+  const keystone = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.5, 1.7), trim);
+  keystone.position.y = 8.1;
+  g.add(keystone);
+
+  // 차원문 판 (양면)
+  const portalMat = new THREE.MeshBasicMaterial({
+    color: isReturn ? 0x7fd8ff : 0xb388ff,
+    transparent: true,
+    opacity: active ? 0.5 : 0.16,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const veil = new THREE.Mesh(new THREE.PlaneGeometry(6.0, 6.9, 1, 1), portalMat);
+  veil.position.set(0, 4.3, 0);
+  g.add(veil);
+  const veilTex = glowTexture ? glowTexture(isReturn ? '#9fe8ff' : '#c8a4ff') : null;
+  if (veilTex) {
+    const swirlMat = new THREE.MeshBasicMaterial({
+      map: veilTex, color: 0xffffff, transparent: true, opacity: active ? 0.42 : 0.1,
+      side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false,
+    });
+    const swirl = new THREE.Mesh(new THREE.PlaneGeometry(5.4, 6.2), swirlMat);
+    swirl.position.set(0, 4.3, 0.02);
+    g.add(swirl);
+    g.userData.swirl = swirl;
+  }
+  // 빛 고리
+  const ringMat = new THREE.MeshBasicMaterial({
+    color: isReturn ? 0x7fd8ff : 0xc8a4ff, transparent: true, opacity: active ? 0.9 : 0.3,
+    blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+  });
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(3.1, 0.16, 8, 40), ringMat);
+  ring.position.set(0, 4.3, 0.05);
+  g.add(ring);
+
+  // 떠 있는 룬 조각
+  const shardMat = new THREE.MeshStandardMaterial({
+    color: isReturn ? 0x9fd8ff : 0xd8b8ff, roughness: 0.2, metalness: 0.6,
+    emissive: new THREE.Color(isReturn ? 0x3a9ad8 : 0x8a4ad8), emissiveIntensity: 1.2,
+  });
+  const shards = [];
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    const sh = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.34, 0.12), shardMat);
+    sh.position.set(Math.cos(a) * 4.1, 4.3 + Math.sin(i * 1.7) * 1.4, Math.sin(a) * 4.1);
+    sh.rotation.set(i * 0.4, a, i * 0.3);
+    g.add(sh);
+    shards.push(sh);
+  }
+
+  // 양면 간판 (앞: 이 세계 안내 / 뒤: 반대편 안내)
+  const frontText = isReturn
+    ? { text: '1세계 귀환', sub: '걸어 들어가면 섬 마을로 돌아갑니다', icon: '🏝️' }
+    : { text: '2세계 포탈', sub: '차원 부품 3개를 모으면 열린다', icon: '🌀' };
+  const backText = isReturn
+    ? { text: '2세계', sub: '용암 · 핏물호수 · 전설의강', icon: '🌋' }
+    : { text: '1세계', sub: '섬 마을 · 낚시의 섬', icon: '🏘️' };
+  const makeSign = (t, z, ry) => {
+    const tex = labelTexture ? labelTexture(t.text, t.sub, {
+      bg: 'rgba(12,14,28,0.94)', fg: '#eef8ff', accent: isReturn ? '#7fd8ff' : '#c8a4ff', icon: t.icon, w: 640, h: 220,
+    }) : null;
+    const m = new THREE.Mesh(
+      new THREE.PlaneGeometry(4.4, 1.5),
+      tex ? new THREE.MeshStandardMaterial({
+        map: tex, roughness: 0.6, metalness: 0.1, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.55,
+        side: THREE.DoubleSide,
+      }) : std('#e8f4ff'),
+    );
+    m.position.set(0, 2.5, z);
+    m.rotation.y = ry;
+    return m;
+  };
+  const signPost = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.0, 0.5, 8), stone);
+  signPost.position.set(0, 8.8, 0);
+  g.add(signPost);
+  g.add(makeSign(frontText, 0.55, 0));
+  g.add(makeSign(backText, -0.55, Math.PI));
+
+  // 표지 불빛
+  const lamp = new THREE.PointLight(isReturn ? 0x7fd8ff : 0xb388ff, active ? 2.4 : 0.5, 26, 2);
+  lamp.position.set(0, 4.6, 0);
+  g.add(lamp);
+
+  g.userData.kind = 'portal';
+  g.userData.mode = mode;
+  g.userData.active = !!active;
+  g.userData.setActive = (on) => {
+    g.userData.active = !!on;
+    portalMat.opacity = on ? 0.5 : 0.16;
+    ringMat.opacity = on ? 0.9 : 0.3;
+    lamp.intensity = on ? 2.4 : 0.5;
+    shardMat.emissiveIntensity = on ? 1.2 : 0.35;
+    trim.emissiveIntensity = on ? 0.85 : 0.3;
+  };
+  g.userData.setActive(active);
+  g.userData.update = (t) => {
+    const on = g.userData.active;
+    if (g.userData.swirl) {
+      g.userData.swirl.rotation.z = t * (on ? 0.55 : 0.12);
+      g.userData.swirl.material.opacity = on ? 0.34 + Math.sin(t * 2.2) * 0.1 : 0.08;
+    }
+    ring.rotation.z = t * (on ? 0.9 : 0.2);
+    lamp.intensity = (on ? 2.2 : 0.45) + Math.sin(t * 2.4) * (on ? 0.35 : 0.1);
+    for (let i = 0; i < shards.length; i++) {
+      const sh = shards[i];
+      const a = (i / shards.length) * Math.PI * 2 + t * (on ? 0.5 : 0.12);
+      sh.position.x = Math.cos(a) * 4.1;
+      sh.position.z = Math.sin(a) * 4.1;
+      sh.position.y = 4.3 + Math.sin(t * 1.4 + i) * 1.2;
+      sh.rotation.y += 0.01;
+    }
+  };
+  return g;
+}
+
+// 낚시로 건진 포탈 부품 3D 연출 (차원핵 · 차원 뼈대 · 차원 룬)
+export function buildPortalPart(partId = 'core') {
+  const g = new THREE.Group();
+  const colors = { core: 0x7fe8ff, frame: 0xffd45e, rune: 0xff8ae0 };
+  const c = colors[partId] || 0x7fe8ff;
+  const glowMat = new THREE.MeshStandardMaterial({
+    color: c, roughness: 0.22, metalness: 0.65, emissive: new THREE.Color(c), emissiveIntensity: 1.5,
+  });
+  if (partId === 'core') {
+    const orb = new THREE.Mesh(new THREE.IcosahedronGeometry(0.28, 1), glowMat);
+    g.add(orb);
+    for (let i = 0; i < 2; i++) {
+      const r = new THREE.Mesh(new THREE.TorusGeometry(0.42 + i * 0.1, 0.028, 6, 26),
+        new THREE.MeshStandardMaterial({ color: 0xdff8ff, metalness: 0.9, roughness: 0.15, emissive: new THREE.Color(c), emissiveIntensity: 0.6 }));
+      r.rotation.set(Math.PI / 2 + i * 0.6, i * 0.8, 0);
+      g.add(r);
+    }
+  } else if (partId === 'frame') {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.055, 8, 28), glowMat);
+    g.add(ring);
+    const inner = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.03, 6, 22),
+      new THREE.MeshStandardMaterial({ color: 0xfff4c8, metalness: 0.95, roughness: 0.12 }));
+    inner.rotation.y = Math.PI / 2;
+    g.add(inner);
+  } else {
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.52, 0.08), glowMat);
+    g.add(slab);
+    const glyph = new THREE.Mesh(new THREE.PlaneGeometry(0.26, 0.34),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    glyph.position.z = 0.05;
+    g.add(glyph);
+  }
+  g.userData.spin = 1.6;
+  return g;
+}

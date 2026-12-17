@@ -105,8 +105,32 @@ export const BIOMES = {
     weights: { common: 18, rare: 30, epic: 28, legendary: 16, mythic: 8 },
     tip: '먼바다·심해에 맞는 부품이 잘 맞아요',
   },
+  /* ── 2세계 (포탈 너머) ── */
+  magma: {
+    id: 'magma', name: '용암 지대', short: '용암', icon: '🌋', realm: 'realm2',
+    desc: '끓어오르는 용암 웅덩이. 마그마장어부터 인페르노 리바이어던까지.',
+    wait: 3.4, water: '#c8360a',
+    weights: { common: 8, rare: 20, epic: 30, legendary: 26, mythic: 16 },
+    tip: '모든 지역에 맞는 상위 낚싯대가 유리해요',
+  },
+  blood: {
+    id: 'blood', name: '핏물호수', short: '핏물', icon: '🩸', realm: 'realm2',
+    desc: '붉게 고인 핏빛 호수. 블러드피라냐부터 크림슨상어까지.',
+    wait: 3.2, water: '#4a0710',
+    weights: { common: 10, rare: 22, epic: 28, legendary: 24, mythic: 16 },
+    tip: '모든 지역에 맞는 상위 낚싯대가 유리해요',
+  },
+  legendriver: {
+    id: 'legendriver', name: '전설의강', short: '전설의강', icon: '✨', realm: 'realm2',
+    desc: '별빛이 흐르는 강. 황금용잉어부터 전설의 용왕어까지.',
+    wait: 2.8, water: '#4fc8ff',
+    weights: { common: 6, rare: 20, epic: 28, legendary: 28, mythic: 18 },
+    tip: '모든 지역에 맞는 상위 낚싯대가 유리해요',
+  },
 };
-export const BIOME_IDS = ['lake', 'river', 'swamp', 'coral', 'offshore', 'deep'];
+export const BIOME_IDS = ['lake', 'river', 'swamp', 'coral', 'offshore', 'deep', 'magma', 'blood', 'legendriver'];
+export const ISLAND_BIOME_IDS = BIOME_IDS.filter((id) => !BIOMES[id].realm);
+export const REALM2_BIOME_IDS = BIOME_IDS.filter((id) => BIOMES[id].realm === 'realm2');
 export const BIOME_BY_ID = BIOMES;
 export const biomeOf = (id) => BIOMES[id] || BIOMES.lake;
 
@@ -184,9 +208,9 @@ export const FISH = [
     MODEL('ray', '#4f5a3a', '#b8c4a0', '#333f26', { len: 1.25, height: 0.15, width: 1.8, pattern: 'spots', patternColor: '#8a9a6a', extras: ['tailwhip'] })),
   F('swampeel', '늪뱀장어', 'swamp', 'epic', 80, 220, 2, 18, 580, 0.7, '안개 낀 수면 아래를 가로지르는 긴 그림자.',
     MODEL('eel', '#3f4a33', '#8a9a72', '#2a3322', { len: 2.2, height: 0.16, width: 0.16, pattern: 'bands', patternColor: '#9ad06a', glow: 0.15 })),
-  F('croc', '악어', 'swamp', 'epic', 150, 400, 40, 350, 900, 0.82, '수면 위로 두 눈만 내놓고 기다리는 늪의 포식자. 고기 미끼와 강한 낚싯대가 필요하다.',
+  F('croc', '악어', 'swamp', 'epic', 150, 400, 40, 350, 900, 0.82, '수면 위로 두 눈만 내놓고 기다리는 늪의 포식자. 고기 미끼를 쓰면 확률이 크게 오르고, 일반 미끼로도 아주 낮은 확률로 올라온다.',
     MODEL('croc', '#3f5033', '#c8cfa8', '#2a3a22', { len: 2.2, height: 0.35, width: 0.42, tail: 'round', pattern: 'scales', patternColor: '#2a3a22', extras: ['teeth'] }),
-    { requires: { bait: 'meat', rodPower: 0.2 }, note: '고기 미끼 + 고출력 낚싯대(심해 강화대 이상) 필요' }),
+    { requires: { bait: 'meat', rodPower: 0.2 }, note: '고기 미끼 시 악어 확률 32% · 일반 미끼로도 3.5%' }),
   F('swampking', '늪의 용왕', 'swamp', 'legendary', 300, 800, 80, 600, 3800, 0.9, '안개가 가장 짙은 밤에만 모습을 보이는 늪의 주인.',
     MODEL('whale', '#2f4a33', '#7fbf7a', '#1d3322', { len: 2.6, height: 0.55, width: 0.5, tail: 'sail', dorsal: 'sail', pattern: 'scales', patternColor: '#7fbf7a', glow: 0.35, extras: ['horns', 'sparkle'] })),
   F('mist', '안개 망령어', 'swamp', 'mythic', 200, 600, 30, 260, 7200, 1.0, '안개 자체가 살아 움직이는 듯한 반투명한 망령.',
@@ -291,15 +315,57 @@ export const FISH = [
     MODEL('whale', '#123a44', '#2f6f7c', '#0b242b', { len: 2.8, height: 0.62, width: 0.6, tail: 'sail', tailSize: 1.5, dorsal: 'sail', pattern: 'spots', patternColor: '#5ff2e0', glow: 0.55, extras: ['horns', 'sparkle'] })),
   F('dragonking', '황금 용왕', 'deep', 'mythic', 1200, 3000, 3000, 20000, 20000, 1.2, '심연의 바닥에서 빛나는 용의 왕. 만 년을 살았다고 전해진다.',
     MODEL('whale', '#f2b91c', '#fff0a8', '#c98a00', { len: 3.0, height: 0.66, width: 0.6, tail: 'fan', tailSize: 1.7, dorsal: 'sail', pattern: 'scales', patternColor: '#a86e00', glow: 0.95, extras: ['horns', 'whiskers', 'sparkle', 'mane'] })),
+
+  /* ══════════ 2세계 · 용암 지대 ══════════ */
+  F('firepiranha', '불꽃피라냐', 'magma', 'rare', 40, 120, 3, 24, 1400, 0.62, '끓는 용암 가장자리에서 불티를 튀기며 무리를 짓는 사나운 입.',
+    MODEL('fish', '#e8442a', '#ffd08a', '#ff7a35', { len: 0.9, height: 0.42, width: 0.26, tail: 'fork', pattern: 'stripes', patternColor: '#7a1408', glow: 0.5, extras: ['teeth'] })),
+  F('magmaeel', '마그마장어', 'magma', 'epic', 280, 700, 80, 520, 6800, 0.86, '용암 속을 헤엄쳐도 타지 않는 몸. 손을 대면 지글지글 끓는다.',
+    MODEL('eel', '#ff6a1a', '#ffe0a0', '#c22a00', { len: 2.4, height: 0.18, width: 0.18, pattern: 'bands', patternColor: '#8a1a00', glow: 0.75, extras: ['sparkle'] })),
+  F('lavasalamander', '화산도롱뇽', 'magma', 'epic', 180, 460, 120, 900, 8200, 0.9, '화산재를 뒤집어쓴 네 발 달린 도롱뇽. 등에서 연기가 피어오른다.',
+    MODEL('croc', '#a83212', '#ffb060', '#6b1a06', { len: 2.0, height: 0.3, width: 0.34, pattern: 'spots', patternColor: '#ff8a2a', glow: 0.45, extras: ['spines', 'spike'] })),
+  F('obsidianshark', '흑요석상어', 'magma', 'legendary', 400, 980, 4000, 26000, 62000, 1.0, '검은 유리 같은 비늘로 용암빛을 반사하는 상어. 이빨이 흑요석이다.',
+    MODEL('shark', '#1a1a22', '#5a5a6a', '#0a0a10', { len: 2.6, height: 0.42, width: 0.46, pattern: 'grad', patternColor: '#ff6a1a', glow: 0.35, extras: ['teeth', 'scar'] })),
+  F('infernoleviathan', '인페르노 리바이어던', 'magma', 'mythic', 1400, 3200, 90000, 420000, 480000, 1.15, '용암 바다의 밑바닥을 기어다니는 불의 고대수. 지나가면 물이 끓는다.',
+    MODEL('whale', '#c22a08', '#ffb040', '#5a0a00', { len: 3.2, height: 0.72, width: 0.66, tail: 'sail', tailSize: 1.6, dorsal: 'sail', pattern: 'scales', patternColor: '#ff7a1a', glow: 0.95, extras: ['horns', 'spikes', 'sparkle', 'mane'] }), { requires: { rodPower: 0.45 } }),
+
+  /* ══════════ 2세계 · 핏물호수 ══════════ */
+  F('bloodpiranha', '블러드피라냐', 'blood', 'rare', 60, 150, 8, 60, 1800, 0.7, '핏물에 잠긴 이빨. 떼로 몰려들면 배를 반나절 만에 발라낸다.',
+    MODEL('fish', '#a80a1a', '#ff8a8a', '#6b0008', { len: 0.95, height: 0.46, width: 0.26, tail: 'fork', pattern: 'stripes', patternColor: '#4a0006', glow: 0.25, extras: ['teeth'] })),
+  F('scarletangler', '심홍아귀', 'blood', 'epic', 150, 380, 90, 700, 7600, 0.88, '진홍빛 덩굴미끼를 달고 호수 밑바닥에서 기다리는 아귀.',
+    MODEL('angler', '#7a0612', '#ff6a6a', '#3a0008', { len: 1.8, height: 0.62, width: 0.44, glow: 0.6, extras: ['teeth', 'spines'] })),
+  F('vampireray', '뱀파이어가오리', 'blood', 'legendary', 380, 860, 2200, 14000, 52000, 0.98, '홍조를 두른 날개를 펼쳐 핏물을 미끄러지는 거대한 가오리.',
+    MODEL('ray', '#5a0410', '#e04a5a', '#2a0006', { len: 2.6, height: 0.2, width: 1.5, pattern: 'spots', patternColor: '#ff2a4a', glow: 0.5, extras: ['tailwhip', 'sparkle'] })),
+  F('crimsonoctopus', '핏빛문어', 'blood', 'epic', 260, 520, 300, 1800, 9400, 0.92, '붉은 먹물을 뿜어 호수를 통째로 물들인다는 여덟 팔의 사냥꾼.',
+    MODEL('squid', '#8a0616', '#ff7a86', '#3a0008', { len: 2.0, height: 0.6, width: 0.6, glow: 0.4 })),
+  F('crimsonshark', '크림슨상어', 'blood', 'mythic', 1200, 2600, 60000, 260000, 420000, 1.12, '핏물호수의 지배자. 등지느러미가 수면을 가르면 호수가 조용해진다.',
+    MODEL('shark', '#8a0010', '#ff5a6a', '#3a0006', { len: 2.8, height: 0.46, width: 0.5, pattern: 'grad', patternColor: '#ff8a96', glow: 0.5, extras: ['teeth', 'megatooth', 'scar'] }), { requires: { rodPower: 0.38 } }),
+
+  /* ══════════ 2세계 · 전설의강 ══════════ */
+  F('galaxysalmon', '은하연어', 'legendriver', 'rare', 70, 180, 12, 90, 2100, 0.68, '별가루를 비늘에 머금고 강을 거스르 오르는 은하빛 연어.',
+    MODEL('fish', '#8fd8ff', '#ffffff', '#5aa8e0', { len: 1.0, height: 0.3, width: 0.2, tail: 'fork', pattern: 'scales', patternColor: '#d8f0ff', glow: 0.55, extras: ['sparkle', 'finlets'] })),
+  F('goldendragoncarp', '황금용잉어', 'legendriver', 'epic', 220, 520, 260, 1600, 8800, 0.9, '용으로 승천하기 전의 모습이라는 황금 잉어. 수염이 은빛이다.',
+    MODEL('fish', '#ffcc33', '#fff6c0', '#e09a00', { len: 1.7, height: 0.5, width: 0.34, tail: 'fan', tailSize: 1.4, dorsal: 'large', pattern: 'scales', patternColor: '#b87808', glow: 0.6, extras: ['whiskers', 'sparkle'] })),
+  F('steelsturgeon', '신수철갑상어', 'legendriver', 'legendary', 420, 900, 3000, 18000, 58000, 1.0, '쇠비늘로 온몸을 감은 강의 수호자. 화살도 튕겨 낸다.',
+    MODEL('long', '#6f8f9a', '#cfe8f0', '#3a5560', { len: 2.6, height: 0.34, width: 0.36, pattern: 'scales', patternColor: '#a8c8d8', glow: 0.3, extras: ['armor', 'spines', 'whiskers'] })),
+  F('galaxyarowana', '성광아로와나', 'legendriver', 'legendary', 300, 700, 1500, 9000, 46000, 0.96, '별자리처럼 빛나는 비늘을 흘리며 강 위를 나는 아로와나.',
+    MODEL('fish', '#5ac8ff', '#e8f8ff', '#2a7ac0', { len: 2.2, height: 0.32, width: 0.24, tail: 'fan', tailSize: 1.5, dorsal: 'sail', pattern: 'grad', patternColor: '#c8f0ff', glow: 0.8, extras: ['sparkle', 'finlets', 'scale_sheen'] })),
+  F('legenddragonfish', '전설의 용왕어', 'legendriver', 'mythic', 1600, 3600, 120000, 520000, 620000, 1.18, '전설의강이 태어날 때부터 강바닥을 지켜 온 용의 왕. 눈길에 강물이 빛난다.',
+    MODEL('whale', '#3aa8d8', '#f0f8ff', '#1a5a8a', { len: 3.4, height: 0.7, width: 0.62, tail: 'fan', tailSize: 1.8, dorsal: 'sail', pattern: 'scales', patternColor: '#ffd34d', glow: 1.0, extras: ['horns', 'whiskers', 'sparkle', 'mane'] }), { requires: { rodPower: 0.54 } }),
 ];
 
 export const FISH_BY_ID = Object.fromEntries(FISH.map((f) => [f.id, f]));
 export const FISH_IDS = FISH.map((f) => f.id);
+// 악어처럼 '특별 조건'이 있는 어종의 출현 확률 — 해당 미끼가 아니어도 낮은 확률로 올라온다
+export const SPECIAL_CHANCE = {
+  // baitId: 확률 / 그 밖의 미끼: 확률
+  meat: 0.32,
+  other: 0.035,
+};
 export const fishOf = (id) => FISH_BY_ID[id] || null;
 export const fishOfBiome = (biome) => FISH.filter((f) => f.biome === biome || (Array.isArray(f.biomes) && f.biomes.includes(biome)));
 export const rarityOf = (id) => RARITIES[id] || RARITIES.common;
 
-/* ────────────────────────────── 낚싯대 부품 4부위 × 6등급 ────────────────────────────── */
+/* ────────────────────────────── 낚싯대 부품 4부위 × 최대 10등급 ────────────────────────────── */
 export const PART_SLOTS = [
   { id: 'rod', name: '로드(대)', icon: '🎣', desc: '캐스팅 거리와 대어 확률' },
   { id: 'reel', name: '릴', icon: '⚙️', desc: '감기 속도와 장력 제어' },
@@ -317,6 +383,13 @@ export const PARTS = [
   { id: 'rod4', slot: 'rod', tier: 4, name: '산호 원투대', cost: 3200, affinity: ['coral'], power: 0.14, big: 0.26, maxKg: 2500, desc: '산호초 특화 · 2.5톤까지' },
   { id: 'rod5', slot: 'rod', tier: 5, name: '심해 강화대', cost: 12000, affinity: ['deep', 'offshore'], power: 0.2, big: 0.36, maxKg: 12000, desc: '먼바다·심해 특화 · 12톤까지' },
   { id: 'rod6', slot: 'rod', tier: 6, name: '전설의 만능대', cost: 45000, affinity: 'all', power: 0.26, big: 0.5, maxKg: 120000, desc: '어느 바다에서도 · 120톤까지 버티는 전설의 대' },
+  { id: 'rod7', slot: 'rod', tier: 7, name: '폭풍의 티타늄대', cost: 120000, affinity: 'all', power: 0.32, big: 0.58, maxKg: 180000, desc: '폭풍을 맞아도 휘지 않는 티타늄 블랭크 · 180톤까지' },
+  { id: 'rod8', slot: 'rod', tier: 8, name: '심해 제왕대', cost: 280000, affinity: 'all', power: 0.38, big: 0.66, maxKg: 260000, desc: '심연의 압력을 견디는 제왕의 대 · 260톤까지' },
+  { id: 'rod9', slot: 'rod', tier: 9, name: '용왕의 황금대', cost: 600000, affinity: 'all', power: 0.45, big: 0.76, maxKg: 380000, desc: '황금 용왕의 비늘을 감은 대 · 380톤까지' },
+  { id: 'rod10', slot: 'rod', tier: 10, name: '태초의 신화대', cost: 1200000, affinity: 'all', power: 0.54, big: 0.9, maxKg: 550000, desc: '태초의 바다를 잠재운 신화의 대 · 550톤까지' },
+  // 화석 전용 — 낚시할 때 화석이 훨씬 자주 올라온다
+  { id: 'rod11', slot: 'rod', tier: 11, name: '고대 화석 발굴대', cost: 2000000, affinity: 'all', power: 0.57, big: 0.93, maxKg: 620000, fossilBoost: 3.0, desc: '화석 전용 · 화석 발견 ×3.0 · 620톤까지' },
+  { id: 'rod12', slot: 'rod', tier: 12, name: '시공의 화석 탐사대', cost: 3000000, affinity: 'all', power: 0.62, big: 0.96, maxKg: 700000, fossilBoost: 6.0, desc: '화석 전용 최상급 · 화석 발견 ×6.0 · 700톤까지' },
   // 릴
   { id: 'reel1', slot: 'reel', tier: 1, name: '기본 릴', cost: 0, affinity: 'all', speed: 1.0, control: 0.0, desc: '손맛 그대로의 기본 릴' },
   { id: 'reel2', slot: 'reel', tier: 2, name: '호수 스피닝릴', cost: 160, affinity: ['lake', 'river'], speed: 1.1, control: 0.06, desc: '호수·강에서 부드럽게 감긴다' },
@@ -324,6 +397,8 @@ export const PARTS = [
   { id: 'reel4', slot: 'reel', tier: 4, name: '산호 원투릴', cost: 820, affinity: ['coral'], speed: 1.3, control: 0.14, desc: '빠른 산호초 물고기를 따라간다' },
   { id: 'reel5', slot: 'reel', tier: 5, name: '심해 전동릴', cost: 2000, affinity: ['deep', 'offshore'], speed: 1.42, control: 0.2, desc: '깊은 곳의 대어를 끌어올린다' },
   { id: 'reel6', slot: 'reel', tier: 6, name: '황금 만능릴', cost: 5400, affinity: 'all', speed: 1.55, control: 0.24, desc: '모든 지역에서 최고 성능' },
+  { id: 'reel7', slot: 'reel', tier: 7, name: '천공 은빛릴', cost: 24000, affinity: 'all', speed: 1.66, control: 0.27, desc: '폭풍 속에서도 미끄러지듯 감기는 은빛 기어' },
+  { id: 'reel8', slot: 'reel', tier: 8, name: '신화의 성운릴', cost: 90000, affinity: 'all', speed: 1.78, control: 0.31, desc: '성운을 감아 올리는 신화 등급의 전동릴' },
   // 낚싯줄
   { id: 'line1', slot: 'line', tier: 1, name: '가는 줄', cost: 0, affinity: 'all', limit: 0.9, desc: '기본 줄. 빨간 구간을 피하자' },
   { id: 'line2', slot: 'line', tier: 2, name: '호수 나일론줄', cost: 140, affinity: ['lake', 'river'], limit: 0.93, desc: '호수·강에서 한 번 더 버틴다' },
@@ -331,6 +406,8 @@ export const PARTS = [
   { id: 'line4', slot: 'line', tier: 4, name: '산호 카본줄', cost: 760, affinity: ['coral'], limit: 0.96, desc: '산호에 긁혀도 끊기지 않는다' },
   { id: 'line5', slot: 'line', tier: 5, name: '심해 와이어줄', cost: 1900, affinity: ['deep', 'offshore'], limit: 0.972, desc: '심해 대어의 이빨을 견딘다' },
   { id: 'line6', slot: 'line', tier: 6, name: '전설의 은사줄', cost: 5000, affinity: 'all', limit: 0.985, desc: '어디서나 거의 끊기지 않는 줄' },
+  { id: 'line7', slot: 'line', tier: 7, name: '폭풍 합사줄', cost: 20000, affinity: 'all', limit: 0.991, desc: '태풍의 장력도 견디는 굵은 합사줄' },
+  { id: 'line8', slot: 'line', tier: 8, name: '신화의 성운줄', cost: 75000, affinity: 'all', limit: 0.994, desc: '별빛을 꼬아 만든, 끊김을 모르는 줄' },
   // 찌
   { id: 'float1', slot: 'float', tier: 1, name: '나무 찌', cost: 0, affinity: 'all', wait: 0, window: 0, rare: 0, desc: '단순하지만 쓸 만한 찌' },
   { id: 'float2', slot: 'float', tier: 2, name: '호수 LED찌', cost: 120, affinity: ['lake', 'river'], wait: 0.08, window: 0.06, rare: 0.03, desc: '호수·강에서 입질을 빨리 알려준다' },
@@ -338,6 +415,8 @@ export const PARTS = [
   { id: 'float4', slot: 'float', tier: 4, name: '산호 형광찌', cost: 680, affinity: ['coral'], wait: 0.12, window: 0.08, rare: 0.05, desc: '산호초에서 입질이 또렷하다' },
   { id: 'float5', slot: 'float', tier: 5, name: '심해 야광찌', cost: 1700, affinity: ['deep', 'offshore'], wait: 0.16, window: 0.1, rare: 0.07, desc: '캄캄한 심해에서도 반짝인다' },
   { id: 'float6', slot: 'float', tier: 6, name: '전설의 별빛찌', cost: 4600, affinity: 'all', wait: 0.2, window: 0.14, rare: 0.1, desc: '별빛을 머금은 최고의 찌' },
+  { id: 'float7', slot: 'float', tier: 7, name: '폭풍 예지찌', cost: 18000, affinity: 'all', wait: 0.24, window: 0.16, rare: 0.12, desc: '거친 파도 위에서도 입질을 먼저 알아챈다' },
+  { id: 'float8', slot: 'float', tier: 8, name: '신화의 천상찌', cost: 70000, affinity: 'all', wait: 0.28, window: 0.19, rare: 0.16, desc: '하늘의 별자리처럼 빛나는 최상위 찌' },
 ];
 export const PART_BY_ID = Object.fromEntries(PARTS.map((p) => [p.id, p]));
 export const partOf = (id) => PART_BY_ID[id] || null;
@@ -405,7 +484,7 @@ export const BAITS = [
   { id: 'glow', name: '발광 미끼', icon: '💠', cost: 360, wait: 0.4, rare: 2.3, big: 0.26, diff: 0.1, desc: '전설어 확률까지 올려 주는 심해 필수 미끼' },
   { id: 'flesh', name: '미끼고기', icon: '🐟', cost: 900, wait: 0.45, rare: 3.0, big: 0.38, diff: 0.18, desc: '포식자를 부르는 살덩이. 신화어 확률 급상승' },
   { id: 'golden', name: '황금 미끼', icon: '🌟', cost: 2400, wait: 0.5, rare: 3.8, big: 0.5, diff: 0.28, desc: '전설·신화어를 노리는 최고급 미끼 (잡기는 더 어렵다)' },
-  { id: 'meat', name: '고기 미끼', icon: '🥩', cost: 300, wait: 0.1, rare: 2.0, big: 0.22, diff: 0.15, desc: '생고기. 악어 같은 포식자만 반응한다 (악어 필수)' },
+  { id: 'meat', name: '고기 미끼', icon: '🥩', cost: 300, wait: 0.1, rare: 2.0, big: 0.22, diff: 0.15, desc: '생고기. 악어 확률이 32%로 크게 오른다 (일반 미끼로도 3.5%)' },
 ];
 export const BAIT_BY_ID = Object.fromEntries(BAITS.map((b) => [b.id, b]));
 export const baitOf = (id) => BAIT_BY_ID[id] || BAITS[0];
@@ -468,7 +547,7 @@ export const FOSSIL_BY_ID = Object.fromEntries(FOSSILS.map((f) => [f.id, f]));
 export const fossilOf = (id) => FOSSIL_BY_ID[id] || null;
 // 한 번 던질 때 화석이 걸릴 확률 (아주 드물게). 깊은 바다일수록 조금 더 잘 나온다.
 export const FOSSIL_CHANCE = 0.014;
-export const FOSSIL_CHANCE_BY_BIOME = { lake: 1, river: 1.05, swamp: 1.1, coral: 0.95, offshore: 1.25, deep: 1.6 };
+export const FOSSIL_CHANCE_BY_BIOME = { lake: 1, river: 1.05, swamp: 1.1, coral: 0.95, offshore: 1.25, deep: 1.6, magma: 1.15, blood: 1.2, legendriver: 1.1 };
 
 /* ────────────────────────────── 선사시대 동물 ────────────────────────────── */
 // 화석 10개로 부활 → 큰 골드로 구매 → 거대한 선사시대 수조에 전시
@@ -571,6 +650,47 @@ export const POIS = [
 ];
 export const POI_BY_ID = Object.fromEntries(POIS.map((p) => [p.id, p]));
 export const SPAWN = { x: 30, z: 52, yaw: Math.PI };
+
+/* ────────────────────────────── 2세계 · 차원 포탈 ────────────────────────────── */
+// 1세계 섬 마을 동쪽 언덕의 포탈 → 포탈 부품 3종을 모으면 2세계로 넘어간다.
+export const REALM2 = {
+  id: 'realm2',
+  name: '2세계',
+  fullName: '2세계 · 이계의 바다',
+  desc: '용암·핏물·전설이 흐르는 또 다른 바다',
+  islandPortal: { x: 86, z: 6, yaw: 2.55, r: 9 },
+  returnPortal: { x: 110, z: -170, yaw: -2.1, r: 9 },
+  spawn: { x: 110, z: -146, yaw: 0 },
+  places: {
+    land: '이계의 들판',
+    magma: '용암 지대',
+    blood: '핏물호수',
+    legendriver: '전설의강',
+  },
+};
+export const REALM2_POIS = [
+  { id: 'r2portal', name: '귀환 포탈', icon: '🌀', x: REALM2.returnPortal.x, z: REALM2.returnPortal.z, yaw: REALM2.returnPortal.yaw, realm: 'realm2' },
+  { id: 'r2magma', name: '용암 지대', icon: '🌋', x: -140, z: 24, yaw: -1.2, realm: 'realm2' },
+  { id: 'r2blood', name: '핏물호수', icon: '🩸', x: 158, z: 74, yaw: 2.4, realm: 'realm2' },
+  { id: 'r2river', name: '전설의강', icon: '✨', x: 46, z: -66, yaw: 1.6, realm: 'realm2' },
+];
+export const POIS_OF_REALM = (realm) => (realm === 'realm2' ? REALM2_POIS : POIS);
+
+// 포탈 부품 3종 — 낚시로 하나씩 건진다
+export const PORTAL_PARTS = [
+  { id: 'core', name: '차원핵', icon: '🔮', color: '#7fe8ff', desc: '포탈의 심장. 공간을 접어 여는 힘이 담겨 있다.' },
+  { id: 'frame', name: '차원 뼈대', icon: '🔗', color: '#ffd45e', desc: '포탈의 골격. 두 세계를 이어 주는 금속 고리.' },
+  { id: 'rune', name: '차원 룬', icon: '🔯', color: '#ff8ae0', desc: '포탈의 좌표를 정하는 룬 조각.' },
+];
+export const PORTAL_PART_BY_ID = Object.fromEntries(PORTAL_PARTS.map((p) => [p.id, p]));
+export const PORTAL_NEED = PORTAL_PARTS.length;
+export const PORTAL_DROP = {
+  base: 0.16,        // 낚싯대 1회당 기본 확률
+  pityStep: 0.05,    // 못 건질수록 확률 상승
+  max: 0.5,
+  realm2Bonus: 1.4,  // 2세계에서는 좀 더 잘 나온다
+};
+
 
 /* ────────────────────────────── 확률·가격 헬퍼 ────────────────────────────── */
 // 지역 + 장비 + 미끼가 반영된 등급 가중치.

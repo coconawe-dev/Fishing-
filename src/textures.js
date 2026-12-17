@@ -868,3 +868,48 @@ export function skyEnvironmentTexture({
   cache.set(key, tex);
   return tex;
 }
+
+// 2세계 바닥 — 검은 현무암 + 식은 용암 균열 + 화산재 반점
+export function basaltDetail() {
+  if (cache.has('basalt')) return cache.get('basalt');
+  const cv = makeCanvas(512, 512);
+  if (!cv) return null;
+  const ctx = cv.getContext('2d');
+  const R = rng(913);
+  ctx.fillStyle = '#cfc6c8';
+  ctx.fillRect(0, 0, 512, 512);
+  // 화산재 얼룩
+  for (let i = 0; i < 120; i++) {
+    const x = R() * 512, y = R() * 512, r = 14 + R() * 70;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    const v = 150 + R() * 80;
+    g.addColorStop(0, `rgba(${v},${v - 6},${v - 2},0.30)`);
+    g.addColorStop(1, 'rgba(207,198,200,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  }
+  // 자갈·기공
+  for (let i = 0; i < 2400; i++) {
+    const x = R() * 512, y = R() * 512, r = 0.7 + R() * 2.6;
+    const dark = R() < 0.6;
+    ctx.fillStyle = dark ? `rgba(70,62,66,${0.10 + R() * 0.22})` : `rgba(255,246,240,${0.06 + R() * 0.14})`;
+    ctx.beginPath(); ctx.ellipse(x, y, r, r * (0.6 + R() * 0.7), R() * 3, 0, Math.PI * 2); ctx.fill();
+  }
+  // 식은 용암 균열 (가는 검붉은 선)
+  for (let k = 0; k < 26; k++) {
+    let x = R() * 512, y = R() * 512;
+    ctx.strokeStyle = `rgba(${60 + R() * 40},${20 + R() * 20},${18 + R() * 14},${0.35 + R() * 0.35})`;
+    ctx.lineWidth = 0.8 + R() * 2.2;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    const seg = 3 + Math.floor(R() * 5);
+    for (let s = 0; s < seg; s++) {
+      x += (R() - 0.5) * 90; y += (R() - 0.5) * 90;
+      ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+  const tex = finish(cv, { repeat: [46, 46], srgb: true, key: 'basalt' });
+  cache.set('basalt', tex);
+  return tex;
+}

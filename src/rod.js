@@ -2,14 +2,20 @@
 import * as THREE from '../vendor/three.module.js';
 import { mat, basicMat } from './models.js';
 
-const ROD_COLORS = ['#8a6a44', '#2f6d86', '#8a5a2f', '#2f8fab', '#3b5a6b', '#c9a227'];
-const REEL_COLORS = ['#7a8288', '#8fa0a8', '#9a7f4a', '#8a4a6a', '#3f5a6b', '#d4b12a'];
-const LINE_COLORS = ['#e8f6ff', '#dff0ff', '#cfe8ff', '#bfe0ff', '#a8d4ff', '#ffe9a0'];
-export const FLOAT_COLORS = ['#ff5a4a', '#ff8a3c', '#4fd6c0', '#4f9fff', '#b06bff', '#ffd34d'];
+const ROD_COLORS = ['#8a6a44', '#2f6d86', '#8a5a2f', '#2f8fab', '#3b5a6b', '#c9a227', '#8fb4c6', '#3a4fa0', '#ffc72c', '#f4f0ff', '#b07a3a', '#e8e2d0'];
+const ROD_ACCENTS = ['#b08a5c', '#8fc0d8', '#a87a3c', '#7fd0ec', '#7f9ab0', '#ffe07a', '#d7ecf7', '#8fa8ff', '#ffd75e', '#ffffff', '#ffb84a', '#a8f0ff'];
+const REEL_COLORS = ['#7a8288', '#8fa0a8', '#9a7f4a', '#8a4a6a', '#3f5a6b', '#d4b12a', '#9fc8e0', '#c7b3ff'];
+const LINE_COLORS = ['#e8f6ff', '#dff0ff', '#cfe8ff', '#bfe0ff', '#a8d4ff', '#ffe9a0', '#f2e4b8', '#e8dcff'];
+export const FLOAT_COLORS = ['#ff5a4a', '#ff8a3c', '#4fd6c0', '#4f9fff', '#b06bff', '#ffd34d', '#ff6bd6', '#f4f0ff'];
+export const MAX_PART_TIER = 12;
 
-function tierOf(id, fallback = 1) {
+export function rodColorOf(rodId) {
+  return ROD_COLORS[tierOf(rodId) - 1];
+}
+
+export function tierOf(id, fallback = 1) {
   const m = /(\d+)$/.exec(id || '');
-  return m ? Math.max(1, Math.min(6, Number(m[1]))) : fallback;
+  return m ? Math.max(1, Math.min(MAX_PART_TIER, Number(m[1]))) : fallback;
 }
 
 export class RodView {
@@ -100,6 +106,20 @@ export class RodView {
     this.tip.position.set(0, 0, -0.64);
     this.sec3.add(this.tip);
 
+    // 등급 장식 밴드 + 초리끝 발광 (상위 등급일수록 빛난다)
+    this.accentMat = new THREE.MeshStandardMaterial({ color: 0xd4b12a, metalness: 0.9, roughness: 0.2, emissive: 0xd4b12a, emissiveIntensity: 0 });
+    for (const [parent, z, r, y] of [[this.pivot, -0.40, 0.0195, 0.012], [this.pivot, -0.52, 0.0175, 0.012], [this.sec2, -0.10, 0.0135, 0], [this.sec3, -0.20, 0.0072, 0]]) {
+      const band = new THREE.Mesh(new THREE.TorusGeometry(r, 0.0038, 5, 12), this.accentMat);
+      band.position.set(0, y, z);
+      band.rotation.y = Math.PI / 2;
+      parent.add(band);
+    }
+    this.tipOrbMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 1, roughness: 0.25, metalness: 0.2 });
+    this.tipOrb = new THREE.Mesh(new THREE.SphereGeometry(0.011, 8, 6), this.tipOrbMat);
+    this.tipOrb.position.set(0, 0, -0.655);
+    this.tipOrb.visible = false;
+    this.sec3.add(this.tipOrb);
+
     // 손 (그립을 쥔 오른손 · 장갑)
     this.hand = new THREE.Group();
     const palm = new THREE.Mesh(new THREE.SphereGeometry(0.040, 10, 8), glove);
@@ -142,11 +162,22 @@ export class RodView {
   setEquipped(eq = {}) {
     const rt = tierOf(eq.rod);
     const lt = tierOf(eq.reel);
+    this.rodTier = rt;
     this.rodMat.color.set(ROD_COLORS[rt - 1]);
     this.reelMat.color.set(REEL_COLORS[lt - 1]);
     this.lineMat.color.set(LINE_COLORS[tierOf(eq.line) - 1]);
-    this.rodMat.metalness = rt >= 5 ? 0.55 : 0.25;
-    this.rodMat.roughness = rt >= 5 ? 0.28 : 0.45;
+    this.rodMat.metalness = rt >= 9 ? 0.92 : rt >= 7 ? 0.72 : rt >= 5 ? 0.55 : 0.25;
+    this.rodMat.roughness = rt >= 9 ? 0.14 : rt >= 7 ? 0.21 : rt >= 5 ? 0.28 : 0.45;
+    this.reelMat.metalness = lt >= 7 ? 0.9 : 0.7;
+    this.reelMat.roughness = lt >= 7 ? 0.12 : 0.3;
+    const accent = ROD_ACCENTS[rt - 1];
+    this.accentMat.color.set(accent);
+    this.accentMat.emissive.set(accent);
+    this.accentMat.emissiveIntensity = rt >= 9 ? 0.95 : rt >= 7 ? 0.5 : rt >= 5 ? 0.14 : 0;
+    this.tipOrb.visible = rt >= 7;
+    this.tipOrbMat.color.set(accent);
+    this.tipOrbMat.emissive.set(accent);
+    this.tipOrb.scale.setScalar(rt >= 12 ? 1.9 : rt >= 11 ? 1.75 : rt >= 10 ? 1.7 : rt >= 9 ? 1.4 : rt >= 8 ? 1.15 : 1);
     this.floatTier = tierOf(eq.float);
   }
 
@@ -215,6 +246,8 @@ export class RodView {
     this.sec3.rotation.x = -this.bend * 0.30;
     this.sec2.rotation.z = Math.sin(t * 2.1) * 0.006;
     this.reelHandle.rotation.x = this.reelSpin;
+    // 상위 등급 초리끝 발광 숨쉬기
+    if (this.tipOrb.visible) this.tipOrbMat.emissiveIntensity = 0.85 + Math.sin(t * 3.2) * 0.35;
     // 캐스팅 중 릴 스풀 살짝 회전
     if (phase === 'wait' || phase === 'bite') this.reelSpin += dt * 0.4;
 

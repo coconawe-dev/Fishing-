@@ -2308,61 +2308,214 @@ export function buildFishNew(def, { silhouette = false, hiRes = false } = {}) {
     anims.push((t) => { body.rotation.z = Math.sin(t * 1.1) * 0.035; });
     noseX = L * 0.48;
   } else if (kind === 'croc') {
-    // 악어 — 납작한 주둥이·긴 몸·네 다리·톱니 등 + 긴 꼬리
-    const torso = new THREE.Mesh(bodyGeometry({ L: L * 0.78, H: Hh * 0.9, W: Ww * 1.15, segments: 20, radial: 18, head: 0.28, tailW: 0.5, belly: 0.9 }), bodyMat);
-    torso.position.set(-L * 0.06, 0, 0);
+    // 악어 — 낮고 넓적한 몸통 · 둥근 U자 주둥이 · 눈두덩 · 등 골판 · 꺾인 네 다리 · 긴 꼬리
+    // 구형 UV에서 나오는 소용돌이 무늬를 피하려고 악어는 단색 가죽 재질을 쓴다
+    const skinMat = silhouette ? bodyMat : mat(shade(m.color, 1.04), { roughness: 0.46, metalness: 0.12 });
+    const bellyMat = mat(m.belly || '#c8cfa8', { roughness: 0.80, metalness: 0.03 });
+    const scuteMat = mat(shade(m.color, 0.72), { roughness: 0.88, metalness: 0.03, flatShading: true });
+    const clawMat = silhouette ? boneMat : basicMat(0xe6dfc8);
+    const eyeGold = silhouette ? eyeBlack : mat(0xd8a01e, { roughness: 0.35, metalness: 0.1, emissive: 0x6a4a08, emissiveIntensity: 0.35 });
+    const eyeSlit = silhouette ? eyeBlack : basicMat(0x140f06);
+
+    // ── 몸통: 가슴·허리·골반이 겹치는 납작한 타원 ──
+    const torso = new THREE.Mesh(sphereGeo(), skinMat);
+    torso.scale.set(L * 0.27, Hh * 0.56, Ww * 0.82);
+    torso.position.set(L * 0.01, 0, 0);
     body.add(torso);
-    // 납작한 긴 주둥이
-    const snout = new THREE.Mesh(bodyGeometry({ L: L * 0.5, H: Hh * 0.34, W: Ww * 0.78, segments: 16, radial: 14, head: 0.3, tailW: 0.78 }), bodyMat);
-    snout.position.set(L * 0.44, -Hh * 0.02, 0);
+    const chest = new THREE.Mesh(sphereGeo(), skinMat);
+    chest.scale.set(L * 0.17, Hh * 0.50, Ww * 0.76);
+    chest.position.set(L * 0.20, 0, 0);
+    body.add(chest);
+    const hips = new THREE.Mesh(sphereGeo(), skinMat);
+    hips.scale.set(L * 0.18, Hh * 0.50, Ww * 0.72);
+    hips.position.set(-L * 0.20, 0, 0);
+    body.add(hips);
+    const belly = new THREE.Mesh(sphereGeo(), bellyMat);
+    belly.scale.set(L * 0.33, Hh * 0.14, Ww * 0.62);
+    belly.position.set(L * 0.01, -Hh * 0.30, 0);
+    body.add(belly);
+
+    // ── 머리: 목 → 머리뼈 ──
+    const neck = new THREE.Mesh(sphereGeo(), skinMat);
+    neck.scale.set(L * 0.10, Hh * 0.44, Ww * 0.66);
+    neck.position.set(L * 0.31, Hh * 0.01, 0);
+    body.add(neck);
+    const skull = new THREE.Mesh(sphereGeo(), skinMat);
+    skull.scale.set(L * 0.115, Hh * 0.36, Ww * 0.62);
+    skull.position.set(L * 0.37, Hh * 0.06, 0);
+    body.add(skull);
+
+    // ── 위턱: 위에서 보면 둥근 U자, 옆에서 보면 납작한 긴 주둥이 ──
+    const snoutLen = L * 0.34;
+    const snout = new THREE.Mesh(new THREE.CylinderGeometry(Ww * 0.27, Ww * 0.38, snoutLen, 14, 1), skinMat);
+    snout.rotation.z = Math.PI / 2;
+    snout.scale.set(0.34, 1, 1);
+    snout.position.set(L * 0.40 + snoutLen * 0.5, Hh * 0.05, 0);
     body.add(snout);
-    const jaw = new THREE.Mesh(bodyGeometry({ L: L * 0.44, H: Hh * 0.14, W: Ww * 0.6, segments: 12, radial: 10, head: 0.3, tailW: 0.8 }), mat(m.belly || '#c8cfa8', { roughness: 0.8 }));
-    jaw.position.set(L * 0.42, -Hh * 0.15, 0);
-    body.add(jaw);
-    anims.push((t) => { jaw.position.y = -Hh * 0.15 - Math.max(0, Math.sin(t * 0.9)) * Hh * 0.035; });
+    const snoutTip = new THREE.Mesh(sphereGeo(), skinMat);
+    snoutTip.scale.set(L * 0.035, Hh * 0.17, Ww * 0.29);
+    snoutTip.position.set(L * 0.735, Hh * 0.05, 0);
+    body.add(snoutTip);
+
+    // ── 아래턱: 뒤쪽을 축으로 살짝 벌어진다 ──
+    const jawGroup = new THREE.Group();
+    jawGroup.position.set(L * 0.40, -Hh * 0.06, 0);
+    body.add(jawGroup);
+    const jawLen = L * 0.31;
+    const jaw = new THREE.Mesh(new THREE.CylinderGeometry(Ww * 0.23, Ww * 0.31, jawLen, 12, 1), bellyMat);
+    jaw.rotation.z = Math.PI / 2;
+    jaw.scale.set(0.30, 1, 1);
+    jaw.position.set(jawLen * 0.5, -Hh * 0.05, 0);
+    jawGroup.add(jaw);
+    const jawTip = new THREE.Mesh(sphereGeo(), bellyMat);
+    jawTip.scale.set(L * 0.03, Hh * 0.12, Ww * 0.24);
+    jawTip.position.set(jawLen - L * 0.01, -Hh * 0.05, 0);
+    jawGroup.add(jawTip);
+    anims.push((t) => { jawGroup.rotation.z = -Math.max(0, Math.sin(t * 1.25)) * 0.05; });
+
+    // ── 콧구멍 · 눈두덩 · 황금빛 눈 ──
     if (!silhouette) {
       for (const side of [-1, 1]) {
-        for (let i = 0; i < 8; i++) {
-          const tooth = new THREE.Mesh(coneGeo(), boneMat);
-          tooth.scale.set(0.008 * L, 0.045 * L, 0.008 * L);
-          tooth.rotation.z = Math.PI;
-          tooth.position.set(L * (0.24 + i * 0.045), -Hh * 0.09, side * Ww * 0.24);
-          body.add(tooth);
+        const nostril = new THREE.Mesh(sphereLo(), skinMat);
+        nostril.scale.set(L * 0.024, Hh * 0.07, Ww * 0.06);
+        nostril.position.set(L * 0.735, Hh * 0.13, side * Ww * 0.10);
+        body.add(nostril);
+        const brow = new THREE.Mesh(sphereGeo(), skinMat);
+        brow.scale.set(L * 0.06, Hh * 0.10, Ww * 0.15);
+        brow.position.set(L * 0.375, Hh * 0.26, side * Ww * 0.34);
+        body.add(brow);
+        const eye = new THREE.Mesh(sphereLo(), eyeGold);
+        eye.scale.setScalar(Math.max(0.012, L * 0.021));
+        eye.position.set(L * 0.385, Hh * 0.21, side * Ww * 0.44);
+        body.add(eye);
+        const slit = new THREE.Mesh(boxGeo(), eyeSlit);
+        slit.scale.set(L * 0.004, L * 0.032, L * 0.003);
+        slit.position.set(L * 0.398, Hh * 0.21, side * Ww * 0.455);
+        body.add(slit);
+      }
+    }
+
+    // ── 턱선을 따라 맞물린 이빨 ──
+    if (!silhouette) {
+      for (let i = 0; i < 9; i++) {
+        const t = i / 8;
+        const x = L * (0.44 + 0.27 * t);
+        const wz = Ww * (0.30 - 0.07 * t);
+        for (const side of [-1, 1]) {
+          const up = new THREE.Mesh(coneGeo(), boneMat);
+          up.scale.set(0.008 * L, (0.040 - 0.014 * t) * L, 0.008 * L);
+          up.rotation.z = Math.PI;
+          up.position.set(x, -Hh * 0.03, side * wz);
+          body.add(up);
+          const lo = new THREE.Mesh(coneGeo(), boneMat);
+          lo.scale.set(0.007 * L, (0.034 - 0.012 * t) * L, 0.007 * L);
+          lo.position.set(x, -Hh * 0.13, side * (wz - Ww * 0.04));
+          body.add(lo);
         }
       }
     }
-    // 등 톱니
-    for (let i = 0; i < 12; i++) {
-      const ridge = new THREE.Mesh(coneGeo(), mat(shade(m.color, 0.78), { roughness: 0.9 }));
-      ridge.scale.set(0.02 * L, 0.055 * L, 0.02 * L);
-      ridge.position.set(-L * 0.34 + i * L * 0.062, Hh * 0.44, 0);
-      body.add(ridge);
-    }
-    // 네 다리 (물속에서 접힌 모양)
-    for (const side of [-1, 1]) {
-      for (const xf of [0.26, -0.24]) {
-        const leg = new THREE.Mesh(cylGeo(), bodyMat);
-        leg.scale.set(0.032 * L, 0.2 * L, 0.032 * L);
-        leg.position.set(L * xf, -Hh * 0.42, side * Ww * 0.46);
-        leg.rotation.x = side * 0.9;
-        leg.rotation.z = 0.35;
-        body.add(leg);
-        const foot = shapeFin([[0, 0], [-0.1, 0.05], [-0.14, -0.02], [-0.05, -0.06]], finSoft);
-        foot.scale.set(L * 0.12, Hh * 0.24, 1);
-        foot.position.set(L * xf, -Hh * 0.56, side * (Ww * 0.46 + 0.05));
-        foot.rotation.y = side * 1.2;
-        body.add(foot);
-        anims.push((t) => { leg.rotation.z = 0.35 + Math.sin(t * 2.2 + xf * 10 + side) * 0.14; });
+
+    // ── 등 골판(scute): 몸통 두 줄 ──
+    if (!silhouette) {
+      for (let i = 0; i < 11; i++) {
+        const x = L * (0.20 - i * 0.048);
+        const s = 1 - (i / 11) * 0.4;
+        for (const side of [-1, 1]) {
+          const sc = new THREE.Mesh(coneGeo(), scuteMat);
+          sc.scale.set(0.024 * L * s, 0.075 * L * s, 0.030 * L * s);
+          sc.position.set(x, Hh * 0.29, side * Ww * 0.20 * s);
+          sc.rotation.z = side * 0.12;
+          body.add(sc);
+        }
       }
     }
-    // 꼬리 — 좌우로 납작한 긴 꼬리
-    const tail = new THREE.Mesh(serpentGeometry(L * 0.62, Hh * 0.5, Ww * 0.44, { rings: 16, radial: 14, head: 0.94 }), bodyMat);
-    tail.position.set(-L * 0.55, -Hh * 0.02, 0);
-    body.add(tail);
-    anims.push((t) => { tail.rotation.y = Math.sin(t * 2.2) * 0.24; });
-    anims.push((t) => { body.rotation.y = Math.sin(t * 1.1 + 0.4) * 0.04; });
-    addEyes(L * 0.24, Hh * 0.30, Ww * 0.30, Math.max(0.016, 0.05 * L));
-    noseX = L * 0.70;
+
+    // ── 네 다리: 어깨 → 팔꿈치 → 발 → 발톱이 이어지게 ──
+    const limbSeg = (parent, a, b, radius) => {
+      const dir = new THREE.Vector3().subVectors(b, a);
+      const len = Math.max(1e-4, dir.length());
+      const mesh = new THREE.Mesh(cylGeo(), skinMat);
+      mesh.scale.set(radius, len, radius * 0.9);
+      mesh.position.copy(a).addScaledVector(dir, 0.5);
+      mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+      parent.add(mesh);
+      return mesh;
+    };
+    const makeLeg = (sx, sz, side, front) => {
+      const shoulder = new THREE.Vector3(L * sx, -Hh * 0.14, side * Ww * sz);
+      const elbow = new THREE.Vector3(L * (sx + (front ? 0.04 : 0.06)), -Hh * 0.52, side * Ww * (sz + 0.24));
+      const ankle = new THREE.Vector3(L * (sx + (front ? 0.12 : 0.14)), -Hh * 0.62, side * Ww * (sz + 0.34));
+      const g = new THREE.Group();
+      g.position.copy(shoulder);
+      body.add(g);
+      const e = elbow.clone().sub(shoulder);
+      const a = ankle.clone().sub(shoulder);
+      limbSeg(g, new THREE.Vector3(0, 0, 0), e, Ww * 0.14);
+      limbSeg(g, e, a, Ww * 0.105);
+      const pad = new THREE.Mesh(sphereLo(), skinMat);
+      pad.scale.set(L * 0.070, Hh * 0.10, Ww * 0.20);
+      pad.position.copy(a).add(new THREE.Vector3(L * 0.02, -Hh * 0.02, 0));
+      g.add(pad);
+      if (!silhouette) {
+        for (let c = -1; c <= 1; c++) {
+          const claw = new THREE.Mesh(coneGeo(), clawMat);
+          claw.scale.set(0.009 * L, 0.045 * L, 0.009 * L);
+          claw.rotation.z = -Math.PI / 2;
+          claw.position.set(a.x + L * 0.055, a.y - Hh * 0.03, a.z + c * Ww * 0.06);
+          g.add(claw);
+        }
+      }
+      const phase = (front ? 0 : Math.PI) + (side > 0 ? 0.7 : 0);
+      anims.push((t) => {
+        g.rotation.z = side * 0.10 + Math.sin(t * 1.6 + phase) * 0.09;
+        g.rotation.y = Math.sin(t * 1.6 + phase + 0.9) * 0.15;
+      });
+      return g;
+    };
+    for (const side of [-1, 1]) makeLeg(0.17, 0.52, side, true);
+    for (const side of [-1, 1]) makeLeg(-0.21, 0.50, side, false);
+
+    // ── 꼬리: 굵은 밑동에서 가늘게, 3마디 사슬로 S자 유영 ──
+    const tailRoot = new THREE.Group();
+    tailRoot.position.set(-L * 0.32, -Hh * 0.01, 0);
+    body.add(tailRoot);
+    let tailParent = tailRoot;
+    const tailPivots = [];
+    const tailSpec = [
+      { len: L * 0.30, r0: Ww * 0.46, r1: Ww * 0.34, flat: 0.72 },
+      { len: L * 0.28, r0: Ww * 0.34, r1: Ww * 0.18, flat: 0.60 },
+      { len: L * 0.26, r0: Ww * 0.18, r1: Ww * 0.035, flat: 0.55 },
+    ];
+    for (let i = 0; i < tailSpec.length; i++) {
+      const sp = tailSpec[i];
+      const joint = new THREE.Group();
+      if (i > 0) joint.position.x = -tailSpec[i - 1].len;
+      tailParent.add(joint);
+      const seg = new THREE.Mesh(new THREE.CylinderGeometry(sp.r1, sp.r0, sp.len, 12, 1), skinMat);
+      seg.rotation.z = Math.PI / 2;
+      seg.position.x = -sp.len * 0.5;
+      seg.scale.z = sp.flat;
+      joint.add(seg);
+      if (!silhouette) {
+        for (let k = 0; k < 3; k++) {
+          const f = (k + 0.5) / 3;
+          const rr = sp.r0 + (sp.r1 - sp.r0) * f;
+          const sc = new THREE.Mesh(coneGeo(), scuteMat);
+          sc.scale.set(0.018 * L * (1 - i * 0.22), 0.060 * L * (1 - i * 0.20) * (1 - f * 0.3), 0.024 * L * (1 - i * 0.2));
+          sc.position.set(-sp.len * f, rr * 0.86, 0);
+          joint.add(sc);
+        }
+      }
+      tailPivots.push({ joint, index: i });
+      tailParent = joint;
+    }
+    anims.push((t) => {
+      tailPivots.forEach(({ joint, index }) => {
+        joint.rotation.y = Math.sin(t * 2.0 - index * 0.9) * (0.16 + index * 0.08);
+      });
+    });
+    anims.push((t) => { body.rotation.y = Math.sin(t * 1.05 + 0.3) * 0.045; });
+    noseX = L * 0.75;
   } else if (kind === 'hammer') {
     // 망치상어 — 넓게 퍼진 망치 머리
     const b = new THREE.Mesh(bodyGeometry({ L: L * 0.92, H: Hh, W: Ww, segments: 22, radial: 20, head: 0.28, tailW: 0.18 }), bodyMat);
