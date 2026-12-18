@@ -2112,6 +2112,198 @@ export function buildFishNew(def, { silhouette = false, hiRes = false } = {}) {
     body.add(tail);
     anims.push((t) => { tail.rotation.y = Math.sin(t * 2.4) * 0.28; });
     noseX = L * 0.74;
+  } else if (kind === 'livyatan') {
+    // 레비아탄 멜비레이 — 거대한 둥근 이마(향유기관)와 어른 팔만 한 이빨을 가진 거대 향유고래
+    const b = new THREE.Mesh(bodyGeometry({ L: L * 0.88, H: Hh, W: Ww, segments: 26, radial: 22, head: 0.9, tailW: 0.3 }), bodyMat);
+    b.position.set(-L * 0.04, 0, 0);
+    body.add(b);
+    // 둥근 이마(향유기관) — 앞쪽 위로 불룩한 거대한 머리
+    const forehead = new THREE.Mesh(bodyGeometry({ L: L * 0.42, H: Hh * 0.84, W: Ww * 0.94, segments: 18, radial: 20, head: 0.66, tailW: 0.96 }), bodyMat);
+    forehead.position.set(L * 0.30, Hh * 0.14, 0);
+    body.add(forehead);
+    // 가느다란 아래턱
+    const jaw = new THREE.Mesh(bodyGeometry({ L: L * 0.36, H: Hh * 0.16, W: Ww * 0.6, segments: 14, radial: 12, head: 0.5, tailW: 0.7 }), mat(m.belly || '#e8eef2', { roughness: 0.6 }));
+    jaw.position.set(L * 0.34, -Hh * 0.34, 0);
+    body.add(jaw);
+    // 아래턱에서 위로 솟은 거대한 이빨
+    if (!silhouette) {
+      for (const side of [-1, 1]) {
+        for (let i = 0; i < 7; i++) {
+          const tooth = new THREE.Mesh(coneGeo(), boneMat);
+          tooth.scale.set(L * 0.017, L * 0.08, L * 0.017);
+          tooth.position.set(L * (0.27 + i * 0.032), -Hh * 0.26, side * Ww * 0.16);
+          body.add(tooth);
+        }
+      }
+    }
+    addEyes(L * 0.22, -Hh * 0.04, Ww * 0.44, Math.max(0.014, Hh * 0.055));
+    addMouth(L * 0.51, -Hh * 0.22, 0.9);
+    addDorsal('small', -L * 0.14, 1.0, { scaleY: 0.35 });
+    for (const side of [-1, 1]) {
+      const p = shapeFin([[0.02, 0.05], [-0.55, 0.34], [-1.15, 0.14], [-0.95, -0.10], [-0.3, -0.16]], finSoft, { smooth: true });
+      p.scale.set(L * 0.34, Hh * 0.68, Math.max(0.6, L * 0.5));
+      p.position.set(L * 0.12, -Hh * 0.26, side * Ww * 0.42);
+      p.rotation.y = side * 0.5;
+      body.add(p);
+      anims.push((t) => { p.rotation.y = side * (0.5 + Math.sin(t * 1.3) * 0.12); });
+    }
+    const fl = shapeFin(flukeShape(tailSize), finMat, { smooth: true });
+    fl.scale.set(L * 0.22, Hh * 0.95, Math.max(0.6, L * 0.55));
+    fl.rotation.x = -Math.PI / 2;
+    fl.position.set(-L * 0.465, 0, 0);
+    body.add(fl);
+    anims.push((t) => { fl.rotation.z = Math.sin(t * 1.4 - 1.2) * 0.2; });
+    anims.push((t) => { body.rotation.y = Math.sin(t * 1.3) * 0.04; });
+    noseX = L * 0.54;
+  } else if (kind === 'basilo') {
+    // 바실로사우르스 — 길고 뱀 같은 몸 + 작은 머리 + 가로 꼬리지느러미
+    const mesh = new THREE.Mesh(serpentGeometry(L * 0.94, Hh, Ww, { rings: 34, radial: 18, head: 0.92 }), bodyMat);
+    body.add(mesh);
+    const snout = new THREE.Mesh(bodyGeometry({ L: L * 0.26, H: Hh * 0.64, W: Ww * 0.68, segments: 12, radial: 14, head: 0.38, tailW: 0.9 }), bodyMat);
+    snout.position.set(L * 0.50, 0, 0);
+    body.add(snout);
+    addTeeth(L * 0.52, L * 0.62, -Hh * 0.10, 5, 0.035, 0.2);
+    addMouth(L * 0.62, -Hh * 0.06, 0.7);
+    addEyes(L * 0.42, Hh * 0.14, Ww * 0.4, Math.max(0.012, Hh * 0.14));
+    const ridge = shapeFin([[L * 0.32, 0], [-L * 0.44, 0], [-L * 0.44, Hh * 0.26], [-L * 0.1, Hh * 0.34], [L * 0.18, Hh * 0.22]], finSoft, { smooth: false });
+    ridge.position.set(0, Hh * 0.36, 0);
+    body.add(ridge);
+    addPectorals(L * 0.24, -Hh * 0.16, Ww * 0.40, 0.55);
+    const fl = shapeFin(flukeShape(tailSize), finMat, { smooth: true });
+    fl.scale.set(L * 0.16, Hh * 0.9, Math.max(0.6, L * 0.42));
+    fl.rotation.x = -Math.PI / 2;
+    fl.position.set(-L * 0.47, 0, 0);
+    body.add(fl);
+    anims.push((t) => { fl.rotation.z = Math.sin(t * 2.0 - 1.2) * 0.24; });
+    anims.push((t) => { body.rotation.y = Math.sin(t + 0.3) * 0.08; });
+    noseX = L * 0.62;
+  } else if (kind === 'krono') {
+    // 크로노사우르스 — 짧고 굵은 목 + 거대한 두개골 + 네 개의 큰 지느러미 (플리오사우루스)
+    const torso = new THREE.Mesh(bodyGeometry({ L: L * 0.66, H: Hh, W: Ww, segments: 24, radial: 20, head: 0.4, tailW: 0.42 }), bodyMat);
+    torso.position.set(-L * 0.08, 0, 0);
+    body.add(torso);
+    const neckCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(L * 0.14, Hh * 0.08, 0),
+      new THREE.Vector3(L * 0.24, Hh * 0.14, 0),
+      new THREE.Vector3(L * 0.34, Hh * 0.18, 0),
+    ]);
+    const neck = new THREE.Mesh(new THREE.TubeGeometry(neckCurve, 10, Hh * 0.34, 14, false), bodyMat);
+    body.add(neck);
+    const head = new THREE.Mesh(bodyGeometry({ L: L * 0.38, H: Hh * 0.66, W: Ww * 0.68, segments: 16, radial: 16, head: 0.5, tailW: 0.92 }), bodyMat);
+    head.position.set(L * 0.50, Hh * 0.20, 0);
+    body.add(head);
+    addTeeth(L * 0.46, L * 0.68, Hh * 0.08, 8, 0.05, 0.2);
+    addMouth(L * 0.68, Hh * 0.12, 0.9);
+    addEyes(L * 0.44, Hh * 0.32, Ww * 0.32, Math.max(0.014, Hh * 0.12));
+    for (const side of [-1, 1]) {
+      for (const [xp, sc, tilt] of [[L * 0.02, 1.2, 0.3], [-L * 0.24, 1.0, -0.2]]) {
+        const p = shapeFin([[0.02, 0.08], [-0.30, 0.44], [-0.86, 0.52], [-1.0, -0.04], [-0.5, -0.26]], finSoft, { smooth: true });
+        p.scale.set(L * 0.30 * sc, Hh * 0.66 * sc, Math.max(0.6, L * 0.5));
+        p.position.set(xp, -Hh * 0.16, side * Ww * 0.36);
+        p.rotation.y = side * 0.6;
+        p.rotation.z = -0.16 + tilt * 0.2;
+        body.add(p);
+        anims.push((t) => { p.rotation.z = -0.16 + tilt * 0.2 + side * Math.sin(t * 1.5 + xp) * 0.18; });
+      }
+    }
+    const tail = new THREE.Mesh(serpentGeometry(L * 0.30, Hh * 0.42, Ww * 0.38, { rings: 10, radial: 12, head: 0.9 }), bodyMat);
+    tail.position.set(-L * 0.54, 0, 0);
+    body.add(tail);
+    const fin = shapeFin([[0.02, 0], [-0.4, 0.5], [-0.8, 0.2], [-0.6, -0.3]], finSoft, { smooth: true });
+    fin.scale.set(L * 0.10, Hh * 0.5, Math.max(0.5, L * 0.4));
+    fin.position.set(-L * 0.66, 0, 0);
+    body.add(fin);
+    addDorsal('ridge', -L * 0.14, 0.7, { scaleY: 0.4 });
+    noseX = L * 0.68;
+  } else if (kind === 'perucetus') {
+    // 페투세투스 — 초거대 중량급 고대 고래: 둥글고 두툼한 몸 + 작은 머리 + 짧은 지느러미
+    const b = new THREE.Mesh(bodyGeometry({ L: L * 0.92, H: Hh, W: Ww, segments: 28, radial: 24, head: 0.56, tailW: 0.26 }), bodyMat);
+    body.add(b);
+    const head = new THREE.Mesh(bodyGeometry({ L: L * 0.26, H: Hh * 0.56, W: Ww * 0.6, segments: 14, radial: 16, head: 0.55, tailW: 0.8 }), bodyMat);
+    head.position.set(L * 0.44, -Hh * 0.08, 0);
+    body.add(head);
+    addMouth(L * 0.56, -Hh * 0.16, 0.9);
+    addEyes(L * 0.36, -Hh * 0.04, Ww * 0.36, Math.max(0.012, Hh * 0.05));
+    if (!silhouette) {
+      for (let i = 0; i < 5; i++) {
+        const pleat = new THREE.Mesh(boxGeo(), mat(shade(m.belly || m.color, 0.88), { roughness: 0.9 }));
+        pleat.scale.set(L * 0.30, Hh * 0.012, Ww * 0.02);
+        pleat.position.set(L * (0.10 - i * 0.03), -Hh * 0.40, Ww * 0.08 + (i - 2) * Ww * 0.08);
+        body.add(pleat);
+      }
+    }
+    for (const side of [-1, 1]) {
+      const p = shapeFin([[0.02, 0.05], [-0.5, 0.30], [-1.0, 0.12], [-0.8, -0.12], [-0.28, -0.14]], finSoft, { smooth: true });
+      p.scale.set(L * 0.22, Hh * 0.44, Math.max(0.6, L * 0.4));
+      p.position.set(L * 0.18, -Hh * 0.34, side * Ww * 0.44);
+      p.rotation.y = side * 0.5;
+      body.add(p);
+      anims.push((t) => { p.rotation.y = side * (0.5 + Math.sin(t * 1.1) * 0.1); });
+    }
+    const fl = shapeFin(flukeShape(tailSize), finMat, { smooth: true });
+    fl.scale.set(L * 0.18, Hh * 0.7, Math.max(0.6, L * 0.5));
+    fl.rotation.x = -Math.PI / 2;
+    fl.position.set(-L * 0.47, 0, 0);
+    body.add(fl);
+    anims.push((t) => { fl.rotation.z = Math.sin(t * 1.2 - 1.2) * 0.16; });
+    anims.push((t) => { body.rotation.y = Math.sin(t * 1.2) * 0.035; });
+    noseX = L * 0.56;
+  } else if (kind === 'ichthyo') {
+    // 킴보스폰딜로스 — 유선형 어룡: 길고 뾰족한 주둥이 + 큰 눈 + 세로 초승달 꼬리
+    const b = new THREE.Mesh(bodyGeometry({ L: L * 0.84, H: Hh, W: Ww, segments: 26, radial: 20, head: 0.34, tailW: 0.2 }), bodyMat);
+    body.add(b);
+    const snout = new THREE.Mesh(bodyGeometry({ L: L * 0.40, H: Hh * 0.40, W: Ww * 0.44, segments: 14, radial: 14, head: 0.28, tailW: 0.9 }), bodyMat);
+    snout.position.set(L * 0.46, -Hh * 0.02, 0);
+    body.add(snout);
+    addTeeth(L * 0.40, L * 0.62, -Hh * 0.10, 8, 0.03, 0.16);
+    addMouth(L * 0.64, -Hh * 0.06, 0.6);
+    addEyes(L * 0.26, Hh * 0.14, Ww * 0.40, Math.max(0.016, Hh * 0.2));
+    addDorsal('shark', -L * 0.02, 1.0, { scaleY: 0.55 });
+    addPectorals(L * 0.14, -Hh * 0.18, Ww * 0.42, 0.85);
+    addPelvics(-L * 0.16, -Hh * 0.34, Ww * 0.24, 0.7);
+    const tail = shapeFin(TAIL_SHAPES.crescent, finMat, { smooth: false });
+    tail.scale.set(L * 0.20, Hh * 0.9, Math.max(0.5, L * 0.45));
+    tail.position.set(-L * 0.44, 0, 0);
+    body.add(tail);
+    anims.push((t) => { tail.rotation.y = Math.sin(t * 2.4) * 0.3; });
+    noseX = L * 0.66;
+  } else if (kind === 'ortho') {
+    // 오르토세라스 — 곧은 원뿔 껍데기(마디 고리) + 앞쪽 머리와 촉수
+    const cone = new THREE.Mesh(new THREE.CylinderGeometry(Ww * 0.62, Ww * 0.06, L * 0.86, 18, 6, false), bodyMat);
+    cone.rotation.z = -Math.PI / 2;
+    cone.position.set(-L * 0.04, 0, 0);
+    body.add(cone);
+    if (!silhouette) {
+      for (let i = 0; i < 7; i++) {
+        const t = i / 6;
+        const rx = -L * 0.38 + t * L * 0.70;
+        const rr = Ww * (0.10 + t * 0.50);
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(rr, Ww * 0.045, 8, 20), finMat);
+        ring.rotation.y = Math.PI / 2;
+        ring.position.set(rx, 0, 0);
+        body.add(ring);
+      }
+    }
+    const head = new THREE.Mesh(sphereLo(), bodyMat);
+    head.scale.set(L * 0.12, Hh * 0.44, Ww * 0.5);
+    head.position.set(L * 0.40, 0, 0);
+    body.add(head);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const tnt = new THREE.Mesh(coneGeo(), finMat);
+      tnt.scale.set(L * 0.03, L * 0.16, L * 0.03);
+      tnt.rotation.z = -Math.PI / 2;
+      tnt.position.set(L * 0.50, Math.sin(a) * Hh * 0.22, Math.cos(a) * Ww * 0.22);
+      body.add(tnt);
+    }
+    addEyes(L * 0.36, Hh * 0.14, Ww * 0.36, Math.max(0.014, Hh * 0.16));
+    addMouth(L * 0.49, 0, 0.6);
+    const funnel = new THREE.Mesh(coneGeo(), finMat);
+    funnel.scale.set(L * 0.05, L * 0.12, L * 0.05);
+    funnel.rotation.z = Math.PI / 2;
+    funnel.position.set(L * 0.30, -Hh * 0.30, 0);
+    body.add(funnel);
+    noseX = L * 0.54;
   } else if (kind === 'kraken') {
     // 문어·크라켄 — 매끈한 머리 + 부드러운 다리
     const headMesh = new THREE.Mesh(bodyGeometry({ L: L * 0.62, H: Hh * 1.05, W: Ww * 1.0, segments: 20, radial: 20, head: 0.34, tailW: 0.45 }), bodyMat);
@@ -2863,8 +3055,8 @@ export function buildFishNew(def, { silhouette = false, hiRes = false } = {}) {
   /* ── 유영 애니메이션 ── */
   const phase = (def.id ? def.id.length * 0.73 : 1) % TAU;
   const swimSpeed = kind === 'ray' ? 1.4 : kind === 'croc' ? 1.5 : kind === 'kraken' || kind === 'squid' ? 1.2
-    : kind === 'plesio' ? 1.1 : kind === 'mosasaur' ? 1.5 : 2.3;
-  const heavy = kind === 'whale' || kind === 'mosasaur' || kind === 'plesio' || kind === 'dunkle';
+    : kind === 'plesio' ? 1.1 : kind === 'mosasaur' ? 1.5 : kind === 'basilo' ? 1.9 : kind === 'perucetus' ? 0.9 : kind === 'livyatan' ? 1.2 : kind === 'ortho' ? 1.4 : 2.3;
+  const heavy = kind === 'whale' || kind === 'mosasaur' || kind === 'plesio' || kind === 'dunkle' || kind === 'livyatan' || kind === 'basilo' || kind === 'krono' || kind === 'perucetus' || kind === 'ichthyo';
   group.userData.update = (t) => {
     const tt = t * swimSpeed + phase;
     for (const fn of anims) fn(tt);
@@ -2937,6 +3129,45 @@ export function buildFossil(def, { scale = 1 } = {}) {
     for (const s of [-1, 1]) {
       addBone(cyl(), [-0.04, 0.03, s * 0.14], [0.02, 0.22, 0.02], [0, 0, 0.9]);
     }
+  } else if (def.id === 'livyatan') {
+    // 거대한 이빨 여러 개 + 아래턱 뼈
+    for (let i = 0; i < 5; i++) {
+      addBone(cone(), [-0.40 + i * 0.2, 0.20, 0.04], [0.085, 0.36 - i * 0.025, 0.05], [0, 0, 0.05 - i * 0.03]);
+    }
+    for (let i = 0; i < 6; i++) addBone(cyl(), [-0.42 + i * 0.17, 0.06, 0.1], [0.028, 0.16, 0.028], [0.4, 0, 0.15]);
+  } else if (def.id === 'basilosaurus') {
+    // 길게 이어진 척추뼈 마디 + 작은 두개골
+    for (let i = 0; i < 11; i++) addBone(cyl(), [-0.58 + i * 0.115, 0.11 + Math.sin(i * 0.5) * 0.025, 0], [0.032, 0.07, 0.032], [0, 0, 1.45]);
+    addBone(sphere(), [0.64, 0.13, 0], [0.11, 0.06, 0.055]);
+    for (let i = 0; i < 4; i++) addBone(cone(), [0.58 + i * 0.03, 0.08, 0.03], [0.018, 0.06, 0.014], [0, 0, Math.PI]);
+  } else if (def.id === 'kronosaurus') {
+    // 거대한 두개골 + 긴 이빨 + 앞지느러미 뼈
+    addBone(sphere(), [-0.05, 0.15, 0], [0.36, 0.15, 0.12]);
+    addBone(sphere(), [0.34, 0.12, 0], [0.2, 0.09, 0.08]);
+    for (let i = 0; i < 7; i++) addBone(cone(), [0.10 + i * 0.06, 0.05, 0.05], [0.028, 0.13, 0.02], [0, 0, Math.PI]);
+    for (const s of [-1, 1]) addBone(cyl(), [-0.1, 0.03, s * 0.15], [0.024, 0.26, 0.024], [0, 0, 0.85]);
+  } else if (def.id === 'perucetus') {
+    // 두툼한 갈비뼈 아치 + 굵은 척추뼈
+    for (let i = 0; i < 5; i++) {
+      const a = -0.8 + i * 0.4;
+      addBone(cyl(), [-0.3 + i * 0.16, 0.13, 0], [0.03, 0.24, 0.03], [0, 0, a]);
+    }
+    addBone(sphere(), [0.46, 0.12, 0], [0.14, 0.09, 0.08]);
+    for (let i = 0; i < 4; i++) addBone(cyl(), [-0.44 + i * 0.12, 0.06, 0.1], [0.034, 0.11, 0.034], [0, 0, 1.5]);
+  } else if (def.id === 'cymbospondylus') {
+    // 뾰족한 주둥이 두개골 + 원뿔 이빨 + 척추 마디
+    addBone(sphere(), [-0.08, 0.13, 0], [0.26, 0.10, 0.075]);
+    addBone(cone(), [0.36, 0.12, 0], [0.06, 0.32, 0.045], [0, 0, -Math.PI / 2]);
+    for (let i = 0; i < 6; i++) addBone(cone(), [0.12 + i * 0.055, 0.07, 0.03], [0.016, 0.065, 0.012], [0, 0, Math.PI]);
+    for (let i = 0; i < 5; i++) addBone(cyl(), [-0.42 + i * 0.07, 0.07, 0], [0.022, 0.06, 0.022], [0, 0, 1.45]);
+  } else if (def.id === 'orthoceras') {
+    // 곧은 원뿔 껍데기 마디 — 작아지는 원통을 이어 붙인다
+    for (let i = 0; i < 6; i++) {
+      const r = 0.11 - i * 0.015;
+      addBone(new THREE.CylinderGeometry(1, 1, 1, 10), [-0.42 + i * 0.17, 0.12, 0], [r, 0.16, r], [0, 0, Math.PI / 2]);
+    }
+    addBone(cone(), [-0.56, 0.12, 0], [0.07, 0.16, 0.07], [0, 0, Math.PI / 2]);
+    addBone(sphere(), [0.52, 0.12, 0], [0.07, 0.07, 0.07]);
   } else {
     // 헬리코프리온 — 나선 톱니
     const cx = 0.02;
@@ -3140,5 +3371,119 @@ export function buildBirds(count = 7) {
       bird.position.y += Math.cos(ph * 0.5) * 0.002;
     }
   };
+  return g;
+}
+
+/* ────────────────────────────── 🦕 공룡 3D 모델 (선사시대 세계) ────────────────────────────── */
+// 몸통·머리·꼬리·다리·뿔·날개·돛을 프리미티브로 조합해 종마다 뚜렷한 실루엣을 만든다.
+// 로컬 +Z 쪽이 머리(진행 방향)다.
+export function buildDino(def = {}) {
+  const m = def.model || {};
+  const kind = def.dinoKind || 'raptor';
+  const col = m.color || '#7a9a5a', belly = m.belly || '#e0f0c0', fin = m.fin || '#4a6a3a';
+  const g = new THREE.Group();
+  g.userData.def = def;
+  const bodyMat = mat(col, { roughness: 0.72 });
+  const bellyMat = mat(belly, { roughness: 0.7 });
+  const finMat = mat(fin, { roughness: 0.65 });
+  const darkMat = mat('#1c1c20', { roughness: 0.5 });
+  const eyeMat = mat('#fff6c0', { roughness: 0.2, emissive: '#ffe070', emissiveIntensity: 0.25 });
+  const add = (mesh, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => {
+    mesh.position.set(x, y, z); mesh.rotation.set(rx, ry, rz);
+    mesh.castShadow = true; g.add(mesh); return mesh;
+  };
+  const sph = (sx, sy, sz, mm, x, y, z, rx = 0, ry = 0, rz = 0) => add(new THREE.Mesh(new THREE.SphereGeometry(1, 12, 9), mm), x, y, z, rx, ry, rz).scale.set(sx, sy, sz);
+  const bx = (w, h, d, mm, x, y, z, rx = 0, ry = 0, rz = 0) => add(new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mm), x, y, z, rx, ry, rz);
+  const cn = (r, h, seg, mm, x, y, z, rx = 0, ry = 0, rz = 0) => add(new THREE.Mesh(new THREE.ConeGeometry(r, h, seg), mm), x, y, z, rx, ry, rz);
+  const cy = (rt, rb, h, mm, x, y, z, rx = 0, ry = 0, rz = 0) => add(new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, 8), mm), x, y, z, rx, ry, rz);
+  const leg = (x, z, len, thick, front = false) => {
+    cy(thick, thick * 1.15, len, bodyMat, x, len / 2 + 0.02, z, 0.05 * (front ? 1 : -1));
+    bx(thick * 2.6, thick * 1.3, thick * 3.0, finMat, x, thick * 0.65, z + 0.12);
+  };
+
+  if (kind === 'raptor') {
+    sph(0.42, 0.42, 0.9, bodyMat, 0, 1.25, 0.05);          // 몸통
+    sph(0.34, 0.34, 0.42, bellyMat, 0, 1.05, 0.18);        // 배
+    cy(0.13, 0.24, 1.0, bodyMat, 0, 1.42, 0.85, Math.PI / 2 - 0.18); // 목
+    sph(0.27, 0.24, 0.5, bodyMat, 0, 1.78, 1.42);          // 머리
+    cn(0.16, 0.42, 5, finMat, 0, 1.72, 1.82, Math.PI / 2); // 주둥이
+    for (const sx of [-0.24, 0.24]) { sph(0.055, 0.055, 0.055, eyeMat, sx, 1.86, 1.6); cn(0.03, 0.16, 4, darkMat, sx * 0.6, 1.6, 1.74, Math.PI / 2); }
+    cn(0.28, 1.5, 7, bodyMat, 0, 1.25, -1.1, -Math.PI / 2 + 0.15); // 꼬리
+    for (const sx of [-0.34, 0.34]) { leg(sx, 0.12, 0.95, 0.11, true); cy(0.08, 0.07, 0.55, bodyMat, sx * 0.75, 1.18, 0.62, 1.0); }
+    for (let i = 0; i < 4; i++) cn(0.07, 0.22, 4, finMat, 0, 1.66 - i * 0.02, -0.4 - i * 0.22, -0.3);
+  } else if (kind === 'trike') {
+    sph(0.78, 0.68, 1.25, bodyMat, 0, 1.45, -0.1);         // 몸통
+    sph(0.66, 0.52, 0.75, bellyMat, 0, 1.12, 0.1);
+    sph(0.52, 0.48, 0.62, bodyMat, 0, 1.45, 1.35);         // 머리
+    cy(0.95, 0.95, 0.16, finMat, 0, 1.62, 0.98, Math.PI / 2); // 프릴
+    cn(0.16, 0.85, 6, mat('#e8e0c8', { roughness: 0.6 }), 0, 1.72, 2.0, Math.PI / 2);
+    for (const sx of [-0.34, 0.34]) {
+      cy(0.11, 0.13, 0.3, bodyMat, sx, 1.95, 0.92, -0.25); // 눈썹 뿔 받침
+      cn(0.11, 0.7, 6, mat('#efe8d0', { roughness: 0.55 }), sx, 2.22, 1.38, Math.PI / 2 - 0.15);
+      sph(0.07, 0.07, 0.07, eyeMat, sx * 1.25, 1.62, 1.72);
+    }
+    cn(0.28, 1.1, 7, bodyMat, 0, 1.4, -1.55, -Math.PI / 2 + 0.1); // 꼬리
+    for (const sx of [-0.55, 0.55]) { leg(sx, 0.55, 1.05, 0.2, true); leg(sx, -0.75, 1.05, 0.22); }
+  } else if (kind === 'ptero') {
+    sph(0.3, 0.3, 0.72, bodyMat, 0, 1.4, 0);               // 몸통
+    cy(0.13, 0.2, 0.62, bodyMat, 0, 1.66, 0.55, Math.PI / 2 - 0.3);
+    sph(0.2, 0.18, 0.36, bodyMat, 0, 1.88, 0.88);
+    cn(0.09, 1.25, 5, finMat, 0, 1.95, 1.25, Math.PI / 2); // 긴 주둥이
+    cn(0.16, 0.8, 4, finMat, 0, 2.14, 0.6, -0.4);          // 볏
+    for (const sx of [-1, 1]) {
+      const wing = new THREE.Group();
+      const mem = new THREE.Mesh(new THREE.ConeGeometry(0.75, 2.5, 4), finMat);
+      mem.scale.set(1, 1, 0.12); mem.rotation.z = sx * (Math.PI / 2 + 0.15); mem.position.set(sx * 1.15, 1.48, 0);
+      wing.add(mem); g.add(wing);
+      wing.userData.side = sx;
+    }
+    cn(0.1, 0.6, 5, bodyMat, 0, 1.32, -0.85, -Math.PI / 2);
+    for (const sx of [-0.16, 0.16]) cy(0.045, 0.045, 0.55, darkMat, sx, 0.95, -0.1, 0.25);
+  } else if (kind === 'brachio') {
+    sph(0.95, 0.85, 1.55, bodyMat, 0, 2.1, -0.2);          // 거대한 몸통
+    sph(0.82, 0.68, 1.2, bellyMat, 0, 1.7, 0);
+    cy(0.32, 0.5, 2.6, bodyMat, 0, 4.3, 1.05, 0.32);       // 긴 목
+    cy(0.26, 0.32, 2.2, bodyMat, 0, 6.1, 1.95, 0.5);
+    sph(0.3, 0.26, 0.48, bodyMat, 0, 7.0, 2.55);           // 작은 머리
+    cn(0.12, 0.3, 5, finMat, 0, 7.0, 2.95, Math.PI / 2);
+    cn(0.55, 3.2, 8, bodyMat, 0, 1.85, -2.4, -Math.PI / 2 + 0.12); // 긴 꼬리
+    for (const sx of [-0.6, 0.6]) { cy(0.25, 0.3, 2.0, bodyMat, sx, 1.05, 0.55); cy(0.28, 0.33, 2.0, bodyMat, sx, 1.05, -1.0); bx(0.62, 0.3, 0.85, finMat, sx, 0.17, 0.65); bx(0.62, 0.3, 0.85, finMat, sx, 0.17, -0.9); }
+    for (const sx of [-0.2, 0.2]) sph(0.06, 0.06, 0.06, eyeMat, sx, 7.05, 2.82);
+  } else if (kind === 'trex') {
+    sph(0.75, 0.75, 1.45, bodyMat, 0, 2.0, -0.1);          // 몸통
+    sph(0.62, 0.58, 0.95, bellyMat, 0, 1.68, 0.15);
+    cy(0.42, 0.55, 1.05, bodyMat, 0, 2.62, 0.78, 0.45);    // 굵은 목
+    bx(0.95, 0.78, 1.35, bodyMat, 0, 3.1, 1.5, -0.08);     // 큰 머리
+    bx(0.8, 0.36, 1.05, finMat, 0, 2.75, 1.72, 0.05);      // 아래턱
+    for (let i = 0; i < 5; i++) { cn(0.06, 0.2, 4, darkMat, -0.3 + i * 0.15, 2.86, 2.36); cn(0.05, 0.16, 4, darkMat, -0.3 + i * 0.15, 2.98, 2.28, Math.PI); }
+    for (const sx of [-0.42, 0.42]) sph(0.075, 0.075, 0.075, eyeMat, sx, 3.26, 1.92);
+    cn(0.6, 2.7, 8, bodyMat, 0, 1.95, -1.9, -Math.PI / 2 + 0.1); // 긴 꼬리
+    for (const sx of [-0.48, 0.48]) {
+      cy(0.26, 0.3, 1.15, bodyMat, sx, 1.1, 0.18, 0.25);
+      cy(0.16, 0.19, 0.75, bodyMat, sx, 0.5, 0.0, -0.2);
+      bx(0.5, 0.2, 0.9, finMat, sx, 0.15, 0.2);
+      cy(0.08, 0.07, 0.5, bodyMat, sx * 0.9, 2.1, 0.68, 1.1); // 작은 팔
+    }
+    for (let i = 0; i < 5; i++) cn(0.11, 0.32, 4, finMat, 0, 2.78 - i * 0.04, -0.55 - i * 0.34, -0.35);
+  } else { // spino
+    sph(0.72, 0.7, 1.5, bodyMat, 0, 1.95, -0.1);           // 몸통
+    sph(0.6, 0.55, 0.95, bellyMat, 0, 1.62, 0.15);
+    cy(0.34, 0.46, 1.15, bodyMat, 0, 2.5, 0.9, 0.6);       // 길쭉한 목
+    bx(0.7, 0.56, 1.75, bodyMat, 0, 2.85, 1.9, -0.06);     // 악어 같은 긴 주둥이
+    bx(0.6, 0.26, 1.5, finMat, 0, 2.58, 2.0, 0.04);        // 아래턱
+    for (let i = 0; i < 6; i++) { cn(0.055, 0.2, 4, darkMat, -0.25 + i * 0.1, 2.66, 2.55 - i * 0.02); cn(0.05, 0.16, 4, darkMat, -0.22 + i * 0.09, 2.78, 2.45, Math.PI); }
+    for (const sx of [-0.28, 0.28]) sph(0.065, 0.065, 0.065, eyeMat, sx, 3.08, 2.2);
+    // 등에 거대한 돛
+    const sail = new THREE.Mesh(new THREE.ConeGeometry(1.15, 1.5, 3), finMat);
+    sail.scale.set(0.16, 1, 1.5); sail.position.set(0, 3.25, -0.55); sail.rotation.x = 0.12; sail.castShadow = true; g.add(sail);
+    for (let i = 0; i < 5; i++) cy(0.05, 0.05, 1.15, darkMat, 0, 3.2, 0.2 - i * 0.38, 0.12);
+    cn(0.55, 2.9, 8, bodyMat, 0, 1.9, -2.0, -Math.PI / 2 + 0.1);
+    for (const sx of [-0.48, 0.48]) {
+      cy(0.24, 0.28, 1.1, bodyMat, sx, 1.05, 0.15, 0.25);
+      cy(0.15, 0.18, 0.72, bodyMat, sx, 0.48, 0.0, -0.2);
+      bx(0.48, 0.2, 0.88, finMat, sx, 0.15, 0.2);
+      cy(0.075, 0.065, 0.55, bodyMat, sx * 0.9, 2.08, 0.7, 1.15);
+    }
+  }
   return g;
 }

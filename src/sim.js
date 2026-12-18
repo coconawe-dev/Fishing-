@@ -15,7 +15,8 @@ import {
   affinityScore, affinityEffects, partAffinity, rodCapacity, canHandle,
   rarityWeights, catchValue, fightDifficulty, formatGold, POI_BY_ID, POIS, SPAWN,
   SHOP_BY_ID, speciesOf, fossilOf, prehistoricOf,
-  PORTAL_PARTS, PORTAL_PART_BY_ID, PORTAL_NEED, PORTAL_DROP, REALM2, REALM2_POIS,
+  PORTAL_PARTS, PORTAL_PART_BY_ID, PORTAL_NEED, PORTAL_DROP, REALM2, REALM2_POIS, REALM3, REALM3_POIS,
+  DINOSAURS, DINOSAUR_BY_ID, dinosaurOf, TRAPS, TRAP_BY_ID, trapOf, REALM_TANKS, REALM_TANK_BY_ID, realmTankForBiome, DINO_FARM,
 } from './config.js';
 
 /* ────────────────────────────── 난수 ────────────────────────────── */
@@ -54,7 +55,7 @@ export function defaultSave() {
     pos: { x: SPAWN.x, z: SPAWN.z, yaw: SPAWN.yaw },
     parts: [...Object.values(DEFAULT_PARTS)],
     equipped: { ...DEFAULT_PARTS },
-    baits: { shrimp: 3, lure: 0, glow: 0, flesh: 0, golden: 0, meat: 0 },
+    baits: { shrimp: 3, lure: 0, glow: 0, flesh: 0, golden: 0, meat: 0, dino_lure: 0 },
     bait: 'worm',
     feeds: { normal: 2, special: 0 },
     boats: [],
@@ -66,10 +67,18 @@ export function defaultSave() {
     revived: {},              // { megalodon: true } — 화석 10개로 부활시킨 동물
     prehistoric: [],          // 구매한 선사시대 동물 [{ id, at }]
     prehistoricTank: { fish: [], fullness: 60, lastAt: 0, pendingGold: 0, fed: 0 },
+    // 선사시대 공룡 농장 (3세계 울타리 방목장) — 덫으로 잡은 공룡을 넣고 먹이를 준다
+    dinoFarm: { dinos: [], fullness: 60, lastAt: 0, fed: 0, feedUntil: 0 },
     visited: ['village'],
-    realm: 'island',          // 현재 세계: island | realm2
+    realm: 'island',          // 현재 세계: island | realm2 | realm3
+    realm3Seen: false,        // 3세계(선사시대)에 한 번이라도 들어갔는지
     // 2세계 포탈 — 부품 3종을 모으면 열린다
     portal: { parts: Object.fromEntries(PORTAL_PARTS.map((p) => [p.id, 0])), unlocked: false, dry: 0, openedAt: 0 },
+    // 2세계 전용 아쿠아리움 2종 (핏물 / 용암)
+    realmTanks: { blood: { fish: [] }, magma: { fish: [] } },
+    // 공룡 덫 (개수) 및 장착 중인 덫
+    traps: Object.fromEntries(TRAPS.map((t) => [t.id, 0])),
+    equipTrap: null,
     stats: { casts: 0, catches: 0, lost: 0, sold: 0, goldEarned: 0, bestValue: 0, biggestCm: 0, playTime: 0, distance: 0 },
     settings: { sound: true, quality: 'high' },
     startedAt: 0,
@@ -96,13 +105,15 @@ export function normalizeSave(raw, now = 0) {
     yaw: num(p.yaw, SPAWN.yaw, -Math.PI * 4, Math.PI * 4),
   };
 
-  // 부품
-  const owned = Array.isArray(raw.parts) ? raw.parts.filter((id) => PART_BY_ID[id]) : [];
+  // 부품 (예전 세이브 호환: 화석 전용 로드가 rod11 1종으로 정리되며 rod12 → rod11로 옮긴다)
+  const PART_ALIAS = { rod12: 'rod11' };
+  const aliasPart = (id) => PART_ALIAS[id] || id;
+  const owned = Array.isArray(raw.parts) ? raw.parts.map(aliasPart).filter((id) => PART_BY_ID[id]) : [];
   for (const id of Object.values(DEFAULT_PARTS)) if (!owned.includes(id)) owned.push(id);
   s.parts = [...new Set(owned)];
   const eq = raw.equipped && typeof raw.equipped === 'object' ? raw.equipped : {};
   for (const slot of PART_SLOTS) {
-    const id = eq[slot.id];
+    const id = slot.id === 'rod' ? aliasPart(eq[slot.id]) : eq[slot.id];
     s.equipped[slot.id] = (PART_BY_ID[id] && PART_BY_ID[id].slot === slot.id && s.parts.includes(id))
       ? id : DEFAULT_PARTS[slot.id];
   }
@@ -126,7 +137,7 @@ export function normalizeSave(raw, now = 0) {
   s.codex = {};
   if (raw.codex && typeof raw.codex === 'object') {
     for (const [id, e] of Object.entries(raw.codex)) {
-      const def = FISH_BY_ID[id];
+      const def = FISH_BY_ID[id] || DINOSAUR_BY_ID[id] || prehistoricOf(id);
       if (!def || !e || typeof e !== 'object') continue;
       s.codex[id] = {
         n: Math.floor(num(e.n, 0, 0, 1e9)),
@@ -142,7 +153,7 @@ export function normalizeSave(raw, now = 0) {
   s.bag = [];
   if (Array.isArray(raw.bag)) {
     for (const it of raw.bag.slice(0, TUNING.BAG_SIZE)) {
-      const def = it && FISH_BY_ID[it.id];
+      const def = it && (FISH_BY_ID[it.id] || DINOSAUR_BY_ID[it.id]);
       if (!def) continue;
       s.bag.push({
         id: def.id,
@@ -199,11 +210,28 @@ export function normalizeSave(raw, now = 0) {
   }
   const pt = raw.prehistoricTank && typeof raw.prehistoricTank === 'object' ? raw.prehistoricTank : {};
   s.prehistoricTank = { fish: [], fullness: num(pt.fullness, 60, 0, 100), lastAt: Math.floor(num(pt.lastAt, now, 0)) || now, pendingGold: num(pt.pendingGold, 0, 0, 9e9), fed: Math.floor(num(pt.fed, 0, 0, 1e9)) };
+  // 선사시대 공룡 농장 (3세계) — 덫으로 잡은 공룡은 여기서 방목·사육
+  const df = raw.dinoFarm && typeof raw.dinoFarm === 'object' ? raw.dinoFarm : {};
+  s.dinoFarm = { dinos: [], fullness: num(df.fullness, 60, 0, 100), lastAt: Math.floor(num(df.lastAt, now, 0)) || now, fed: Math.floor(num(df.fed, 0, 0, 1e9)), feedUntil: 0 };
+  const pushFarmDino = (it, def) => {
+    if (s.dinoFarm.dinos.length >= DINO_FARM.capacity) return;
+    s.dinoFarm.dinos.push({ id: def.id, cm: num(it.cm, def.maxCm * 0.6, 0.1, def.maxCm * 2), kg: num(it.kg, def.maxKg * 0.5, 0.001, def.maxKg * 3), at: Math.floor(num(it.at, 0, 0)) });
+  };
+  if (Array.isArray(df.dinos)) {
+    for (const it of df.dinos) {
+      const def = it && DINOSAUR_BY_ID[it.id];
+      if (def) pushFarmDino(it, def);
+    }
+  }
   if (Array.isArray(pt.fish)) {
-    for (const it of pt.fish.slice(0, PREHISTORIC_TANK.capacity)) {
+    for (const it of pt.fish) {
       const def = it && prehistoricOf(it.id);
-      if (!def) continue;
-      s.prehistoricTank.fish.push({ id: def.id, cm: num(it.cm, def.maxCm * 0.7, 0.1, def.maxCm * 1.2), kg: num(it.kg, def.maxKg * 0.5, 0.001, def.maxKg * 1.5), at: Math.floor(num(it.at, 0, 0)) });
+      if (def) {
+        if (s.prehistoricTank.fish.length < PREHISTORIC_TANK.capacity) s.prehistoricTank.fish.push({ id: def.id, cm: num(it.cm, def.maxCm * 0.7, 0.1, def.maxCm * 1.2), kg: num(it.kg, def.maxKg * 0.5, 0.001, def.maxKg * 1.5), at: Math.floor(num(it.at, 0, 0)) });
+      } else if (it && DINOSAUR_BY_ID[it.id]) {
+        // 예전 세이브 호환: 섬 수조에 들어 있던 공룡은 3세계 공룡 농장으로 옮긴다
+        pushFarmDino(it, DINOSAUR_BY_ID[it.id]);
+      }
     }
   }
 
@@ -211,7 +239,25 @@ export function normalizeSave(raw, now = 0) {
   s.visited = Array.isArray(raw.visited) ? [...new Set(raw.visited.filter((id) => POI_BY_ID[id]))] : ['village'];
 
   // 세계 · 포탈
-  s.realm = raw.realm === 'realm2' ? 'realm2' : 'island';
+  s.realm = raw.realm === 'realm2' ? 'realm2' : raw.realm === 'realm3' ? 'realm3' : 'island';
+  s.realm3Seen = !!raw.realm3Seen;
+  // 2세계 전용 아쿠아리움
+  const rt = raw.realmTanks && typeof raw.realmTanks === 'object' ? raw.realmTanks : {};
+  for (const tk of REALM_TANKS) {
+    const src = rt[tk.id] && Array.isArray(rt[tk.id].fish) ? rt[tk.id].fish : [];
+    const fish = [];
+    for (const it of src.slice(0, tk.capacity)) {
+      const def = it && FISH_BY_ID[it.id];
+      if (!def || def.biome !== tk.biome) continue;
+      fish.push({ id: def.id, cm: num(it.cm, def.minCm, 0.1, def.maxCm * 2), kg: num(it.kg, def.minKg, 0.001, def.maxKg * 3), at: Math.floor(num(it.at, 0, 0)) });
+    }
+    s.realmTanks[tk.id] = { fish };
+  }
+  // 덫
+  const tr = raw.traps && typeof raw.traps === 'object' ? raw.traps : {};
+  s.traps = {};
+  for (const t of TRAPS) s.traps[t.id] = Math.floor(num(tr[t.id], 0, 0, 999));
+  s.equipTrap = TRAP_BY_ID[raw.equipTrap] ? raw.equipTrap : null;
   const rp = raw.portal && typeof raw.portal === 'object' ? raw.portal : {};
   const rpParts = rp.parts && typeof rp.parts === 'object' ? rp.parts : {};
   s.portal = { parts: {}, unlocked: false, dry: Math.floor(num(rp.dry, 0, 0, 9999)), openedAt: Math.floor(num(rp.openedAt, 0, 0)) };
@@ -259,7 +305,7 @@ export function clearSave(storage) {
 /* ────────────────────────────── 물고기 뽑기 ────────────────────────────── */
 export function rollFish({
   biome = 'lake', parts = null, baitId = 'worm', score = 0,
-  rng = Math.random, distanceT = 0.5,
+  rng = Math.random, distanceT = 0.5, luck = 0,
 } = {}) {
   const b = biomeOf(biome);
   // 특별 조건(예: 악어=고기 미끼)이 있는 어종은 조건 미끼에서 확률이 크게 오르고,
@@ -276,6 +322,11 @@ export function rollFish({
   const usePool = pool.length ? pool : all.filter((f) => f !== special);
   const partsObj = parts || equippedParts({ equipped: DEFAULT_PARTS });
   const weights = rarityWeights(b.id, { parts: partsObj, baitId, score });
+  // 운영자 이벤트·피버 보너스 — 높은 등급일수록 가중치가 커진다
+  if (luck > 0) {
+    const lm = { common: 1, rare: 1 + 0.35 * luck, epic: 1 + 0.85 * luck, legendary: 1 + 1.7 * luck, mythic: 1 + 2.6 * luck };
+    for (const r of Object.keys(weights)) weights[r] = Math.max(0, weights[r]) * (lm[r] || 1);
+  }
   let def = null;
   let rarity = null;
   if (forced) {
@@ -338,24 +389,27 @@ export function addCatch(save, item, now = 0) {
 
 export function bagValue(save) { return save.bag.reduce((a, it) => a + it.value, 0); }
 
-export function sellFromBag(save, index) {
+export function sellFromBag(save, index, mult = 1) {
   if (index < 0 || index >= save.bag.length) return null;
   const [item] = save.bag.splice(index, 1);
-  save.gold += item.value;
+  const gain = Math.max(0, Math.round(item.value * (mult || 1)));
+  item.paid = gain;
+  save.gold += gain;
   save.stats.sold += 1;
-  save.stats.goldEarned += item.value;
+  save.stats.goldEarned += gain;
   return item;
 }
 
-export function sellAll(save) {
-  const total = bagValue(save);
+export function sellAll(save, mult = 1) {
   const n = save.bag.length;
-  if (!n) return { total: 0, n: 0 };
+  if (!n) return { total: 0, n: 0, base: 0 };
+  const base = bagValue(save);
+  const total = Math.max(0, Math.round(base * (mult || 1)));
   save.bag = [];
   save.gold += total;
   save.stats.sold += n;
   save.stats.goldEarned += total;
-  return { total, n };
+  return { total, n, base };
 }
 
 /* ────────────────────────────── 상점: 부품 ────────────────────────────── */
@@ -484,12 +538,100 @@ export function aquariumRate(save) {
 }
 
 export function addToAquarium(save, bagIndex, now = 0) {
+  if (bagIndex < 0 || bagIndex >= save.bag.length) return { ok: false, reason: 'bag' };
+  const it0 = save.bag[bagIndex];
+  const def0 = it0 && fishOf(it0.id);
+  if (!def0) return { ok: false, reason: 'bag' };
+  if (def0.biome === 'dino') return { ok: false, reason: 'dino' };
+  if (def0.biome === 'blood' || def0.biome === 'magma') return { ok: false, reason: 'wrongTank', biome: def0.biome, tank: realmTankForBiome(def0.biome) };
   const cap = aquariumMaxSlots(save);
   if (save.aquarium.fish.length >= cap) return { ok: false, reason: 'full', cap, level: save.aquarium.level || 1 };
-  if (bagIndex < 0 || bagIndex >= save.bag.length) return { ok: false, reason: 'bag' };
   const [it] = save.bag.splice(bagIndex, 1);
   save.aquarium.fish.push({ id: it.id, cm: it.cm, kg: it.kg, at: now });
   return { ok: true, item: it };
+}
+
+/* ── 2세계 전용 아쿠아리움 (핏물 / 용암) — 해당 지형 물고기만 넣는다 ── */
+export function realmTankFish(save, tankId) {
+  if (!save.realmTanks) save.realmTanks = { blood: { fish: [] }, magma: { fish: [] } };
+  if (!save.realmTanks[tankId]) save.realmTanks[tankId] = { fish: [] };
+  return save.realmTanks[tankId].fish;
+}
+export function addToRealmTank(save, tankId, bagIndex, now = 0) {
+  const tk = REALM_TANK_BY_ID[tankId];
+  if (!tk) return { ok: false, reason: 'invalid' };
+  if (bagIndex < 0 || bagIndex >= save.bag.length) return { ok: false, reason: 'bag' };
+  const it = save.bag[bagIndex];
+  const def = it && fishOf(it.id);
+  if (!def) return { ok: false, reason: 'bag' };
+  if (def.biome !== tk.biome) return { ok: false, reason: 'wrongBiome', tank: tk, biome: def.biome };
+  const fish = realmTankFish(save, tankId);
+  if (fish.length >= tk.capacity) return { ok: false, reason: 'full', cap: tk.capacity };
+  save.bag.splice(bagIndex, 1);
+  fish.push({ id: it.id, cm: it.cm, kg: it.kg, at: now });
+  return { ok: true, item: it, tank: tk };
+}
+export function removeFromRealmTank(save, tankId, tankIndex) {
+  const tk = REALM_TANK_BY_ID[tankId];
+  if (!tk) return { ok: false, reason: 'invalid' };
+  const fish = realmTankFish(save, tankId);
+  if (tankIndex < 0 || tankIndex >= fish.length) return { ok: false, reason: 'tank' };
+  if (save.bag.length >= TUNING.BAG_SIZE) return { ok: false, reason: 'bagFull' };
+  const [it] = fish.splice(tankIndex, 1);
+  const def = fishOf(it.id);
+  save.bag.push({
+    id: it.id, cm: it.cm, kg: it.kg,
+    value: catchValue(def, Math.min(1, it.cm / def.maxCm)),
+    rarity: def.rarity, at: Date.now(),
+  });
+  return { ok: true, item: it };
+}
+
+/* ── 공룡 덫 상점 ── */
+export function trapCount(save, trapId) { return (save.traps && save.traps[trapId]) || 0; }
+export function ownedTrapCount(save) { return TRAPS.reduce((a, t) => a + trapCount(save, t.id), 0); }
+export function buyTrap(save, trapId, qty = 1) {
+  const t = TRAP_BY_ID[trapId];
+  if (!t) return { ok: false, reason: 'invalid' };
+  const count = Math.max(1, Math.min(99, qty | 0));
+  const cost = t.cost * count;
+  if (save.gold < cost) return { ok: false, reason: 'gold', need: cost - save.gold };
+  save.gold -= cost;
+  if (!save.traps) save.traps = {};
+  save.traps[t.id] = trapCount(save, t.id) + count;
+  if (!save.equipTrap) save.equipTrap = t.id;
+  return { ok: true, trap: t, count: save.traps[t.id], spent: cost };
+}
+export function equipTrap(save, trapId) {
+  const t = TRAP_BY_ID[trapId];
+  if (!t || trapCount(save, trapId) <= 0) return { ok: false, reason: 'none' };
+  save.equipTrap = trapId;
+  return { ok: true, trap: t };
+}
+export function consumeTrap(save, trapId) {
+  if (trapCount(save, trapId) <= 0) return false;
+  save.traps[trapId] -= 1;
+  if (save.traps[trapId] <= 0 && save.equipTrap === trapId) {
+    const nextOwned = TRAPS.find((t) => trapCount(save, t.id) > 0);
+    save.equipTrap = nextOwned ? nextOwned.id : null;
+  }
+  return true;
+}
+// 현재 장착 중인 덫 중 가장 좋은 것(또는 지정 덫)의 정의
+// 덫으로 공룡 포획 시도 — 덫 성능이 부족하면 부서지고, 충분하면 포획(상위 공룡은 확률 낮음)
+export function resolveDinoTrap(save, dinoId, trapTier, rng = Math.random, now = 0) {
+  const def = dinosaurOf(dinoId);
+  if (!def) return { ok: false, reason: 'invalid' };
+  const tier = Number(trapTier) || 0;
+  if (tier < def.requiredTrap) return { ok: false, reason: 'weak', need: def.requiredTrap, name: def.name };
+  // 고급 덫일수록 확률적이 아니라 확실히 잡힌다. 단, 티라노·스피노는 덫 등급이 딱 맞을 때(4)만 잡히고, 베이스 확률은 낮게 유지.
+  const sizeT = Math.round(Math.min(1, Math.max(0, rng())) * 100) / 100;
+  const cm = Math.round(def.minCm + (def.maxCm - def.minCm) * sizeT);
+  const kg = Math.round((def.minKg + (def.maxKg - def.minKg) * Math.pow(sizeT, 1.3)) * 10) / 10;
+  const value = catchValue(def, sizeT);
+  const res = addCatch(save, { id: def.id, cm, kg, value }, now);
+  if (!res.ok) return { ok: false, reason: 'bag' };
+  return { ok: true, dino: def, caught: res.caught, record: res.record, autoSold: res.autoSold };
 }
 
 export function removeFromAquarium(save, tankIndex) {
@@ -597,6 +739,11 @@ export function reviveFossil(save, fossilId) {
   if (save.fossils[fossilId] <= 0) delete save.fossils[fossilId];
   save.revived[fossilId] = true;
   const animal = prehistoricOf(r.def.animal);
+  // 도감 등록 — 부활시킨 선사시대 동물도 도감에 기록된다
+  if (animal) {
+    const prev = save.codex[animal.id];
+    if (!prev) save.codex[animal.id] = { n: 1, maxCm: animal.maxCm, maxKg: animal.maxKg, firstAt: Date.now(), lastAt: Date.now() };
+  }
   return { ok: true, fossil: r.def, animal, spent: r.def.need };
 }
 
@@ -639,10 +786,80 @@ export function removeFromPrehistoricTank(save, index) {
 
 export function prehistoricTankRate(save) {
   const base = save.prehistoricTank.fish.reduce((a, it) => {
-    const def = prehistoricOf(it.id);
+    const def = prehistoricOf(it.id) || dinosaurOf(it.id);
     return a + (def ? def.price * PREHISTORIC_TANK.incomePerMinute : 0);
   }, 0);
   return base * (save.prehistoricTank.fullness / 100);
+}
+
+/* ── 선사시대 공룡 농장 (3세계 울타리 방목장) ── */
+export function dinoFarmFull(save) {
+  if (!save.dinoFarm) save.dinoFarm = { dinos: [], fullness: 60, lastAt: Date.now(), fed: 0, feedUntil: 0 };
+  return save.dinoFarm.dinos.length >= DINO_FARM.capacity;
+}
+// 덫으로 잡은 공룡을 공룡 농장에 넣는다 (가방에서 꺼내 방목)
+export function addDinoToFarm(save, bagIndex, now = 0) {
+  if (bagIndex < 0 || bagIndex >= save.bag.length) return { ok: false, reason: 'bag' };
+  const it = save.bag[bagIndex];
+  const def = it && dinosaurOf(it.id);
+  if (!def) return { ok: false, reason: 'invalid' };
+  if (dinoFarmFull(save)) return { ok: false, reason: 'full' };
+  save.bag.splice(bagIndex, 1);
+  save.dinoFarm.dinos.push({ id: it.id, cm: it.cm, kg: it.kg, at: now });
+  return { ok: true, animal: def, item: it, count: save.dinoFarm.dinos.length };
+}
+// 구이름 호환 (예전 코드가 부를 수 있어 농장으로 연결)
+export const addDinoToPrehistoricTank = addDinoToFarm;
+// 농장에서 공룡을 빼서 가방으로 되돌린다
+export function removeDinoFromFarm(save, index) {
+  if (!save.dinoFarm || index < 0 || index >= save.dinoFarm.dinos.length) return { ok: false, reason: 'farm' };
+  if (save.bag.length >= TUNING.BAG_SIZE) return { ok: false, reason: 'bagFull' };
+  const it = save.dinoFarm.dinos[index];
+  const def = dinosaurOf(it.id);
+  if (!def) return { ok: false, reason: 'invalid' };
+  save.dinoFarm.dinos.splice(index, 1);
+  save.bag.push({ id: it.id, cm: it.cm, kg: it.kg, value: catchValue(def, Math.min(1, it.cm / def.maxCm)), rarity: def.rarity, at: Date.now() });
+  return { ok: true, animal: def, item: it };
+}
+// 농장에 사료를 준다 — 포만감 회복 + 공룡 성장 + 농장 안 공룡들이 먹이 자리로 모인다
+export function feedDinoFarm(save, feedId = 'normal', now = 0) {
+  const feed = FEED_BY_ID[feedId];
+  if (!feed) return { ok: false, reason: 'invalid' };
+  if (!save.dinoFarm || !save.dinoFarm.dinos.length) return { ok: false, reason: 'empty' };
+  if ((save.feeds[feedId] || 0) <= 0) return { ok: false, reason: 'none' };
+  save.feeds[feedId] -= 1;
+  save.dinoFarm.fed += 1;
+  save.dinoFarm.fullness = Math.min(100, save.dinoFarm.fullness + feed.fullness);
+  save.dinoFarm.lastAt = now;
+  save.dinoFarm.feedUntil = now + 15000;
+  let grew = 0;
+  for (const it of save.dinoFarm.dinos) {
+    const def = DINOSAUR_BY_ID[it.id];
+    if (!def) continue;
+    const before = it.cm;
+    it.cm = Math.min(def.maxCm, it.cm + (def.maxCm - it.cm) * feed.grow * 0.8);
+    it.kg = Math.min(def.maxKg, it.kg + (def.maxKg - it.kg) * feed.grow * 0.8);
+    if (it.cm > before) grew++;
+  }
+  return { ok: true, feed, grew, fullness: save.dinoFarm.fullness };
+}
+// 시간 경과에 따른 농장 포만감 감소·성장 (상한 12시간)
+export function updateDinoFarm(save, now = 0) {
+  const df = save.dinoFarm;
+  if (!df) return { gained: 0 };
+  const last = Number.isFinite(df.lastAt) ? df.lastAt : now;
+  const hours = Math.max(0, Math.min(12, (now - last) / 3600000));
+  df.lastAt = now;
+  if (hours <= 0) return { gained: 0 };
+  df.fullness = Math.max(0, df.fullness - DINO_FARM.decayPerHour * hours);
+  for (const it of df.dinos) {
+    const def = DINOSAUR_BY_ID[it.id];
+    if (!def) continue;
+    const growth = 1 + (DINO_FARM.growthPerHour / 100) * hours;
+    it.cm = Math.min(def.maxCm, it.cm * growth);
+    it.kg = Math.min(def.maxKg, it.kg * growth);
+  }
+  return { gained: 0 };
 }
 
 export function updatePrehistoricTank(save, now = Date.now()) {
@@ -653,7 +870,7 @@ export function updatePrehistoricTank(save, now = Date.now()) {
   if (hours <= 0) return { gained: 0 };
   const avgFull = Math.max(0, pt.fullness - (PREHISTORIC_TANK.decayPerHour * hours) / 2) / 100;
   const base = pt.fish.reduce((a, it) => {
-    const def = prehistoricOf(it.id);
+    const def = prehistoricOf(it.id) || dinosaurOf(it.id);
     return a + (def ? def.price * PREHISTORIC_TANK.incomePerMinute : 0);
   }, 0);
   const gained = base * avgFull * hours * 60;
@@ -682,7 +899,7 @@ export function feedPrehistoricTank(save, feedId, now = Date.now()) {
   save.prehistoricTank.fullness = Math.min(100, save.prehistoricTank.fullness + feed.fullness);
   let grew = 0;
   for (const it of save.prehistoricTank.fish) {
-    const def = prehistoricOf(it.id);
+    const def = prehistoricOf(it.id) || dinosaurOf(it.id);
     if (!def) continue;
     const before = it.cm;
     it.cm = Math.min(def.maxCm, it.cm + (def.maxCm - it.cm) * feed.grow * 0.6);
@@ -695,10 +912,11 @@ export function feedPrehistoricTank(save, feedId, now = Date.now()) {
 
 /* ────────────────────────────── 빠른 이동 ────────────────────────────── */
 export function travelToPOI(save, poiId, now = 0) {
-  const poi = POI_BY_ID[poiId] || REALM2_POIS.find((p) => p.id === poiId);
+  const poi = POI_BY_ID[poiId] || REALM2_POIS.find((p) => p.id === poiId) || REALM3_POIS.find((p) => p.id === poiId);
   if (!poi) return { ok: false, reason: 'invalid' };
   if (poi.realm === 'realm2' && !portalUnlocked(save)) return { ok: false, reason: 'locked' };
-  save.realm = poi.realm === 'realm2' ? 'realm2' : 'island';
+  if (poi.realm === 'realm3' && !save.realm3Seen) return { ok: false, reason: 'locked' };
+  save.realm = poi.realm === 'realm3' ? 'realm3' : poi.realm === 'realm2' ? 'realm2' : 'island';
   save.pos = { x: poi.x, z: poi.z, yaw: poi.yaw };
   if (!save.visited.includes(poiId)) save.visited.push(poiId);
   return { ok: true, poi, realm: save.realm };
@@ -811,12 +1029,15 @@ export function fightParams(def, sizeT, save, { biome = null, difficulty = 1, bi
 
 /* ────────────────────────────── 낚시 세션 ────────────────────────────── */
 export class FishingSession {
-  constructor({ save, biome = 'lake', rng = Math.random, now = () => Date.now(), tuning = TUNING } = {}) {
+  constructor({ save, biome = 'lake', rng = Math.random, now = () => Date.now(), tuning = TUNING, opLuck = 0, opFossil = 1, opGold = 1 } = {}) {
     this.save = save;
     this.biome = biomeOf(biome);
     this.rng = rng;
     this.now = now;
     this.tuning = tuning;
+    this.opLuck = opLuck;       // 운영자 이벤트: 전설/신화 확률 보너스
+    this.opFossil = opFossil;   // 운영자 이벤트: 화석 확률 배수
+    this.opGold = opGold;       // 운영자 이벤트: 판매 골드 배수
     this.events = [];
     this.phase = PHASE.IDLE;
     this.reset();
@@ -1024,7 +1245,7 @@ export class FishingSession {
         if (this.waitT >= this.biteDelay) {
           this.pending = rollFish({
             biome: this.biome.id, parts: this.parts, baitId: this.baitId,
-            score: this.score, rng: this.rng, distanceT: this.distanceT,
+            score: this.score, rng: this.rng, distanceT: this.distanceT, luck: this.opLuck || 0,
           });
           this.pendingDef = this.pending.def;
           this.pendingT = this.pending.sizeT;
@@ -1108,16 +1329,17 @@ export class FishingSession {
     if (!this.fish) { this.fail('timeout', '물고기를 놓쳤어요'); return; }
     const { def, sizeT } = this.fish;
     const size = this.pending;
-    const item = { id: def.id, cm: size.cm, kg: size.kg, value: size.value };
+    const value = this.opGold && this.opGold > 1 ? Math.round(size.value * this.opGold) : size.value;
+    const item = { id: def.id, cm: size.cm, kg: size.kg, value };
     const res = addCatch(this.save, item, this.now());
     this.result = {
       phase: 'land', id: def.id, name: def.name, rarity: def.rarity,
-      cm: size.cm, kg: size.kg, value: size.value, record: res.record,
+      cm: size.cm, kg: size.kg, value, record: res.record,
       autoSold: res.autoSold || 0, sizeT, biome: this.biome.id, difficulty: this.pendingDifficulty || 1,
       kg: size.kg, needStronger: this.needStronger, capacity: this.capacity,
     };
     // 아주 드물게 함께 올라오는 화석 (화석 전용 낚싯대는 확률 상승)
-    const fossilBoost = (this.parts.rod && this.parts.rod.fossilBoost) || 1;
+    const fossilBoost = ((this.parts.rod && this.parts.rod.fossilBoost) || 1) * (this.opFossil || 1);
     const fossil = rollFossil(this.biome.id, this.rng, { boost: fossilBoost });
     if (fossil) {
       const fr = addFossil(this.save, fossil.id, this.now());

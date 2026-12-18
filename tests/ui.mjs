@@ -24,7 +24,7 @@ globalThis.Node = dom.window.Node;
 
 const { UI } = await import('../src/ui.js');
 const { defaultSave, addCatch, PHASE, aquariumMaxSlots } = await import('../src/sim.js');
-const { FISH, BIOMES, PARTS, BOATS, BAITS, FEEDS, SHOPS, FOSSILS, PREHISTORIC, AQUARIUM, POIS, REALM2_POIS, PORTAL_PARTS } = await import('../src/config.js');
+const { FISH, BIOMES, PARTS, BOATS, BAITS, FEEDS, SHOPS, FOSSILS, PREHISTORIC, AQUARIUM, POIS, REALM2_POIS, PORTAL_PARTS, TRAPS, REALM_TANKS } = await import('../src/config.js');
 
 let pass = 0;
 const fails = [];
@@ -34,7 +34,7 @@ const $$ = (s) => [...document.querySelectorAll(s)];
 
 const calls = {
   actionDown: 0, actionUp: 0, interact: 0, vehicle: 0, jump: 0, toggleSound: 0,
-  open: [], catchChoice: [], action: [], sheetClosed: 0, pedal: [], view: 0,
+  open: [], catchChoice: [], action: [], sheetClosed: 0, pedal: [], view: 0, opEvent: [], opFly: [],
 };
 const ui = new UI({
   onActionDown: () => calls.actionDown++,
@@ -49,6 +49,8 @@ const ui = new UI({
   onSheetClosed: () => calls.sheetClosed++,
   onPedal: (v) => calls.pedal.push(v),
   onView: () => calls.view++,
+  onOperatorEvent: (id) => calls.opEvent.push(id),
+  onOperatorFly: (dir, pressed) => calls.opFly.push({ dir, pressed }),
 });
 
 const save = defaultSave();
@@ -154,20 +156,23 @@ check($('#sheet-title').textContent.includes('낚싯대 상점'), '부품 상점
 check($$('#sheet-body .tab').length === 4, '부품 탭 4개');
 check($('#sheet-body').textContent.includes('버팀'), '로드 버팀 스탯');
 check($('#sheet-body').textContent.includes('30kg'), '기본 로드 30kg');
-check($$('#sheet-body .card').length === 12, '로드 12종');
+check($$('#sheet-body .card').length === 11, '로드 11종');
 check($('#sheet-body').textContent.includes('10등급'), '10등급 로드 표시');
 check($('#sheet-body').textContent.includes('1,200,000'), '최상위 일반 로드 가격 표시');
-check($('#sheet-body').textContent.includes('2,000,000') && $('#sheet-body').textContent.includes('3,000,000'), '화석 전용 로드 가격 표시');
-check($$('#sheet-body .card.top-tier').length === 6, '상위 등급 카드 6장 강조');
-check($$('#sheet-body .card.tier-max').length === 2, '화석 전용 최상위 카드 2장');
+check($('#sheet-body').textContent.includes('12,000'), '화석 전용 로드 가격(12,000) 표시');
+check($$('#sheet-body .card.top-tier').length === 5, '상위 등급 카드 5장 강조');
+check($$('#sheet-body .card.tier-max').length === 1, '화석 전용 카드 1장');
 const topCard = $$('#sheet-body .card.top-tier').pop();
 check(topCard.className.includes('tier-max'), '최상위 카드 강조');
-check(topCard.textContent.includes('시공의 화석 탐사대'), '최상위 로드 이름');
-check(topCard.textContent.includes('700톤'), '최상위 로드 버팀 표시');
-check(topCard.textContent.includes('화석 ×6.0'), '화석 전용 효과 표시');
+check(topCard.textContent.includes('고대 화석 발굴대'), '화석 전용 로드 이름');
+check(topCard.textContent.includes('36톤'), '화석 전용 로드 버팀 표시');
+check(topCard.textContent.includes('화석 ×5.0'), '화석 전용 효과 표시');
 check(topCard.textContent.includes('화석 전용'), '화석 전용 라벨');
-const topBuy = $('[data-act="buy-part"][data-id="rod12"]');
-check(!!topBuy && topBuy.disabled, '골드 부족 시 최상위 로드 구매 버튼 잠김');
+const topBuy = $('[data-act="buy-part"][data-id="rod11"]');
+check(!!topBuy && !topBuy.disabled, '12,000G 화석 전용 로드 구매 버튼 활성');
+const priceyBuy = $('[data-act="buy-part"][data-id="rod10"]');
+check(!!priceyBuy && priceyBuy.disabled, '골드 부족 시 최상위 일반 로드 구매 버튼 잠김');
+check(!$('[data-act="buy-part"][data-id="rod12"]'), '예전 화석 탐사대(rod12) 카드 없음');
 const buyBtn = $('[data-act="buy-part"][data-id="rod3"]');
 check(!!buyBtn, '구매 버튼');
 buyBtn.click();
@@ -290,7 +295,7 @@ ui.hideCatch();
 /* ── 도감 ── */
 ui.renderCodex(ctx);
 check($('#sheet-title').textContent.includes('도감'), '도감 제목');
-check($('#sheet-body').textContent.includes('99'), '도감 전체 종 수(94+선사시대 5)');
+check($('#sheet-body').textContent.includes('126'), '도감 전체 종 수(물고기 109 + 선사시대 11 + 공룡 6)');
 check($('#sheet-body').textContent.includes('악어'), '도감 악어');
 check($('#sheet-body').textContent.includes('고기 미끼'), '악어 특별 조건 안내');
 check($('#sheet-body').textContent.includes('먼바다'), '도감 먼바다 섹션');
@@ -362,13 +367,83 @@ check(calls.action.some((x) => x.a === 'party-leave'), '나가기 액션');
 ui.renderMenu(ctx);
 check($('#sheet-body').textContent.includes('화질'), '화질 설정');
 check($('#sheet-body').textContent.includes('조작 방법'), '조작 안내');
-check($('#sheet-body').textContent.includes('99종') || $('#sheet-body').textContent.includes('v2.2'), '버전 표기');
+check($('#sheet-body').textContent.includes('v2.6') || $('#sheet-body').textContent.includes('126종'), '버전 표기');
 $('[data-act="quality"][data-q="high"]').click();
 check(calls.action.some((x) => x.a === 'quality' && x.d.q === 'high'), '화질 변경 액션');
 $('[data-act="quality"][data-q="medium"]').click();
 check(calls.action.some((x) => x.a === 'quality' && x.d.q === 'medium'), '화질 보통 액션');
 $('[data-act="sound-off"]').click();
 check(calls.action.some((x) => x.a === 'sound-off'), '소리 끄기 액션');
+
+/* ── 덫 상점 · 2세계 전용 아쿠아리움 · 공룡 도감 · 체력/피격 UI ── */
+ui.renderTrapShop(ctx);
+check($('#sheet-title').textContent.includes('덫 상점'), '덫 상점 제목');
+check($$('#sheet-body .card').length === TRAPS.length, `덫 ${TRAPS.length}종 카드`);
+check(!!$('[data-act="buy-trap"][data-id="trap1"]'), '덫 구매 버튼');
+check($('[data-act="buy-trap"][data-id="trap4"]').disabled, '골드 부족 시 고급 덫 구매 잠김');
+const saveEx = { ...save, gold: 200000, traps: { trap1: 1, trap2: 0, trap3: 0, trap4: 1 }, equipTrap: 'trap1', realmTanks: { blood: { fish: [] }, magma: { fish: [] } },
+  codex: { ...save.codex, tyrannosaurus: { n: 1, maxCm: 1200, maxKg: 7000, firstAt: 1, lastAt: 1 } },
+  bag: [{ id: 'crimsonshark', cm: 1800, kg: 120000, value: 100000, rarity: 'mythic', at: 1 }, { id: 'tyrannosaurus', cm: 1200, kg: 7000, value: 280000, rarity: 'mythic', at: 2 }] };
+ui.renderTrapShop({ ...ctx, save: saveEx });
+check($('[data-act="buy-trap"][data-id="trap4"]').disabled === false, '골드 충분 시 덫 구매 버튼 활성');
+check($('[data-act="equip-trap"][data-id="trap1"]') === null, '이미 장착 중인 덫은 장착 버튼 없음');
+ui.renderRealmTank({ ...ctx, save: saveEx, tankDef: REALM_TANKS.find((t) => t.id === 'blood') });
+check($('#sheet-title').textContent.includes('핏물 아쿠아리움'), '2세계 핏물 아쿠아리움 시트');
+check(!!$('[data-act="realm-tank-add"][data-tank="blood"]'), '핏물 물고기 수조에 넣기 버튼');
+ui.renderCodex({ ...ctx, save: saveEx });
+check($('#sheet-body').textContent.includes('선사시대 · 공룡'), '도감 공룡 섹션');
+check($('#sheet-body').textContent.includes('티라노사우루스'), '도감 티라노사우루스 등록 표시');
+ui.renderBag({ ...ctx, save: saveEx });
+check($('#sheet-body').textContent.includes('티라노사우루스'), '가방 공룡 표시');
+ui.renderMarket({ ...ctx, save: saveEx });
+check($('#sheet-body').textContent.includes('티라노사우루스'), '판매대 공룡 표시');
+ui.setHealth(40, 100, true);
+check(!$('#hp-wrap').classList.contains('hidden') && $('#hp-fill').style.width === '40%', '체력 바 표시');
+ui.setHealth(100, 100, false);
+check($('#hp-wrap').classList.contains('hidden'), '체력 바 숨김');
+ui.hurtFlash();
+check($('#hurt-flash').classList.contains('on'), '피격 화면 플래시');
+ui.setTrapVisible(true);
+check(!$('#btn-trap').classList.contains('hidden'), '덫 버튼 표시');
+ui.setTrapLabel('🪤3');
+check($('#trap-label').textContent === '🪤3', '덫 버튼 라벨');
+
+ui.renderPrehistoric({ ...ctx, save: saveEx });
+check($('#sheet-body').textContent.includes('공룡 농장'), '선사시대 수조 시트의 공룡 농장 안내');
+ui.renderDinoFarm({ ...ctx, save: { ...saveEx, dinoFarm: { dinos: [{ id: 'tyrannosaurus', cm: 1200, kg: 7000, at: 1 }], fullness: 45, fed: 2, lastAt: 1 }, feeds: { normal: 1, special: 0 } } });
+check($('#sheet-title').textContent.includes('공룡 농장'), '공룡 농장 시트 제목');
+check($('#sheet-body').textContent.includes('공룡 농장 1/'), '공룡 농장 수용 현황');
+check(!!$('[data-act="farm-remove"]'), '농장에서 가방으로 꺼내기 버튼');
+check(!!$('[data-act="farm-add"]'), '가방 속 공룡을 농장에 넣기 버튼');
+check(!!$('[data-act="feed-farm"][data-id="normal"]'), '공룡 농장 먹이 주기 버튼');
+
+/* ── 운영자 모드('샘플보기') UI ── */
+ui.renderMenu(ctx);
+check(!!$('[data-act="sample-view"]') && $('[data-act="sample-view"]').textContent.includes('샘플보기'), '설정 맨 아래 샘플보기 버튼');
+check(!$('#sheet-body').textContent.includes('운영자 모드가 켜져'), '일반 상태에는 운영자 안내 없음');
+$('[data-act="sample-view"]').click();
+check(calls.action.some((x) => x.a === 'sample-view'), '샘플보기 클릭 액션');
+ui.renderSampleView({ ...ctx, sampleError: '' });
+check($('#sheet-title').textContent.includes('샘플보기'), '샘플보기 입력창 제목');
+check(!!$('#sample-input') && $('#sample-input').tagName === 'INPUT', '샘플보기 문구 입력칸');
+check(!!$('[data-act="sample-submit"]'), '샘플보기 확인 버튼');
+$('[data-act="sample-submit"]').click();
+check(calls.action.some((x) => x.a === 'sample-submit'), '샘플보기 확인 액션');
+ui.renderSampleView({ ...ctx, sampleError: '문구가 일치하지 않아요' });
+check($('#sheet-body').textContent.includes('문구가 일치하지 않아요'), '샘플보기 오류 문구 표시');
+ui.renderMenu({ ...ctx, operator: { active: true, buffs: [] } });
+check($('#sheet-body').textContent.includes('운영자 모드가 켜져 있어요') && $('#sheet-body').textContent.includes("다시 돌아가려면 설정에서 '샘플보기'를 다시 클릭하세요"), '운영자 모드 안내 문구');
+ui.setOperatorUi({ active: true, buffs: [{ id: 'luck', name: '🌟 전설/신화 확률 UP', remain: 65000 }] });
+check(!$('#op-panel').classList.contains('hidden') && document.body.classList.contains('operator'), '운영자 이벤트 패널 표시');
+check(!$('#op-banner').classList.contains('hidden') && $('#op-banner').textContent.includes('전설/신화 확률 UP'), '진행 중 이벤트 배너');
+check($('[data-op-event="luck"]').classList.contains('active'), '활성 이벤트 버튼 표시');
+$('[data-op-event="luck"]').click();
+check(calls.opEvent.includes('luck'), '운영자 이벤트 버튼 콜백');
+$('#op-fly-up').dispatchEvent(new dom.window.Event('pointerdown', { bubbles: true }));
+$('#op-fly-up').dispatchEvent(new dom.window.Event('pointerup', { bubbles: true }));
+check(calls.opFly.some((x) => x.dir === 1 && x.pressed === true) && calls.opFly.some((x) => x.dir === 1 && x.pressed === false), '비행 상승 버튼 누름/뗌');
+ui.setOperatorUi({ active: false, buffs: [] });
+check($('#op-panel').classList.contains('hidden') && $('#op-banner').classList.contains('hidden') && !document.body.classList.contains('operator'), '운영자 종료 시 패널·배너 숨김');
 
 /* ── 토스트·시트 닫기 ── */
 ui.toast('테스트 알림', 'good');

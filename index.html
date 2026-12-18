@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a1826" />
 <meta name="description" content="넓은 3D 섬을 1인칭으로 걸어 다니고 차와 보트를 몰며, 강·호수·늪·산호초·심해에서 48종의 물고기를 낚는 오픈월드 낚시 게임. 친구와 같이하기." />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8F%9D%EF%B8%8F%3C/text%3E%3C/svg%3E" />
-<link rel="stylesheet" href="./styles.css?v=15" />
+<link rel="stylesheet" href="./styles.css?v=19" />
 </head>
 <body>
 <div id="app" class="mode-foot">
@@ -50,6 +50,14 @@
     <span id="affinity-chip" class="chip hidden">상성 ○</span>
     <span id="party-chip" class="chip hidden">🤝 1명</span>
   </div>
+
+  <!-- 체력 (용암 등 위험 지대) -->
+  <div id="hp-wrap" class="hidden" aria-label="체력">
+    <span class="hp-heart">❤️</span>
+    <div class="hp-track"><div id="hp-fill"></div></div>
+    <span id="hp-text">100/100</span>
+  </div>
+  <div id="hurt-flash"></div>
 
   <canvas id="minimap" width="220" height="220" aria-label="미니맵"></canvas>
 
@@ -102,6 +110,7 @@
         <span id="cast-label">낚시</span>
       </button>
       <button id="btn-interact" class="round-btn small" aria-label="상호작용">✋</button>
+      <button id="btn-trap" class="round-btn small hidden" aria-label="덫 설치" title="덫 설치"><span id="trap-label">🪤</span></button>
       <button id="btn-jump" class="round-btn small" aria-label="점프">🦘</button>
     </div>
     <div id="dock-hint">화면을 드래그해 둘러보세요</div>
@@ -172,8 +181,25 @@
     <div class="load-tip">물가에서 🎣 를 길게 누르면 캐스팅</div>
   </div>
 
+  <!-- 운영자 모드 이벤트 배너 · 패널 -->
+  <div id="op-banner" class="hidden"></div>
+  <div id="op-panel" class="hidden" aria-label="운영자 이벤트">
+    <div class="op-head"><b>🛠 운영자 모드</b><span>공중 비행 중 · Space 상승 / Shift 하강</span></div>
+    <div class="op-fly">
+      <button id="op-fly-up" class="btn ghost">▲ 상승</button>
+      <button id="op-fly-down" class="btn ghost">▼ 하강</button>
+    </div>
+    <div class="op-events">
+      <button class="op-ev" data-op-event="luck">🌟 전설/신화 확률 UP</button>
+      <button class="op-ev" data-op-event="fossil">🦴 화석 확률 UP</button>
+      <button class="op-ev" data-op-event="gold">💰 골드 2배 이벤트</button>
+      <button class="op-ev" data-op-event="fever">⛈️ 폭풍/황금 물고기 피버</button>
+    </div>
+    <div class="op-tip">다시 돌아가려면 설정에서 '샘플보기'를 다시 클릭하세요<br>운영자 모드 동안은 낚시를 할 수 없어요</div>
+  </div>
+
   <div id="toast" class="toast"></div>
 </div>
-<script type="module" src="./src/main.js?v=15"></script>
+<script type="module" src="./src/main.js?v=19"></script>
 </body>
 </html>

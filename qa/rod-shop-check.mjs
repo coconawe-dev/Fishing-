@@ -36,12 +36,13 @@ const shop = await p.evaluate(() => {
     text: document.querySelector('#sheet-body').textContent,
   };
 });
-check(shop.cards === 12, `상점 로드 카드 12장 (${shop.cards})`);
-check(shop.titles.slice(6).join(',') === '폭풍의 티타늄대,심해 제왕대,용왕의 황금대,태초의 신화대,고대 화석 발굴대,시공의 화석 탐사대', '신규 로드 6종 순서대로 표시: ' + shop.titles.slice(6).join(','));
-check(shop.prices.slice(6).join('|') === '🪙 120,000|🪙 280,000|🪙 600,000|🪙 1,200,000|🪙 2,000,000|🪙 3,000,000', '신규 로드 가격: ' + shop.prices.slice(6).join(' | '));
-check(shop.topTier === 6 && shop.tierMax === 2, `상위 등급 강조 (top-tier ${shop.topTier}, tier-max ${shop.tierMax})`);
+check(shop.cards === 11, `상점 로드 카드 11장 (${shop.cards})`);
+check(shop.titles.slice(6).join(',') === '폭풍의 티타늄대,심해 제왕대,용왕의 황금대,태초의 신화대,고대 화석 발굴대', '신규 로드 5종 순서대로 표시: ' + shop.titles.slice(6).join(','));
+check(shop.prices.slice(6).join('|') === '🪙 120,000|🪙 280,000|🪙 600,000|🪙 1,200,000|🪙 12,000', '신규 로드 가격: ' + shop.prices.slice(6).join(' | '));
+check(shop.topTier === 5 && shop.tierMax === 1, `상위 등급 강조 (top-tier ${shop.topTier}, tier-max ${shop.tierMax})`);
 check(shop.buy10, '골드 충분 시 rod10 구매 버튼 활성');
 check(shop.text.includes('10등급'), '10등급 라벨');
+check(shop.text.includes('고대 화석 발굴대') && shop.text.includes('화석 ×5.0') && shop.text.includes('36톤') && shop.text.includes('중급 성능'), '화석 전용 로드 — 중급 성능 · 화석 ×5.0 · 12,000G');
 await shot('s1-rod-shop-top');
 
 // 2) 구매 → 장착 → 저장(localStorage)

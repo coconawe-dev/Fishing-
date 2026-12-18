@@ -47,25 +47,25 @@ const shop = await p.evaluate(() => {
   return {
     count: cards.length,
     lastText: last ? last.textContent : '',
-    buy12: !!document.querySelector('[data-act="buy-part"][data-id="rod12"]'),
+    buy12: !!document.querySelector('[data-act="buy-part"][data-id="rod11"]'),
     topTier: document.querySelectorAll('#sheet-body .card.top-tier').length,
     tierMax: document.querySelectorAll('#sheet-body .card.tier-max').length,
   };
 });
-check(shop.count === 12, `상점 로드 12종 (${shop.count})`);
-check(shop.topTier === 6 && shop.tierMax === 2, `상위 카드 강조 ${shop.topTier}/${shop.tierMax}`);
-check(shop.lastText.includes('시공의 화석 탐사대') && shop.lastText.includes('화석 ×6.0') && shop.lastText.includes('3,000,000'), '화석 전용 로드 카드(이름·효과·가격)');
+check(shop.count === 11, `상점 로드 11종 (${shop.count})`);
+check(shop.topTier === 5 && shop.tierMax === 1, `상위 카드 강조 ${shop.topTier}/${shop.tierMax}`);
+check(shop.lastText.includes('고대 화석 발굴대') && shop.lastText.includes('화석 ×5.0') && shop.lastText.includes('12,000') && shop.lastText.includes('36톤'), '화석 전용 로드 카드(이름·효과·가격·버팀)');
 await shot(p, 'r2-fossil-rod-shop');
 const bought = await p.evaluate(() => {
-  document.querySelector('[data-act="buy-part"][data-id="rod12"]').click();
+  document.querySelector('[data-act="buy-part"][data-id="rod11"]').click();
   const f = window.fishing;
   const saved = JSON.parse(localStorage.getItem('fishing-island-v2') || '{}');
   return { rod: f.save.equipped.rod, gold: f.save.gold, savedRod: saved.equipped && saved.equipped.rod };
 });
 await p.waitForTimeout(400);
-check(bought.rod === 'rod12', `화석 로드 구매·장착 (${bought.rod})`);
-check(bought.gold === 1000000, `골드 차감 4,000,000 → ${bought.gold}`);
-check(bought.savedRod === 'rod12', '화석 로드 localStorage 저장');
+check(bought.rod === 'rod11', `화석 로드 구매·장착 (${bought.rod})`);
+check(bought.gold === 3988000, `골드 차감 4,000,000 → ${bought.gold}`);
+check(bought.savedRod === 'rod11', '화석 로드 localStorage 저장');
 const rodView = await p.evaluate(() => {
   const f = window.fishing;
   let orb = 0, bands = 0;
@@ -167,17 +167,21 @@ const catch2 = await p.evaluate(async () => {
   const bagItem = f.save.bag[f.save.bag.length - 1];
   const sold = S.sellFromBag(f.save, f.save.bag.length - 1);
   const r2 = f.forceCatch('crimsonshark');
-  const aq = S.addToAquarium(f.save, f.save.bag.length - 1, Date.now());
+  const aqGeneral = S.addToAquarium(f.save, f.save.bag.length - 1, Date.now());
+  const aqBlood = S.addToRealmTank(f.save, 'blood', f.save.bag.length - 1, Date.now());
   return {
     ok: !!r && r.ok, name: bagItem && bagItem.id, value: bagItem && bagItem.value,
-    soldGold: sold ? sold.value : 0, aq: !!aq && aq.ok, codex: !!f.save.codex.infernoleviathan,
+    soldGold: sold ? sold.value : 0, aqGeneral: !!aqGeneral && aqGeneral.ok, aqReason: aqGeneral && aqGeneral.reason,
+    aqBlood: !!aqBlood && aqBlood.ok, aqBloodCount: S.realmTankFish(f.save, 'blood').length,
+    codex: !!f.save.codex.infernoleviathan,
   };
 });
 console.log(JSON.stringify(catch2));
 check(catch2.ok && catch2.name === 'infernoleviathan', '2세계 신화어 포획');
-check(catch2.value >= 400000, `판매가 ${catch2.value}G`);
+check(catch2.value >= 100000 && catch2.value <= 300000, `판매가 ${catch2.value}G (하향된 2세계 가격)`);
 check(catch2.soldGold > 0, '2세계 어종을 판매대에서 판매');
-check(catch2.aq, '2세계 어종을 아쿠아리움에 전시');
+check(!catch2.aqGeneral && catch2.aqReason === 'wrongTank', '핏물 어종은 일반 아쿠아리움에 못 들어감');
+check(catch2.aqBlood && catch2.aqBloodCount === 1, '핏물 어종은 2세계 핏물 아쿠아리움에 전시');
 check(catch2.codex, '도감 등록');
 
 // 8) 2세계 낚시에서 화석 확률(화석 로드 장착 상태)
@@ -186,12 +190,12 @@ const fossilRun = await p.evaluate(async () => {
   const f = window.fishing;
   let n = 0;
   for (let i = 0; i < 400; i++) {
-    const r = S.rollFossil('magma', Math.random, { boost: f.save.equipped.rod === 'rod12' ? 6 : 1 });
+    const r = S.rollFossil('magma', Math.random, { boost: f.save.equipped.rod === 'rod11' ? 5 : 1 });
     if (r) n++;
   }
   return { n };
 });
-check(fossilRun.n > 10, `화석 로드로 400회 중 화석 ${fossilRun.n}개 (기대 34)`);
+check(fossilRun.n > 10, `화석 로드로 400회 중 화석 ${fossilRun.n}개 (기대 32)`);
 
 // 9) 귀환
 await p.evaluate(() => window.fishing.ui.h.onAction('return-island', {}));

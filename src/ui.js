@@ -6,6 +6,7 @@ import {
   FOSSILS, PREHISTORIC, fishOfBiome, partOf, partAffinity, aquariumLevelDef,
   affinityScore, formatGold, equippedParts, rodCapacity,
   PORTAL_PARTS, PORTAL_NEED, PORTAL_PART_BY_ID, REALM2, REALM2_POIS,
+  DINOSAURS, DINOSAUR_BY_ID, TRAPS, TRAP_BY_ID, REALM_TANKS, REALM_TANK_BY_ID, DINO_FARM,
 } from './config.js';
 import {
   bagValue, codexProgress, aquariumRate, aquariumValue, aquariumCapacity,
@@ -19,6 +20,7 @@ const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const g = (n) => formatGold(n);
 const AFF_ICON = { good: '◎', neutral: '○', bad: '✕' };
+const specOf = (id) => FISH.find((f) => f.id === id) || DINOSAURS.find((d) => d.id === id) || null;
 const AFF_TEXT = { good: '잘 맞음', neutral: '무난', bad: '안 맞음' };
 const SCORE_LABEL = (s) => (s >= 3 ? '최적' : s >= 1 ? '좋음' : s === 0 ? '보통' : s >= -2 ? '나쁨' : '최악');
 const SCORE_CLASS = (s) => (s >= 2 ? 'good' : s >= 0 ? 'ok' : 'bad');
@@ -109,6 +111,17 @@ export class UI {
       loadFill: $('#load-fill'),
       loadText: $('#load-text'),
       crosshair: $('#crosshair'),
+      hpWrap: $('#hp-wrap'),
+      hpFill: $('#hp-fill'),
+      hpText: $('#hp-text'),
+      hurtFlash: $('#hurt-flash'),
+      btnTrap: $('#btn-trap'),
+      trapLabel: $('#trap-label'),
+      opPanel: $('#op-panel'),
+      opBanner: $('#op-banner'),
+      opFlyUp: $('#op-fly-up'),
+      opFlyDown: $('#op-fly-down'),
+      opEvents: $$('[data-op-event]'),
     };
 
     const el = this.el;
@@ -122,6 +135,19 @@ export class UI {
     if (el.btnView) el.btnView.addEventListener('click', () => this.h.onView && this.h.onView());
     el.sheetClose.addEventListener('click', () => this.closeSheet(true));
     if (el.btnHoldPut) el.btnHoldPut.addEventListener('click', () => this.h.onPutAway && this.h.onPutAway());
+    if (el.btnTrap) el.btnTrap.addEventListener('click', () => this.h.onTrap && this.h.onTrap());
+    const bindFly = (btn, dir) => {
+      if (!btn) return;
+      const down = (e) => { e.preventDefault(); this.h.onOperatorFly && this.h.onOperatorFly(dir, true); };
+      const up = () => { this.h.onOperatorFly && this.h.onOperatorFly(dir, false); };
+      btn.addEventListener('pointerdown', down);
+      btn.addEventListener('pointerup', up);
+      btn.addEventListener('pointerleave', up);
+      btn.addEventListener('pointercancel', up);
+    };
+    bindFly(el.opFlyUp, 1);
+    bindFly(el.opFlyDown, -1);
+    for (const b of el.opEvents || []) b.addEventListener('click', () => this.h.onOperatorEvent && this.h.onOperatorEvent(b.dataset.opEvent));
 
     // 잡기/낚시 버튼: 누르고 있기
     const down = (e) => {
@@ -189,6 +215,71 @@ export class UI {
     this.last.bag = n;
     this.el.bagBadge.textContent = String(n);
     this.el.bagBadge.style.display = n > 0 ? '' : 'none';
+  }
+
+  /* ── 체력·피격·덫 허드 ── */
+  setHealth(hp, max, show) {
+    const el = this.el;
+    if (!el.hpWrap) return;
+    el.hpWrap.classList.toggle('hidden', !show);
+    const pct = Math.max(0, Math.min(100, (hp / Math.max(1, max)) * 100));
+    if (el.hpFill) el.hpFill.style.width = `${pct.toFixed(0)}%`;
+    if (el.hpText) el.hpText.textContent = `${Math.max(0, Math.ceil(hp))}/${Math.round(max)}`;
+    el.hpWrap.classList.toggle('low', pct <= 30);
+  }
+  hurtFlash() {
+    const el = this.el.hurtFlash;
+    if (!el) return;
+    el.classList.remove('on');
+    void el.offsetWidth;
+    el.classList.add('on');
+    setTimeout(() => el.classList.remove('on'), 420);
+  }
+  setTrapVisible(on) {
+    if (this.el.btnTrap) this.el.btnTrap.classList.toggle('hidden', !on);
+  }
+  setTrapLabel(text) {
+    if (this.el.trapLabel) this.el.trapLabel.textContent = text;
+  }
+
+  /* ── 운영자 모드('샘플보기') 패널·이벤트 배너 ── */
+  setOperatorUi(state) {
+    const el = this.el;
+    const active = !!(state && state.active);
+    document.body.classList.toggle('operator', active);
+    if (el.opPanel) el.opPanel.classList.toggle('hidden', !active);
+    const buffs = (state && state.buffs) || [];
+    const fmt = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+    for (const b of el.opEvents || []) {
+      const live = buffs.find((x) => x.id === b.dataset.opEvent && x.remain > 0);
+      b.classList.toggle('active', !!live);
+      const base = b.dataset.label || (b.dataset.label = b.textContent);
+      b.innerHTML = `${esc(base)}${live ? `<small>${fmt(live.remain)}</small>` : ''}`;
+    }
+    if (el.opBanner) {
+      if (buffs.length) {
+        el.opBanner.classList.remove('hidden');
+        el.opBanner.textContent = '🎉 진행 중 이벤트: ' + buffs.map((x) => `${x.name} ${fmt(x.remain)}`).join(' · ');
+      } else el.opBanner.classList.add('hidden');
+    }
+  }
+
+  /* ── 샘플보기(운영자 문구 입력) 시트 ── */
+  renderSampleView(ctx) {
+    this.ctx = ctx;
+    const err = ctx && ctx.sampleError ? `<div class="note" style="color:#ffb0a0">${esc(ctx.sampleError)}</div>` : '';
+    this.openSheet('sampleView', '🔍 샘플보기', `
+      <div class="card">
+        <div class="card-head"><div class="card-icon">🔍</div>
+          <div class="card-title"><b>샘플보기</b><small>운영자 전용 문구를 입력하면 운영자 모드가 열려요</small></div></div>
+        <input id="sample-input" class="op-input" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="문구를 입력하세요" maxlength="40" />
+        ${err}
+        <div class="row-btns" style="justify-content:flex-end;margin-top:10px">
+          <button class="btn primary" data-act="sample-submit">확인</button>
+        </div>
+        <div class="note">운영자 모드에서는 하늘을 날아다니며 이벤트를 켤 수 있고, 그동안은 낚시를 할 수 없어요.<br>다시 돌아가려면 설정에서 '샘플보기'를 다시 클릭하세요.</div>
+      </div>
+    `, '운영자 전용');
   }
   setSound(on) {
     this.el.btnSound.textContent = on ? '🔊' : '🔇';
@@ -527,10 +618,10 @@ export class UI {
     const { save } = ctx;
     const total = bagValue(save);
     const rows = save.bag.map((it, i) => {
-      const def = FISH[FISH.findIndex((f) => f.id === it.id)];
+      const def = specOf(it.id);
       const rar = RARITIES[it.rarity] || RARITIES.common;
       return `<div class="bag-row">
-        <span style="font-size:18px">🐟</span>
+        <span style="font-size:18px">${def && def.biome === 'dino' ? (def.icon || '🦕') : '🐟'}</span>
         <div class="bn"><b style="color:${rar.color}">${def ? def.name : it.id}</b><small>${formatCm(it.cm)} · ${formatKg(it.kg)} · ${rar.name}</small></div>
         <span class="bv">🪙 ${g(it.value)}</span>
         <button class="btn primary" data-act="sell-bag" data-i="${i}">팔기</button>
@@ -557,10 +648,10 @@ export class UI {
       return `<span class="portal-chip ${got ? 'on' : ''}" style="--pcolor:${p.color}">${got ? p.icon : '❔'} ${p.name}</span>`;
     }).join('');
     const rows = save.bag.map((it, i) => {
-      const def = FISH.find((f) => f.id === it.id);
+      const def = specOf(it.id);
       const rar = RARITIES[it.rarity] || RARITIES.common;
       return `<div class="bag-row">
-        <span style="font-size:18px">🐟</span>
+        <span style="font-size:18px">${def && def.biome === 'dino' ? '🦕' : '🐟'}</span>
         <div class="bn"><b style="color:${rar.color}">${def ? def.name : it.id}</b><small>${formatCm(it.cm)} · ${formatKg(it.kg)} · ${rar.name}</small></div>
         <span class="bv">🪙 ${g(it.value)}</span>
         <button class="btn ghost" data-act="hold-bag" data-i="${i}">들기</button>
@@ -636,10 +727,19 @@ export class UI {
       </div>`;
     }).join('');
     const bagRows = save.bag.map((it, i) => {
-      const def = FISH.find((f) => f.id === it.id);
+      const def = specOf(it.id);
+      if (!def) return '';
+      if (def.biome === 'dino') return '';
+      if (def.biome === 'blood' || def.biome === 'magma') {
+        return `<div class="bag-row">
+          <span class="row-icon">${def.biome === 'blood' ? '🩸' : '🌋'}</span>
+          <div class="bn"><b>${def.name}</b><small>${BIOMES[def.biome].name} 전용 — 2세계 ${def.biome === 'blood' ? '핏물' : '용암'} 아쿠아리움에 넣어 주세요</small></div>
+          <span class="bv">전용 수조</span>
+        </div>`;
+      }
       return `<div class="bag-row">
-        <span class="row-icon">${def ? def.icon || '🐟' : '🐟'}</span>
-        <div class="bn"><b>${def ? def.name : it.id}</b><small>${formatCm(it.cm)} · ${formatKg(it.kg)}</small></div>
+        <span class="row-icon">${def.icon || '🐟'}</span>
+        <div class="bn"><b>${def.name}</b><small>${formatCm(it.cm)} · ${formatKg(it.kg)}</small></div>
         <button class="btn tank" data-act="tank-add" data-i="${i}" ${full ? 'disabled' : ''}>수조에</button>
       </div>`;
     }).join('');
@@ -749,10 +849,111 @@ export class UI {
         <div class="row-btns" style="margin-top:8px">
           ${FEEDS.map((f) => `<button class="btn ${f.id === 'special' ? 'tank' : 'primary'}" data-act="sprinkle-pre" data-id="${f.id}" ${(save.feeds[f.id] || 0) > 0 && pt.fish.length ? '' : 'disabled'}>${f.icon} ${esc(f.name)} 뿌리기 · ${save.feeds[f.id] || 0}</button>`).join('')}
         </div>
-        <div class="note">수조 위에서 사료가 우수수 가라앉고, 거대한 동물들이 천천히 다가와 받아먹어요.</div>
+        <div class="note">수조 위에서 사료가 우수수 가라앉고, 거대한 동물들이 천천히 다가와 받아먹어요.<br>🦖 <b style="color:#fff">덫으로 잡은 공룡</b>은 3세계 베이스캠프 옆 <b style="color:#fff">공룡 농장</b>(울타리 방목장)에서 돌보세요.</div>
       </div>
       ${pt.fish.length ? `<div class="grid" style="grid-template-columns:1fr">${rows}</div>` : '<div class="empty">수조가 비어 있어요.<br>화석 교환소에서 동물을 부활·구매해 넣어 보세요.</div>'}
     `, full ? '수조가 가득 찼어요' : `부활시킨 거대 동물 ${PREHISTORIC_TANK.capacity}마리까지 전시`);
+  }
+
+  /* ── 선사시대 공룡 농장 (3세계 울타리 방목장) ── */
+  renderDinoFarm(ctx) {
+    this.ctx = ctx;
+    const { save } = ctx;
+    const df = save.dinoFarm || { dinos: [], fullness: 60, fed: 0 };
+    const full = df.dinos.length >= DINO_FARM.capacity;
+    const rows = df.dinos.map((it, i) => {
+      const def = DINOSAUR_BY_ID[it.id];
+      return `<div class="bag-row"><span class="row-icon">${def ? (def.icon || '🦖') : '🦖'}</span>
+        <div class="bn"><b style="color:#9fe8a0">${def ? def.name : it.id}</b><small>${(it.cm / 100).toFixed(1)}m · ${formatKg(it.kg)} · 농장에서 방목 중</small></div>
+        <button class="btn ghost" data-act="farm-remove" data-i="${i}" ${save.bag.length >= TUNING.BAG_SIZE ? 'disabled' : ''}>↩ 가방으로</button></div>`;
+    }).join('');
+    const bagDinos = save.bag.map((it, i) => ({ it, i, def: DINOSAUR_BY_ID[it.id] })).filter((x) => x.def);
+    const addRows = bagDinos.map(({ it, i, def }) => `<div class="bag-row"><span class="row-icon">${def.icon || '🦖'}</span>
+        <div class="bn"><b style="color:#9fe8a0">${def.name}</b><small>${(it.cm / 100).toFixed(1)}m · ${formatKg(it.kg)}</small></div>
+        <button class="btn primary" data-act="farm-add" data-i="${i}" ${full ? 'disabled' : ''}>농장에 넣기</button></div>`).join('');
+    this.openSheet('dinoFarm', '🦖 선사시대 공룡 농장', `
+      <div class="card hero">
+        <div class="card-head"><div class="card-icon" style="font-size:30px">🦖</div>
+          <div class="card-title"><b>공룡 농장 ${df.dinos.length}/${DINO_FARM.capacity}</b><small>울타리 방목장 · 공룡들이 농장 안을 자유롭게 돌아다녀요</small></div>
+        </div>
+        <div class="tank-bar"><span>포만감</span><div class="progress-line"><div style="width:${Math.round(df.fullness)}%"></div></div><b>${Math.round(df.fullness)}%</b></div>
+        <div class="row-btns" style="margin-top:8px">
+          ${FEEDS.map((f) => `<button class="btn ${f.id === 'special' ? 'tank' : 'primary'}" data-act="feed-farm" data-id="${f.id}" ${(save.feeds[f.id] || 0) > 0 && df.dinos.length ? '' : 'disabled'}>${f.icon} ${esc(f.name)} 주기 · ${save.feeds[f.id] || 0}</button>`).join('')}
+        </div>
+        <div class="note">농장에 먹이를 주면 공룡들이 여물통으로 몰려와 냠냠 먹고, 먹이를 먹은 공룡은 조금씩 더 자라요.</div>
+      </div>
+      ${df.dinos.length ? `<div class="sect"><span>농장에서 방목 중</span><span>${df.dinos.length}마리</span></div><div class="grid" style="grid-template-columns:1fr">${rows}</div>` : '<div class="empty">공룡 농장이 비어 있어요.<br>3세계에서 덫으로 공룡을 잡아 넣어 보세요.</div>'}
+      ${addRows ? `<div class="sect"><span>🦕 가방 속 공룡 → 농장에 넣기</span><span>${bagDinos.length}마리</span></div><div class="grid" style="grid-template-columns:1fr">${addRows}</div>` : '<div class="note">가방에 덫으로 잡은 공룡이 있으면 여기서 농장에 넣어 방목할 수 있어요.</div>'}
+    `, full ? '공룡 농장이 가득 찼어요' : `울타리 안에서 공룡 ${DINO_FARM.capacity}마리까지 방목·사육`);
+  }
+
+  /* ── 2세계 전용 아쿠아리움 (핏물 / 용암) ── */
+  renderRealmTank(ctx) {
+    this.ctx = ctx;
+    const { save, tankDef } = ctx;
+    if (!tankDef) return;
+    const fishList = (save.realmTanks && save.realmTanks[tankDef.id] && save.realmTanks[tankDef.id].fish) || [];
+    const full = fishList.length >= tankDef.capacity;
+    const biomeName = BIOMES[tankDef.biome] ? BIOMES[tankDef.biome].name : tankDef.biome;
+    const tankRows = fishList.map((it, i) => {
+      const def = specOf(it.id);
+      const rar = RARITIES[it.rarity] || (def ? RARITIES[def.rarity] : RARITIES.common) || RARITIES.common;
+      return `<div class="bag-row">
+        <span class="row-icon">${tankDef.icon}</span>
+        <div class="bn"><b style="color:${rar.color}">${def ? def.name : it.id}</b><small>${formatCm(it.cm)} · ${formatKg(it.kg)} · ${rar.name}</small></div>
+        <button class="btn ghost" data-act="realm-tank-remove" data-tank="${tankDef.id}" data-i="${i}" ${save.bag.length >= TUNING.BAG_SIZE ? 'disabled' : ''}>↩ 가방으로</button>
+      </div>`;
+    }).join('');
+    const bagRows = save.bag.map((it, i) => {
+      const def = specOf(it.id);
+      if (!def || def.biome !== tankDef.biome) return '';
+      return `<div class="bag-row">
+        <span class="row-icon">${tankDef.icon}</span>
+        <div class="bn"><b>${def.name}</b><small>${formatCm(it.cm)} · ${formatKg(it.kg)}</small></div>
+        <button class="btn tank" data-act="realm-tank-add" data-tank="${tankDef.id}" data-i="${i}" ${full ? 'disabled' : ''}>수조에</button>
+      </div>`;
+    }).join('');
+    this.openSheet('realmTank', `${tankDef.icon} ${esc(tankDef.name)}`, `
+      <div class="card hero">
+        <div class="card-head"><div class="card-icon">${tankDef.icon}</div>
+          <div class="card-title"><b>${esc(biomeName)} 전용 수조 ${fishList.length}/${tankDef.capacity}</b><small>${esc(tankDef.desc || '')}</small></div>
+        </div>
+        <div class="note"><b style="color:#fff">${esc(biomeName)}</b>에서 잡은 물고기만 이 수조에 넣을 수 있어요. 전설의강 물고기는 섬의 일반 아쿠아리움에 넣어요.</div>
+      </div>
+      ${fishList.length ? `<div class="sect"><span>수조 속 물고기</span><span>${fishList.length}마리</span></div><div class="tank-fish">${tankRows}</div>` : `<div class="empty">${esc(biomeName)} 물고기가 아직 없어요.${full ? '' : '<br>가방에서 넣어 보세요.'}</div>`}
+      <div class="sect"><span>가방에서 넣기 (${esc(biomeName)})</span></div>
+      <div class="tank-fish">${bagRows || `<div class="empty">가방에 ${esc(biomeName)} 물고기가 없어요.</div>`}</div>
+    `, `${esc(tankDef.name)} · ${esc(biomeName)} 전용`);
+  }
+
+  /* ── 덫 상점 (3세계) ── */
+  renderTrapShop(ctx) {
+    this.ctx = ctx;
+    const { save } = ctx;
+    const rows = TRAPS.map((t) => {
+      const have = (save.traps && save.traps[t.id]) || 0;
+      const eq = save.equipTrap === t.id && have > 0;
+      const can = save.gold >= t.cost;
+      return `<div class="card ${eq ? 'equipped' : ''} ${have > 0 ? 'owned' : ''} ${t.tier >= 4 ? 'top-tier tier-max' : t.tier >= 3 ? 'top-tier' : ''}">
+        <div class="card-head">
+          <div class="card-icon">${t.icon}</div>
+          <div class="card-title"><b>${esc(t.name)}</b><small>${t.tier}등급 · ${esc(t.desc)}</small></div>
+          <span class="price">보유 ${have}개</span>
+        </div>
+        <div class="card-stats"><span>덫 성능 <b>${t.power}</b></span><span>가격 <b>🪙 ${g(t.cost)}</b></span></div>
+        <div class="card-foot">
+          <span class="price ${can ? '' : 'poor'}">🪙 ${g(t.cost)}</span>
+          <div class="row-btns">
+            ${eq ? '<button class="btn" disabled>장착 중</button>' : `<button class="btn primary" data-act="equip-trap" data-id="${t.id}" ${have > 0 ? '' : 'disabled'}>장착</button>`}
+            <button class="btn gold" data-act="buy-trap" data-id="${t.id}" ${can ? '' : 'disabled'}>구매</button>
+          </div>
+        </div>
+      </div>`;
+    }).join('');
+    this.openSheet('trapshop', '🪤 덫 상점', `
+      <div class="note">선사시대 세계에서 <b style="color:#fff">덫</b>을 설치하면 공룡이 다가와 걸려요. 약한 덫은 공룡을 못 견디고 부서지니, 노리는 공룡에 맞는 등급을 고르세요.<br>티라노사우루스·스피노사우루스는 <b style="color:#ffcb6b">고대 마력 덫</b>으로만 잡히고 매우 드물게 나타나요. 덫을 설치할 때 <b>공룡 유인 미끼</b>를 장착하고 있으면 더 멀리서도 공룡이 끌려옵니다.</div>
+      <div class="grid" style="grid-template-columns:1fr">${rows}</div>
+    `, '등급이 높을수록 강한 공룡을 잡을 수 있어요');
   }
 
   renderCodex(ctx) {
@@ -791,6 +992,21 @@ export class UI {
       return `<div class="sect"><span>🦴 선사시대 · 화석</span><span>${revived.length}/${PREHISTORIC.length}</span></div>
         <div class="tank-fish">${rows}</div>`;
     })();
+    const dinoSection = (() => {
+      const kinds = DINOSAURS.map((d) => {
+        const e = save.codex[d.id];
+        const got = e && e.n > 0;
+        const rar = RARITIES[d.rarity];
+        return `<div class="bag-row">
+          <span style="font-size:16px;color:${rar.color}">${got ? (d.icon || '🦕') : '❔'}</span>
+          <div class="bn"><b style="color:${got ? rar.color : '#8fa4b0'}">${got ? d.name : '???'}</b><small>${rar.name} · 덫 ${d.requiredTrap}등급 이상${e ? ` · ${e.n}마리` : ''}</small></div>
+          <span class="bv" style="color:${rar.color}">${formatKg(d.maxKg)}</span>
+        </div>`;
+      }).join('');
+      const gotN = DINOSAURS.filter((d) => save.codex[d.id] && save.codex[d.id].n > 0).length;
+      return `<div class="sect"><span>🦖 선사시대 · 공룡</span><span>${gotN}/${DINOSAURS.length}</span></div>
+        <div class="tank-fish">${kinds}</div>`;
+    })();
     this.openSheet('codex', '📖 물고기 도감', `
       <div class="card"><div class="card-head"><div class="card-icon">📖</div>
         <div class="card-title"><b>${prog.got} / ${prog.total}종 발견</b><small>도감 완성도 ${prog.pct}% · 선사시대 ${prog.revived}/${prog.prehistoricTotal} 부활</small></div></div>
@@ -798,7 +1014,8 @@ export class UI {
       </div>
       ${sections}
       ${preSection}
-    `, '지역별 어종과 선사시대 동물을 확인하세요');
+      ${dinoSection}
+    `, '지역별 어종과 선사시대 동물, 공룡을 확인하세요');
   }
 
   renderMap(ctx) {
@@ -925,7 +1142,11 @@ export class UI {
       <div class="card"><div class="card-head"><div class="card-icon">🧹</div><div class="card-title"><b>모든 기록 지우기</b><small>골드·도감·가방·수조가 초기화됩니다</small></div></div>
         <div class="row-btns" style="justify-content:flex-end"><button class="btn ghost" data-act="reset">두 번 눌러 초기화</button></div>
       </div>
-      <div class="note" style="text-align:center;margin-top:16px">🏝️ 낚시의 섬 v2.2 · 99종(2세계 15종 · 선사시대 5종 포함)의 물고기 · 9개 지역 · 2세계 포탈</div>
+      <div class="note" style="text-align:center;margin-top:16px">🏝️ 낚시의 섬 v2.7 · 126종(물고기 109종 — 2세계 24종 · 3세계 선사시대 6종 · 선사시대 부활 11종 · 공룡 6종) · 14개 지역 · 2세계 포탈 · 선사시대 세계 · 덫·공룡 농장</div>
+      ${ctx && ctx.operator && ctx.operator.active ? `<div class="card" style="margin-top:10px;border-color:rgba(140,220,255,0.55)"><div class="card-head"><div class="card-icon">🛠</div><div class="card-title"><b>운영자 모드가 켜져 있어요</b><small>다시 돌아가려면 설정에서 '샘플보기'를 다시 클릭하세요</small></div></div><div class="note">하늘을 날아다니며 이벤트를 켤 수 있고, 운영자 모드 동안은 낚시를 할 수 없어요.</div></div>` : ''}
+      <div class="row-btns" style="justify-content:center;margin-top:12px">
+        <button class="btn ghost op-sample-btn" data-act="sample-view">🔍 샘플보기</button>
+      </div>
     `);
   }
 }
