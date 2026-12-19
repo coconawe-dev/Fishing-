@@ -5,7 +5,8 @@ import { REALM3, REALM3_POIS, REALM3_SHOPS, BIOMES, DINOSAURS, DINOSAUR_BY_ID, D
 import { buildPortalGate, buildAvatar, buildSignpost } from './props.js';
 import { buildDino } from './models.js';
 import { groundDetail, glowTexture } from './textures.js';
-import { mergeStatic } from './optimize.js';
+import { mergeStatic, collapseStatic } from './optimize.js';
+import { buildDinoFarm, FARM_LOD_DIST } from './farm.js';
 
 /* 선사시대 대륙 — 예전(땅 반지름 250 · 지형 600)보다 2.4배 넓힌 땅 (땅 반지름 600 · 지형 1440) */
 export const R3_HALF = 720;            // 지형 평면 한 변의 절반
@@ -542,72 +543,13 @@ const nearPOI = (x, z, r = 11) => REALM3_POIS.some((p) => Math.hypot(x - p.x, z 
 
   /* ── 선사시대 공룡 농장 — 울타리 방목장 (전시·사육) ── */
   const FK = R3_FARM;
-  const fenceMat = new THREE.MeshStandardMaterial({ color: 0x8a6a44, roughness: 0.85 });
-  const fenceGroup = new THREE.Group();
-  fenceGroup.name = 'dinoFarm';
-  const POSTS = 52;                        // 울타리 반지름 44 — 기둥 간격 약 5.3m
-  const GATE_A = 0.14;                     // 동쪽(+x) 입구 반각 — 약 12m 너비
-  for (let i = 0; i < POSTS; i++) {
-    const a = (i / POSTS) * Math.PI * 2;
-    // 입구: 동쪽(+x, 각도 0 근처)을 비워 둔다
-    if (Math.abs(a < Math.PI ? a : a - Math.PI * 2) < GATE_A) continue;
-    const px = FK.x + Math.cos(a) * R3_FENCE_R, pz = FK.z + Math.sin(a) * R3_FENCE_R;
-    const gy = realm3HeightAt(px, pz);
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.22, 2.6, 6), fenceMat);
-    post.position.set(px, gy + 1.3, pz);
-    post.castShadow = shadows; fenceGroup.add(post);
-    colliders.push({ x: px, z: pz, r: 0.75 });
-    // 다음 기둥과의 사이에 가로 두 줄 난간
-    const a2 = ((i + 1) / POSTS) * Math.PI * 2;
-    if (!(Math.abs(a2 < Math.PI ? a2 : a2 - Math.PI * 2) < GATE_A)) {
-      const qx = FK.x + Math.cos(a2) * R3_FENCE_R, qz = FK.z + Math.sin(a2) * R3_FENCE_R;
-      const mx = (px + qx) / 2, mz = (pz + qz) / 2, len = Math.hypot(qx - px, qz - pz);
-      const ang = Math.atan2(-(qz - pz), qx - px);
-      for (const ry of [1.05, 1.85]) {
-        const rail = new THREE.Mesh(new THREE.BoxGeometry(len + 0.12, 0.15, 0.1), fenceMat);
-        rail.position.set(mx, gy + ry, mz);
-        rail.rotation.y = ang;
-        rail.castShadow = shadows; fenceGroup.add(rail);
-      }
-    }
-  }
-  // 입구 기둥(기둥 머리 장식) + 간판
-  for (const s of [-1, 1]) {
-    const a = s * GATE_A;
-    const px = FK.x + Math.cos(a) * R3_FENCE_R, pz = FK.z + Math.sin(a) * R3_FENCE_R;
-    const gy = realm3HeightAt(px, pz);
-    const big = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.32, 3.4, 6), fenceMat);
-    big.position.set(px, gy + 1.7, pz); big.castShadow = shadows; fenceGroup.add(big);
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.4, 0.5, 6), new THREE.MeshStandardMaterial({ color: 0xc88a3a }));
-    cap.position.set(px, gy + 3.6, pz); fenceGroup.add(cap);
-  }
-  const farmSign = buildSignpost('공룡 농장', '덫으로 잡은 공룡을 방목하는 울타리 목장', '🦖');
-  farmSign.position.set(FK.x + R3_FENCE_R + 3.2, realm3HeightAt(FK.x + R3_FENCE_R + 3.2, FK.z + 11) + 0.02, FK.z + 11);
-  farmSign.rotation.y = 1.15;               // 캠프(동쪽)에서 오는 길 손님이 글씨를 읽는다
-  fenceGroup.add(farmSign);
-  // 사료 여물통·건초 더미·물통 — 넓어진 울타리 안쪽에 널찍이
-  const troughMat = new THREE.MeshStandardMaterial({ color: 0x9a7a4a, roughness: 0.85 });
-  const trough = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.7, 1.3), troughMat);
-  trough.position.set(FK.x + 10, realm3HeightAt(FK.x + 10, FK.z - 6) + 0.35, FK.z - 6); trough.castShadow = shadows; fenceGroup.add(trough);
-  const hayMat = new THREE.MeshStandardMaterial({ color: 0xe0c060, roughness: 0.9 });
-  for (const [hx, hz, hr] of [[FK.x + 4.5, FK.z - 10, 1.15], [FK.x + 1.5, FK.z - 11.5, 0.8], [FK.x - 18, FK.z + 15, 1.0], [FK.x - 26, FK.z - 12, 0.9]]) {
-    const hay = new THREE.Mesh(new THREE.ConeGeometry(hr, hr * 1.5, 8), hayMat);
-    hay.position.set(hx, realm3HeightAt(hx, hz) + hr * 0.7, hz); hay.castShadow = shadows; fenceGroup.add(hay);
-  }
-  const waterTrough = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.5, 1.4), new THREE.MeshStandardMaterial({ color: 0x5a8a9a, roughness: 0.3, metalness: 0.2 }));
-  waterTrough.position.set(FK.x - 12, realm3HeightAt(FK.x - 12, FK.z + 7) + 0.25, FK.z + 7); fenceGroup.add(waterTrough);
-  colliders.push({ x: FK.x + 10, z: FK.z - 6, r: 2.0 }, { x: FK.x - 12, z: FK.z + 7, r: 1.7 });
-  const farmLight = new THREE.PointLight(0xffe0a0, 1.4, 90, 1.6);
-  farmLight.position.set(FK.x + 2, realm3HeightAt(FK.x, FK.z) + 5, FK.z);
-  fenceGroup.add(farmLight);
-  updates.push((t) => { farmLight.intensity = 1.25 + Math.sin(t * 1.3) * 0.2; });
-  group.add(fenceGroup);
-  const farmGroup = new THREE.Group();
-  farmGroup.name = 'farmDinos';
-  group.add(farmGroup);
-  const farmDinos = new Map();
-  let farmSeq = 0, farmLastT = 0, farmFeedUntil = -1;
-  const FEED_PT = { x: FK.x + 10, z: FK.z - 6 };
+  const farmObj = buildDinoFarm({ name: 'dinoFarm', x: FK.x, z: FK.z, fenceR: R3_FENCE_R, heightAt: realm3HeightAt, shadows });
+  const fenceGroup = farmObj.fenceGroup;
+  const farmGroup = farmObj.farmGroup;
+  const farmDinos = farmObj.farmDinos;
+  const FEED_PT = farmObj.farmPoint;
+  for (const c of farmObj.colliders) colliders.push(c);
+  group.add(farmObj.group);
 
   /* 포탈 (3세계 → 2세계 귀환) */
   const portal = buildPortalGate({ mode: 'realm2', active: true });
@@ -655,34 +597,8 @@ const nearPOI = (x, z, r = 11) => REALM3_POIS.some((p) => Math.hypot(x - p.x, z 
     onTrap: null,
     setVisible(on) { group.visible = !!on; },
     // 공룡 농장 동기화 — 세이브의 공룡 농장 목록과 3D 공룡들을 맞춘다
-    syncFarm(list = []) {
-      const sig = list.map((it) => `${it.id}:${Math.round(it.cm)}:${Math.round(it.kg)}`).join('|');
-      if (api._farmSig === sig) return;
-      api._farmSig = sig;
-      for (const d of farmDinos.values()) farmGroup.remove(d.group);
-      farmDinos.clear();
-      list.forEach((it, i) => {
-        const def = DINOSAUR_BY_ID[it.id];
-        if (!def) return;
-        const model = buildDino(def);
-        const sc = (def.scale || 1) * 1.15;
-        model.scale.setScalar(sc);
-        // 황금각으로 넓어진 울타리 안에 고르게 펼쳐 놓는다 — 34종이 한곳에 몰리지 않게
-        const a = i * 2.399963 + 0.5;
-        const rad = Math.min(R3_FENCE_R - 8, 6 + Math.sqrt(i + 0.4) * 5.4);
-        const x = FK.x + Math.cos(a) * rad, z = FK.z + Math.sin(a) * rad;
-        model.position.set(x, realm3HeightAt(x, z) + 0.05, z);
-        model.rotation.y = a + Math.PI;
-        farmGroup.add(model);
-        const flying = isFlyerDino(def);
-        farmDinos.set('f' + (++farmSeq), {
-          id: 'f' + farmSeq, def, group: model, x, z, hx: x, hz: z,
-          tx: x + (Math.random() - 0.5) * 8, tz: z + (Math.random() - 0.5) * 8,
-          speed: flying ? 3.2 : (def.dinoKind === 'brachio' ? 0.7 : 1.4 + (i % 3) * 0.35), phase: i * 1.7, flying, eating: 0,
-        });
-      });
-    },
-    triggerFarmFeed(t = farmLastT) { farmFeedUntil = t + 14; },
+    syncFarm(list = []) { farmObj.syncFarm(list); },
+    triggerFarmFeed(t) { farmObj.triggerFarmFeed(t); },
     spawnDino(id, x, z, { home = null } = {}) {
       const def = DINOSAUR_BY_ID[id];
       if (!def) return null;
@@ -697,7 +613,7 @@ const nearPOI = (x, z, r = 11) => REALM3_POIS.some((p) => Math.hypot(x - p.x, z 
         id: did, def, group: model,
         home: home || { x, z }, hx: x, hz: z,
         tx: x, tz: z, speed: flying ? 4.2 : (def.dinoKind === 'brachio' ? 0.7 : def.requiredTrap >= 4 ? 1.8 : 2.2 + (dinoSeq % 3) * 0.4),
-        phase: Math.random() * 6.28, flying, cooled: 0,
+        phase: Math.random() * 6.28, flying, cooled: 0, lod: null,
       };
       dinos.set(did, entry);
       return did;
@@ -706,6 +622,11 @@ const nearPOI = (x, z, r = 11) => REALM3_POIS.some((p) => Math.hypot(x - p.x, z 
       const d = dinos.get(did);
       if (!d) return false;
       dinoGroup.remove(d.group);
+      if (d.lod) {
+        dinoGroup.remove(d.lod);
+        d.lod.traverse((o) => { if (o.isMesh && o.geometry) o.geometry.dispose(); });
+      }
+      d.group.traverse((o) => { if (o.isMesh && o.geometry && !(o.geometry.userData && o.geometry.userData.shared)) o.geometry.dispose(); });
       dinos.delete(did);
       return true;
     },
@@ -729,45 +650,8 @@ const nearPOI = (x, z, r = 11) => REALM3_POIS.some((p) => Math.hypot(x - p.x, z 
     clearTraps() { for (const id of [...traps.keys()]) api.removeTrap(id); },
     update(t, dt, playerPos = null) {
       for (const fn of updates) fn(t, dt);
-      farmLastT = t;
-      // 공룡 농장 — 울타리 안을 배회하고, 먹이를 주면 여물통으로 모여든다
-      for (const d of farmDinos.values()) {
-        const feeding = t < farmFeedUntil;
-        let gx, gz;
-        if (feeding) {
-          const idx = (d.phase * 10) % 5;
-          gx = FEED_PT.x - 2.5 + idx; gz = FEED_PT.z + ((idx % 2) ? 2.2 : -2.2);
-        } else { gx = d.tx; gz = d.tz; }
-        const dx = gx - d.group.position.x, dz = gz - d.group.position.z;
-        const gd = Math.hypot(dx, dz) || 1;
-        if (feeding && gd < 2.0) {
-          d.eating = 1;
-          d.group.rotation.x = 0.18 + Math.sin(t * 5 + d.phase) * 0.1;
-        } else {
-          d.eating = 0;
-          d.group.rotation.x = 0;
-          const sp = d.speed * (feeding ? 1.6 : 0.7);
-          const step = Math.min(gd, sp * dt);
-          d.group.position.x += (dx / gd) * step;
-          d.group.position.z += (dz / gd) * step;
-          d.group.rotation.y = Math.atan2(dx, dz);
-          if (!feeding && gd < 0.7) {
-            const a = Math.random() * Math.PI * 2, rad = Math.random() * (R3_FENCE_R - 6);
-            d.tx = FK.x + Math.cos(a) * rad; d.tz = FK.z + Math.sin(a) * rad;
-          }
-        }
-        // 울타리 밖으로 나가지 않게 안쪽으로 제한
-        const ex = d.group.position.x - FK.x, ez = d.group.position.z - FK.z;
-        const er = Math.hypot(ex, ez);
-        if (er > R3_FENCE_R - 3) {
-          d.group.position.x = FK.x + (ex / er) * (R3_FENCE_R - 3);
-          d.group.position.z = FK.z + (ez / er) * (R3_FENCE_R - 3);
-        }
-        const gy = realm3HeightAt(d.group.position.x, d.group.position.z);
-        d.group.position.y = (d.flying ? gy + 3.2 + Math.sin(t * 1.6 + d.phase) * 0.5 : gy + 0.05 + Math.abs(Math.sin(t * (d.speed * 2.4) + d.phase)) * 0.07);
-        // 다리·꼬리·날개 애니메이션 (먹이 앞에서는 잔걸음, 돌아다닐 때는 걷기)
-        if (d.group.userData.update) d.group.userData.update(t, d.eating ? 0.32 : (feeding ? 1.15 : 0.8));
-      }
+      // 공룡 농장 — 울타리 안을 배회하고, 먹이를 주면 여물통으로 모여든다 (거리 컬링 포함)
+      farmObj.update(t, dt, playerPos);
       // 덫이 공룡/플레이어를 유인한다 — 가까운 공룡은 덫 쪽으로 걸어온다
       const trapArr = [...traps.values()];
       for (const d of dinos.values()) {
@@ -815,7 +699,20 @@ const nearPOI = (x, z, r = 11) => REALM3_POIS.some((p) => Math.hypot(x - p.x, z 
         } else {
           d.group.position.y = gy + 0.05 + Math.abs(Math.sin(t * (d.speed * 2.2) + d.phase)) * 0.08;
           d.group.rotation.y = Math.atan2(gx, gz);
-          if (d.group.userData.update) d.group.userData.update(t, target ? 1.25 : (d.speed > 1.6 ? 1.0 : 0.6));
+        }
+        // 원거리 LOD — 멀리 있는 야생 공룡은 정적 메시 1~2개로 그려 부담을 줄인다
+        const pdW = playerPos ? Math.hypot(d.group.position.x - playerPos.x, d.group.position.z - playerPos.z) : 0;
+        const useLod = !!playerPos && pdW >= FARM_LOD_DIST;
+        if (useLod) {
+          if (!d.lod) { d.lod = collapseStatic(d.group); dinoGroup.add(d.lod); }
+          d.lod.position.copy(d.group.position);
+          d.lod.rotation.copy(d.group.rotation);
+          d.lod.visible = true;
+          d.group.visible = false;
+        } else {
+          if (d.lod && d.lod.visible) d.lod.visible = false;
+          if (!d.group.visible) d.group.visible = true;
+          if (!d.flying && d.group.userData.update) d.group.userData.update(t, target ? 1.25 : (d.speed > 1.6 ? 1.0 : 0.6));
         }
         // 덫 발동
         if (target) {

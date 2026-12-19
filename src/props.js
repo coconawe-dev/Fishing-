@@ -997,6 +997,7 @@ export function buildAquariumTank() {
   const topLight = new THREE.PointLight(0xfff6e2, 45, 16, 2);
   topLight.position.set(0, 5.7, 0.8);
   group.add(topLight);
+  mergeStatic(group);   // 수조 건물(틀·덮개·의자 등)을 재질별로 병합 — 물고기(inner)·레벨 장식·수면은 제외
 
   return {
     group, inner,
@@ -1244,6 +1245,7 @@ export function buildPrehistoricTank() {
   inner.userData.noMerge = true;
   inner.position.set(0, floorY + 1.2, 0);
   group.add(inner);
+  mergeStatic(group);   // 전시관 건물(틀·지붕·기둥 등)을 재질별로 병합 — 동물(inner)·수면·해초는 제외
 
   return {
     group, inner, size: { W, H, D, floorY },

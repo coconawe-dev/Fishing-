@@ -6,7 +6,7 @@ import {
   FOSSILS, PREHISTORIC, PREHISTORIC_TANK, FOSSIL_BY_ID, prehistoricOf, aquariumLevelDef,
   REALM2, REALM2_POIS, PORTAL_PARTS, PORTAL_PART_BY_ID, PORTAL_NEED, POIS_OF_REALM,
   REALM3, REALM3_POIS, REALM3_SHOPS, SHOP3_BY_ID,
-  TRAPS, TRAP_BY_ID, trapOf, DINOSAURS, DINOSAUR_BY_ID, dinosaurOf, DINO_FARM, isFlyerDino,
+  TRAPS, TRAP_BY_ID, trapOf, DINOSAURS, DINOSAUR_BY_ID, dinosaurOf, DINO_FARM, isFlyerDino, ISLAND_FARM,
 } from './config.js';
 import {
   loadSave, writeSave, clearSave, defaultSave, PHASE, FishingSession,
@@ -149,6 +149,8 @@ const remotes = new Map();
 const _tmpWake = new THREE.Vector3();
 const _tmpBow = new THREE.Vector3();
 const _tmpEx = new THREE.Vector3();
+const _tmpCam = new THREE.Vector3();
+let shadowFrame = 0;
 
 const input = { moveX: 0, moveY: 0, lookX: 0, lookY: 0, jump: false, run: false, pedal: 0 };
 const keys = new Set();
@@ -274,7 +276,8 @@ async function boot() {
   bindInputs();
   ui.setTrapVisible(realmOf() === 'realm3');
   updateTrapHud();
-  if (realmOf() === 'realm3') { ensureDinos(true); syncFarm(); }
+  if (realmOf() === 'realm3') { ensureDinos(true); }
+  syncFarm();   // 3세계·1세계 농장 모두 save.dinoFarm 목록과 맞춘다 (1세계는 가까이 오면 생성)
   requestAnimationFrame((ts) => { lastTs = ts; frame(ts); });
 
   setTimeout(() => {
@@ -1179,6 +1182,7 @@ function interactables() {
   list.push({ kind: 'portal', id: 'portal', name: '2세계 포탈', icon: '🌀', x: REALM2.islandPortal.x, z: REALM2.islandPortal.z, r: 9 });
   list.push({ kind: 'tank', id: 'aquarium', name: '아쿠아리움 수조', icon: '🐠', x: 112, z: 40, r: 9.5 });
   if (world && world.prePos) list.push({ kind: 'pre', id: 'prehistoric', name: '선사시대 수조', icon: '🦕', x: world.prePos.x, z: world.prePos.z, r: 30 });
+  list.push({ kind: 'dinoFarm', id: 'islandFarm', name: '공룡 농장', icon: '🦖', x: ISLAND_FARM.x + ISLAND_FARM.fenceR + 5, z: ISLAND_FARM.z, r: 13 });
   list.push({ kind: 'boats', id: 'dock', name: '보트 선착장', icon: '⛵', x: 166, z: 356, r: 34 });
   if (car) list.push({ kind: 'car', id: 'pickup', name: '낡은 픽업트럭', icon: '🚗', x: car.pos.x, z: car.pos.z, r: 5 });
   for (const [id, b] of boats) {
@@ -1568,6 +1572,7 @@ function handleAction(act, data) {
       const r = feedDinoFarm(save, data.id || 'normal', nowMs());
       if (r.ok) {
         if (world && world.realm3) world.realm3.triggerFarmFeed();
+        if (world && world.islandFarm) world.islandFarm.triggerFarmFeed();
         sfx.upgrade();
         ui.toast(`🌾 공룡 농장에 ${r.feed.name}를 줬어요! 공룡들이 여물통으로 몰려와요` + (r.grew ? ` (${r.grew}마리 성장)` : ''), 'good');
         saveNow(); ref();
@@ -1778,7 +1783,10 @@ function syncTank(force = false) {
 
 // 3세계 공룡 농장 — 세이브의 공룡 목록을 3D 울타리 목장의 공룡들과 맞춘다
 function syncFarm() {
-  if (world && world.realm3 && save.dinoFarm) world.realm3.syncFarm(save.dinoFarm.dinos);
+  if (!world || !save.dinoFarm) return;
+  if (world.realm3) world.realm3.syncFarm(save.dinoFarm.dinos);
+  // 1세계 농장은 같은 목록을 공유하되, 가까이 왔을 때만 공룡 모델을 만든다
+  if (world.islandFarm) world.islandFarm.syncFarm(save.dinoFarm.dinos, { lazy: true });
 }
 
 function syncPreTank(force = false) {
@@ -2147,6 +2155,18 @@ function drawMinimap() {
       g.fillStyle = 'rgba(255,207,90,0.9)';
       g.beginPath(); g.arc(px, py, 2.6, 0, Math.PI * 2); g.fill();
     }
+    // 1세계 공룡 농장 — 울타리 위치와 입구 점
+    {
+      const [fx, fy] = toMap(ISLAND_FARM.x, ISLAND_FARM.z);
+      const fr = Math.max(3, (ISLAND_FARM.fenceR / view.span) * S);
+      g.strokeStyle = 'rgba(255,190,110,0.95)'; g.lineWidth = 1.4;
+      g.beginPath(); g.arc(fx, fy, fr, 0, Math.PI * 2); g.stroke();
+      g.fillStyle = 'rgba(255,170,90,0.95)';
+      g.beginPath(); g.arc(fx, fy, 2.4, 0, Math.PI * 2); g.fill();
+      const [gx, gy] = toMap(ISLAND_FARM.x + ISLAND_FARM.fenceR, ISLAND_FARM.z);
+      g.fillStyle = '#ffd9a0';
+      g.beginPath(); g.arc(gx, gy, 2.2, 0, Math.PI * 2); g.fill();
+    }
   } else if (view.r3) {
     for (const s of REALM3_SHOPS) {
       const [px, py] = toMap(s.x, s.z);
@@ -2274,7 +2294,8 @@ function frame(ts) {
       const cx = riding.pos.x + Math.sin(ang) * back;
       const cz = riding.pos.z + Math.cos(ang) * back;
       const cy = riding.pos.y + up;
-      camera.position.lerp(new THREE.Vector3(cx, cy, cz), Math.min(1, dt * 6));
+      _tmpCam.set(cx, cy, cz);
+      camera.position.lerp(_tmpCam, Math.min(1, dt * 6));
       camera.lookAt(riding.pos.x, riding.pos.y + (riding.kind === 'boat' ? 2.2 : 1.6), riding.pos.z);
     }
     ui.setVehicle(isDeck ? `${rideAlong.nick}의 보트 · 동승` : riding.def.name, riding.speedKmh());
@@ -2383,7 +2404,7 @@ function frame(ts) {
     near = findNear();
     if (mode === 'foot' && near) {
       const key = isTouch ? '✋' : 'E';
-      const verb = near.kind === 'shop' ? '열기' : near.kind === 'car' || near.kind === 'boat' ? '타기' : near.kind === 'deck' ? '🚤 같이 타기' : near.kind === 'tank' ? '수조 보기' : near.kind === 'pre' ? '전시관 보기' : near.kind === 'portal' ? (realmOf() === 'realm2' ? '1세계로 귀환' : (portalUnlocked(save) ? '2세계로 들어가기' : `차원 부품 ${portalProgress(save).owned}/3 · 포탈 보기`)) : '보트 고르기';
+      const verb = near.kind === 'shop' || near.kind === 'shop2' || near.kind === 'shop3' ? '열기' : near.kind === 'dinoFarm' ? '열기' : near.kind === 'car' || near.kind === 'boat' ? '타기' : near.kind === 'deck' ? '🚤 같이 타기' : near.kind === 'tank' ? '수조 보기' : near.kind === 'pre' ? '전시관 보기' : near.kind === 'portal' ? (realmOf() === 'realm2' ? '1세계로 귀환' : (portalUnlocked(save) ? '2세계로 들어가기' : `차원 부품 ${portalProgress(save).owned}/3 · 포탈 보기`)) : near.kind === 'portal3' ? '선사시대 포탈' : near.kind === 'portal3back' ? '2세계로 귀환' : '보트 고르기';
       ui.setPrompt(`${near.name} · ${verb}`, key);
     } else if (!ui.isSheetOpen()) ui.setPrompt(null);
   }
@@ -2412,6 +2433,13 @@ function frame(ts) {
     net.tick(dt);
   }
 
+  // 그림자 맵은 2048 PCFSoft 고화질 그대로 유지하되, 매 프레임 대신 한 프레임 건너 갱신한다
+  // (그림자 패스 드로우 콜·삼각형을 절반으로 → CPU·발열 부담 감소, 1프레임 지연은 눈에 띄지 않는다)
+  if (renderer.shadowMap.enabled) {
+    shadowFrame ^= 1;
+    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = shadowFrame === 0;
+  }
   renderer.render(scene, camera);
   adaptResolution();
 

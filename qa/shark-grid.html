@@ -57,10 +57,24 @@ if (zoom === 'head') {
   center.x = box.min.x + tailLen * 0.5;
   center.y = 0;
   radius = Math.max(tailLen * 0.62, size.y * 0.95);
+} else if (zoom === 'mouth') {
+  // 주둥이 아랫면 입 클로즈업
+  center.x = box.max.x - size.x * 0.115;
+  center.y = box.min.y + size.y * 0.50 + size.y * 0.06;
+  center.y = center.y * 0.55 + (box.min.y + size.y * 0.44) * 0.45;
+  center.y = box.min.y + size.y * 0.47;
+  radius = Math.max(size.x * 0.115, size.y * 0.52);
 }
 
 // 물고기는 +X 가 머리, +Y 가 등, +Z 가 옆면
-const views = zoom ? [
+const views = zoom === 'mouth' ? [
+  { name: '정면 아래', dir: [0.92, -0.36, 0.16], up: [0, 1, 0] },
+  { name: '배쪽 정면(아래)', dir: [0.18, -0.96, 0.20], up: [0, 0, -1] },
+  { name: '아래 3·4', dir: [0.58, -0.68, 0.44], up: [0, 1, 0] },
+  { name: '측면 아래', dir: [0.42, -0.30, 0.86], up: [0, 1, 0] },
+  { name: '반대쪽 아래', dir: [0.58, -0.66, -0.48], up: [0, 1, 0] },
+  { name: '측면', dir: [0.05, 0.05, 1], up: [0, 1, 0] },
+] : zoom ? [
   { name: '측면 side', dir: [0, 0.08, 1], up: [0, 1, 0] },
   { name: '정면 front', dir: [1, 0.10, 0.02], up: [0, 1, 0] },
   { name: '3·4 q34', dir: [0.72, 0.36, 0.62], up: [0, 1, 0] },

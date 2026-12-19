@@ -1,8 +1,9 @@
 // 🏝️ 낚시의 섬 — 오픈월드 지형·바이옴·도로·식생·물·하늘·대기
 // heightAt / fishingBiomeAt / roadInfoAt 은 THREE 없이도 동작한다 (테스트용).
 import * as THREE from '../vendor/three.module.js';
-import { SHOPS, POIS, BIOMES, FISH, FISH_BY_ID, AQUARIUM, PREHISTORIC_BY_ID, PREHISTORIC_TANK, PREHISTORIC_TANK_SCALE, REALM2, REALM2_POIS, REALM3, DINOSAUR_BY_ID } from './config.js';
+import { SHOPS, POIS, BIOMES, FISH, FISH_BY_ID, AQUARIUM, PREHISTORIC_BY_ID, PREHISTORIC_TANK, PREHISTORIC_TANK_SCALE, REALM2, REALM2_POIS, REALM3, DINOSAUR_BY_ID, ISLAND_FARM } from './config.js';
 import { buildFish, buildSkyDome, buildSun, buildClouds, buildBirds, mat } from './models.js';
+import { buildDinoFarm } from './farm.js';
 import {
   buildShop, buildAquariumTank, buildPrehistoricTank, buildCar, buildBoatModel, buildDock,
   buildSignpost, buildLamp, buildVillageProps, buildPortalGate,
@@ -32,6 +33,8 @@ export const SEA_LEVEL = 0;
 export const WORLD_SIZE = 1700;
 export const HALF = WORLD_SIZE / 2;
 const TAU = Math.PI * 2;
+const _tankDir = new THREE.Vector3();
+const _tankPos = new THREE.Vector3();
 
 /* 현재 세계: island | realm2 | realm3 — 지형·물·바이옴 함수가 이 값을 보고 갈아탄다 */
 let activeRealm = 'island';
@@ -637,6 +640,12 @@ export function buildWorld(scene, { quality = 'auto' } = {}) {
   const villageProps = buildVillageProps(heightAt(44, 32), { isMobile });
   root.add(villageProps);
 
+  /* 1세계 선사시대 공룡 농장 — 동쪽 평탄 빈터 (3세계 농장과 같은 save.dinoFarm 공유) */
+  const islandFarm = buildDinoFarm({
+    name: 'islandFarm', x: ISLAND_FARM.x, z: ISLAND_FARM.z, fenceR: ISLAND_FARM.fenceR, heightAt, shadows,
+  });
+  root.add(islandFarm.group);
+
   /* 부두 */
   const docks = [];
   for (const d of DOCK_DEFS) {
@@ -710,6 +719,7 @@ export function buildWorld(scene, { quality = 'auto' } = {}) {
   colliders.push({ x: 42, z: 30, r: 4 });
   colliders.push({ x: 34, z: 62, r: 2.6 });
   colliders.push({ x: REALM2.islandPortal.x, z: REALM2.islandPortal.z, r: 3.4 });
+  for (const c of islandFarm.colliders) colliders.push(c);
   const realm2Colliders = realm2.colliders || [
     { x: REALM2.returnPortal.x, z: REALM2.returnPortal.z, r: 3.4 },
   ];
@@ -798,6 +808,7 @@ export function buildWorld(scene, { quality = 'auto' } = {}) {
     root, skyRoot, scene, sky, sun, clouds, birds, terrain, water, vegetation: vegetation.group, vegInfo: vegetation.info,
     lights: { hemi, dir, fill },
     shops: shopGroups, tank, preTank, tankPos, prePos, docks, carGroup, boatGroups, colliders, minimap, levelSign,
+    islandFarm, islandFarmPos: { x: ISLAND_FARM.x, z: ISLAND_FARM.z }, islandFarmR: ISLAND_FARM.fenceR,
     realm2, minimapRealm2, portalGate, realm3, minimapRealm3, realm: 'island',
     shadows, atmo,
     setPortalActive(on) { if (portalGate.userData.setActive) portalGate.userData.setActive(!!on); },
@@ -840,17 +851,21 @@ export function buildWorld(scene, { quality = 'auto' } = {}) {
       if (root.visible) {
         water.material.uniforms.uTime.value = t;
         if (vegetation.update) vegetation.update(t, dt, playerPos);
-        // 수조·소품은 가까울 때만 갱신한다 (멀리 있으면 프레임을 아낀다)
+        // 수조·소품은 가까울 때만 갱신·렌더한다 (멀리 있는 수조 안 물고기는 그리지 않아 draw call을 아낀다)
         if (playerPos) {
           const dTank = Math.hypot(playerPos.x - tankPos.x, playerPos.z - tankPos.z);
-          if (dTank < 70) tank.update(dt, t);
+          tank.inner.visible = dTank < 85;
+          if (dTank < 85) tank.update(dt, t);
           const dPre = Math.hypot(playerPos.x - prePos.x, playerPos.z - prePos.z);
-          if (dPre < 95) preTank.update(dt, t);
+          preTank.inner.visible = dPre < 160;
+          if (dPre < 160) preTank.update(dt, t);
           if (dTank < 90) schools.update(t, playerPos);
         } else {
           tank.update(dt, t);
           preTank.update(dt, t);
         }
+        // 1세계 공룡 농장 — 거리·시야 컬링과 지연 생성을 farm 모듈이 맡는다
+        islandFarm.update(t, dt, playerPos);
         if (villageProps.userData.update) villageProps.userData.update(t);
         if (portalGate.userData.update) portalGate.userData.update(t);
       } else if (realm2.group.visible) {
@@ -1324,23 +1339,49 @@ function bushGeometry() {
   return mergeGeos(items);
 }
 
-function makeInstanced(geo, material, list, transform, { shadows = false, colorFn = null, phase = 0 } = {}) {
-  const mesh = new THREE.InstancedMesh(geo, material, Math.max(1, list.length));
-  const dummy = new THREE.Object3D();
-  const c = new THREE.Color();
-  list.forEach((it, i) => {
-    transform(it, dummy);
-    dummy.updateMatrix();
-    mesh.setMatrixAt(i, dummy.matrix);
-    if (colorFn) { colorFn(it, c); if (mesh.setColorAt) mesh.setColorAt(i, c); }
-  });
-  mesh.instanceMatrix.needsUpdate = true;
-  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-  mesh.count = list.length;
-  mesh.castShadow = shadows;
-  mesh.receiveShadow = false;
-  mesh.frustumCulled = false;
-  return mesh;
+function makeInstanced(geo, material, list, transform, { shadows = false, colorFn = null, chunk = 0, cullDist = 0 } = {}) {
+  const build = (items) => {
+    const mesh = new THREE.InstancedMesh(geo, material, Math.max(1, items.length));
+    const dummy = new THREE.Object3D();
+    const c = new THREE.Color();
+    items.forEach((it, i) => {
+      transform(it, dummy);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+      if (colorFn) { colorFn(it, c); if (mesh.setColorAt) mesh.setColorAt(i, c); }
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    mesh.count = items.length;
+    mesh.castShadow = shadows;
+    mesh.receiveShadow = false;
+    mesh.frustumCulled = false;
+    if (cullDist) {
+      // 멀리서 잘 안 보이는 작은 식생 — 플레이어와의 거리에 따라 숨겨 정점 처리량을 아낀다
+      mesh.frustumCulled = true;
+      mesh.computeBoundingSphere();
+      mesh.userData.cullDist = cullDist;
+    }
+    return mesh;
+  };
+  // 큰 목록은 지형 구역(청크)별로 나눠 InstancedMesh를 만든다 → 시야(프러스텀)·그림자 카메라 밖 청크는
+  // 통째로 건너뛰어 정점 처리량을 크게 줄인다 (화질·배치는 그대로).
+  if (!chunk || list.length < 48) return build(list);
+  const cells = new Map();
+  for (const it of list) {
+    const key = Math.floor(it.x / chunk) + ',' + Math.floor(it.z / chunk);
+    let arr = cells.get(key);
+    if (!arr) { arr = []; cells.set(key, arr); }
+    arr.push(it);
+  }
+  const grp = new THREE.Group();
+  for (const items of cells.values()) {
+    const mesh = build(items);
+    mesh.frustumCulled = true;
+    mesh.computeBoundingSphere();
+    grp.add(mesh);
+  }
+  return grp;
 }
 
 function buildVegetation({ shadows, isTouchLike = false }) {
@@ -1366,6 +1407,7 @@ function buildVegetation({ shadows, isTouchLike = false }) {
     if (Math.hypot(x - 42, z - 44) < 58) return true;
     if (Math.hypot(x - 112, z - 40) < 16) return true;
     if (Math.hypot(x - 148, z - 104) < 34) return true;
+    if (Math.hypot(x - ISLAND_FARM.x, z - ISLAND_FARM.z) < ISLAND_FARM.fenceR + 10) return true;
     if (roadDistFast(x, z) < ROAD_WIDTH / 2 + 4) return true;
     return false;
   };
@@ -1391,9 +1433,9 @@ function buildVegetation({ shadows, isTouchLike = false }) {
     d.position.set(it.x, it.h - 0.2, it.z);
     d.rotation.set(0, it.rot, 0);
     d.scale.setScalar(it.s);
-  };  group.add(makeInstanced(pineGeo, treeMat, pines, scaleTree, { shadows, colorFn: (it, c) => c.setScalar(it.tint) }));
-  group.add(makeInstanced(broadGeo, treeMat, broad, scaleTree, { shadows, colorFn: (it, c) => c.setScalar(it.tint) }));
-  group.add(makeInstanced(palmGeo, treeMat, palms, scaleTree, { shadows, colorFn: (it, c) => c.setScalar(it.tint) }));
+  };  group.add(makeInstanced(pineGeo, treeMat, pines, scaleTree, { shadows, chunk: 170, colorFn: (it, c) => c.setScalar(it.tint) }));
+  group.add(makeInstanced(broadGeo, treeMat, broad, scaleTree, { shadows, chunk: 170, colorFn: (it, c) => c.setScalar(it.tint) }));
+  group.add(makeInstanced(palmGeo, treeMat, palms, scaleTree, { shadows, chunk: 170, colorFn: (it, c) => c.setScalar(it.tint) }));
 
   // 덤불
   const bushes = [];
@@ -1406,7 +1448,7 @@ function buildVegetation({ shadows, isTouchLike = false }) {
   }
   group.add(makeInstanced(bushGeo, treeMat, bushes, (it, d) => {
     d.position.set(it.x, it.h - 0.1, it.z); d.rotation.set(0, it.rot, 0); d.scale.setScalar(it.s);
-  }, { shadows, colorFn: (it, c) => c.setScalar(it.tint) }));
+  }, { shadows, chunk: 170, cullDist: 120, colorFn: (it, c) => c.setScalar(it.tint) }));
 
   // 바위
   const rocks = [];
@@ -1421,7 +1463,7 @@ function buildVegetation({ shadows, isTouchLike = false }) {
   group.add(makeInstanced(rockGeo, rockMat, rocks, (it, d) => {
     d.position.set(it.x, it.h + (it.s * 0.25), it.z); d.rotation.set(rand() * 0.3, it.rot, rand() * 0.3);
     d.scale.set(it.s * 1.5, it.s * 1.0, it.s * 1.4);
-  }, { shadows, colorFn: (it, c) => c.setScalar(it.tint) }));
+  }, { shadows, chunk: 170, cullDist: 145, colorFn: (it, c) => c.setScalar(it.tint) }));
 
   // 갈대 — 작고 촘촘하게 (늪·강가)
   const reeds = [];
@@ -1460,7 +1502,7 @@ function buildVegetation({ shadows, isTouchLike = false }) {
   const reedWind = addWind(reedMat, 0.12);
   group.add(makeInstanced(reedGeo, reedMat, reeds, (it, d) => {
     d.position.set(it.x, it.h, it.z); d.rotation.set(0, it.rot, 0); d.scale.set(it.s, it.s * 1.35, it.s);
-  }));
+  }, { chunk: 150, cullDist: 125 }));
 
   // 수련잎
   const lilies = [];
@@ -1516,7 +1558,7 @@ function buildVegetation({ shadows, isTouchLike = false }) {
     group.add(makeInstanced(cg, coralMat, set, (it, d) => {
       d.position.set(it.x, it.h, it.z); d.rotation.set(0, it.rot, 0);
       d.scale.set(it.s * 1.1, it.s * 1.5, it.s * 1.1);
-    }, { colorFn: (it, c) => c.copy(coralColors[it.c]) }));
+    }, { chunk: 170, cullDist: 135, colorFn: (it, c) => c.copy(coralColors[it.c]) }));
   }
 
   // 해초 (얕은 바다·호수 바닥)
@@ -1534,7 +1576,7 @@ function buildVegetation({ shadows, isTouchLike = false }) {
   addWind(weedMat, 0.09);
   group.add(makeInstanced(weedGeo, weedMat, weeds, (it, d) => {
     d.position.set(it.x, it.h, it.z); d.rotation.set(0, it.rot, 0); d.scale.set(it.s, it.s * 1.6, it.s);
-  }));
+  }, { chunk: 170, cullDist: 115 }));
 
   // 해변 조개·자갈
   const shells = [];
@@ -1548,8 +1590,10 @@ function buildVegetation({ shadows, isTouchLike = false }) {
   const shellMat = new THREE.MeshStandardMaterial({ color: 0xf0e6d4, roughness: 0.6 });
   group.add(makeInstanced(shellGeo, shellMat, shells, (it, d) => {
     d.position.set(it.x, it.h + 0.02, it.z); d.rotation.set(0, it.rot, 0); d.scale.set(it.s, it.s, it.s * 1.3);
-  }, { colorFn: (it, c) => c.setScalar(it.tint) }));
+  }, { chunk: 170, cullDist: 65, colorFn: (it, c) => c.setScalar(it.tint) }));
 
+  const cullables = [];
+  group.traverse((o) => { if (o.isMesh && o.userData.cullDist) cullables.push(o); });
   return {
     group,
     info: {
@@ -1559,6 +1603,16 @@ function buildVegetation({ shadows, isTouchLike = false }) {
     count: trees.length,
     update(t, dt, playerPos) {
       if (reedWind.shader) reedWind.shader.uniforms.uTime.value = t;
+      // 작은 식생(덤불·바위·갈대·산호·해초·조개)은 일정 거리 밖에서 숨긴다 (청크 단위)
+      if (playerPos && cullables.length) {
+        for (const m of cullables) {
+          const c = m.boundingSphere ? m.boundingSphere.center : null;
+          if (!c) continue;
+          const d = Math.hypot(playerPos.x - c.x, playerPos.z - c.z);
+          const vis = d < m.userData.cullDist + (m.boundingSphere.radius || 0) * 0.5;
+          if (m.visible !== vis) m.visible = vis;
+        }
+      }
     },
   };
 }
@@ -1646,6 +1700,7 @@ function buildFishSchools(docks) {
 export function placeNameAt(x, z) {
   if (activeRealm === 'realm2') return realm2PlaceNameAt(x, z);
   if (activeRealm === 'realm3') return realm3PlaceNameAt(x, z);
+  if (Math.hypot(x - ISLAND_FARM.x, z - ISLAND_FARM.z) < ISLAND_FARM.fenceR + 18) return '공룡 농장';
   let best = null, bd = 170;
   for (const p of POIS) {
     const d = Math.hypot(x - p.x, z - p.z);
@@ -1732,6 +1787,16 @@ export function buildMinimapCanvas(size = 200, realm = 'island') {
       });
       ctx.stroke();
     }
+  }
+  // 1세계 공룡 농장 울타리 표시
+  {
+    const [fx, fy] = toPx(ISLAND_FARM.x, ISLAND_FARM.z);
+    const fr = Math.max(4, (ISLAND_FARM.fenceR / WORLD_SIZE) * size);
+    ctx.strokeStyle = 'rgba(255,208,130,0.92)';
+    ctx.lineWidth = Math.max(1.4, size / 140);
+    ctx.beginPath(); ctx.arc(fx, fy, fr, 0, TAU); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,196,110,0.28)';
+    ctx.beginPath(); ctx.arc(fx, fy, fr, 0, TAU); ctx.fill();
   }
   return cv;
 }
@@ -1927,7 +1992,7 @@ function makeTankManager(tank, opts) {
         }
         if (fd.state === 'seek' && fd.target) {
           const target = fd.target.mesh.position;
-          const dir = target.clone().sub(it.group.position);
+          const dir = _tankDir.copy(target).sub(it.group.position);
           const dist = dir.length();
           if (dist < eatRadius || !fd.target.mesh.parent) {
             // 냠 — 알갱이가 사라지고 반짝
@@ -1960,7 +2025,7 @@ function makeTankManager(tank, opts) {
         }
         // 유영 위치로 부드럽게
         if (fd.state === 'seek') {
-          it.group.position.lerp(new THREE.Vector3(x, y, z), Math.min(1, dt * 2));
+          it.group.position.lerp(_tankPos.set(x, y, z), Math.min(1, dt * 2));
         } else {
           it.group.position.set(x, y, z);
         }

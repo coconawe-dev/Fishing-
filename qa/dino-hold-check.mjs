@@ -44,7 +44,7 @@ const held = await p.evaluate(async () => {
   }
   return out;
 });
-const badHold = held.filter((h) => h.kind !== 'dino' || h.modelKind !== 'dino' || h.meshes < 20 || h.vcol < 5 || h.fishFallback || !h.holding || !h.anim || h.maxDim < 0.35 || h.maxDim > 0.95);
+const badHold = held.filter((h) => h.kind !== 'dino' || h.modelKind !== 'dino' || h.meshes < 10 || h.vcol < 5 || h.fishFallback || !h.holding || !h.anim || h.maxDim < 0.35 || h.maxDim > 0.95);
 check(held.length === 34, `공룡 ${held.length}종 들기 확인`);
 check(badHold.length === 0, `34종 모두 해당 공룡 모델(물고기 폴백 아님)·두 손 크기 ${badHold.slice(0, 4).map((x) => x.id).join(',')}`);
 console.log('[hold]', JSON.stringify(held.map((h) => `${h.id}:${h.dinoKind}:${h.meshes}:${h.maxDim.toFixed(2)}`)));

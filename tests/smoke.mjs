@@ -17,7 +17,7 @@ import {
   equippedParts, rodCapacity, canHandle, rarityWeights, catchValue, fightDifficulty,
   biomeOf, formatGold,
   PORTAL_PARTS, PORTAL_PART_BY_ID, PORTAL_NEED, PORTAL_DROP, REALM2, REALM2_POIS, REALM3, REALM3_POIS, REALM3_SHOPS, SPECIAL_CHANCE,
-  DINOSAURS, DINOSAUR_BY_ID, dinosaurOf, TRAPS, TRAP_BY_ID, trapOf, DINO_FARM, isFlyerDino, REALM2_BIOME_IDS as R2_BIOME_LIST,
+  DINOSAURS, DINOSAUR_BY_ID, dinosaurOf, TRAPS, TRAP_BY_ID, trapOf, DINO_FARM, isFlyerDino, REALM2_BIOME_IDS as R2_BIOME_LIST, ISLAND_FARM,
 } from '../src/config.js';
 import {
   PHASE, mulberry32, defaultSave, normalizeSave, loadSave, writeSave, clearSave,
@@ -370,7 +370,8 @@ for (const d of DINOSAURS) {
   const g = buildDino(d);
   let meshCount = 0;
   g.traverse((o) => { if (o.isMesh) meshCount++; });
-  check(g.isObject3D && meshCount >= 20, `${d.id}: 3D 공룡 모델 파츠 ${meshCount}개`);
+  // 파츠 병합 최적화 뒤에도 뼈대별 메시(몸통·다리·꼬리·머리 등)가 충분히 남아 있는지 확인한다
+  check(g.isObject3D && meshCount >= 12, `${d.id}: 3D 공룡 모델 파츠 ${meshCount}개`);
   check(typeof g.userData.update === 'function', `${d.id}: 걷기·날갯짓 애니메이션 있음`);
 }
 check(DINOSAUR_BY_ID.tyrannosaurus.requiredTrap === 4 && DINOSAUR_BY_ID.spinosaurus.requiredTrap === 4, '티라노·스피노는 4등급 덫 전용');
@@ -772,6 +773,30 @@ check(Math.abs(travelSave.pos.x - 408) < 1 && Math.abs(travelSave.pos.z - 143) <
 check(travelSave.visited.includes('coral'), '방문 기록');
 check(!travelToPOI(travelSave, 'bogus').ok, '없는 지점 거절');
 check(POIS.length >= 6, '빠른 이동 지점 6곳');
+// 1세계 선사시대 공룡 농장 — 빠른 이동·입구 앞·안전한 평지
+{
+  const fp = POIS.find((p) => p.id === 'islandfarm');
+  check(!!fp && fp.name.includes('공룡 농장'), '지도에 1세계 공룡 농장 빠른 이동');
+  check(Math.hypot(fp.x - (ISLAND_FARM.x + ISLAND_FARM.fenceR + 5), fp.z - ISLAND_FARM.z) < 0.01, '1세계 공룡 농장 빠른 이동은 동쪽 입구 앞');
+  check(heightAt(fp.x, fp.z) > 1 && heightAt(ISLAND_FARM.x, ISLAND_FARM.z) > 1, '1세계 공룡 농장과 입구는 물 밖 평지');
+  const trFarm = travelToPOI(travelSave, 'islandfarm');
+  check(trFarm.ok && Math.abs(trFarm.poi.x - fp.x) < 0.01, '1세계 공룡 농장 빠른 이동 동작');
+  let farmSafe = true, hmin = Infinity, hmax = -Infinity;
+  for (let a = 0; a < 24; a++) for (const rr of [0, 0.5, 1]) {
+    const px = ISLAND_FARM.x + Math.cos((a / 24) * Math.PI * 2) * ISLAND_FARM.fenceR * rr;
+    const pz = ISLAND_FARM.z + Math.sin((a / 24) * Math.PI * 2) * ISLAND_FARM.fenceR * rr;
+    const hh = heightAt(px, pz);
+    hmin = Math.min(hmin, hh); hmax = Math.max(hmax, hh);
+    if (hh < 0.6) farmSafe = false;
+  }
+  check(farmSafe && hmax - hmin < 5, `1세계 공룡 농장 부지 평탄·육지 (높이 ${hmin.toFixed(1)}~${hmax.toFixed(1)})`);
+  // 다른 시설·도로와 겹치지 않는다
+  const clash = SHOPS.filter((sh) => Math.hypot(sh.x - ISLAND_FARM.x, sh.z - ISLAND_FARM.z) < ISLAND_FARM.fenceR + 14);
+  check(clash.length === 0, `1세계 공룡 농장이 상점·시설과 겹치지 않음 (${clash.map((c) => c.id).join(',') || '없음'})`);
+  let onRoad = false;
+  for (let a = 0; a < 64; a++) { const px = ISLAND_FARM.x + Math.cos(a / 64 * Math.PI * 2) * ISLAND_FARM.fenceR, pz = ISLAND_FARM.z + Math.sin(a / 64 * Math.PI * 2) * ISLAND_FARM.fenceR; if (isOnRoad(px, pz, 1.5)) onRoad = true; }
+  check(!onRoad, '1세계 공룡 농장 울타리가 도로를 가로지르지 않음');
+}
 
 /* ────────────────── 11. 월드 지형·바이옴 ────────────────── */
 check(heightAt(30, 46) > 5, '마을은 육지');
@@ -835,7 +860,8 @@ check(fishDisplayScale(100, FISH[0]) > 0, '물고기 표시 크기');
     let meshes = 0, vcol = 0;
     held.traverse((o) => { if (o.isMesh) { meshes++; if (o.material && o.material.vertexColors) vcol++; } });
     check(hv.holding && hv.kind === 'dino' && held.userData.kind === 'dino' && held.userData.dinoKind === d.dinoKind, `${d.id}: 들기 모델이 해당 공룡 모델`);
-    check(meshes >= 20 && vcol >= 10, `${d.id}: 들기 공룡 파츠 ${meshes}개(스킨 정점색 ${vcol})`);
+    // 파츠 병합 최적화 뒤에도 뼈대별 정점색 스킨 메시가 충분히 남아 있는지 확인한다
+    check(meshes >= 12 && vcol >= 8, `${d.id}: 들기 공룡 파츠 ${meshes}개(스킨 정점색 ${vcol})`);
     check(!held.userData.swimSpeed && held.userData.fishId === d.id, `${d.id}: 물고기 폴백(가오리·악어) 모델이 아님`);
     // 두 손에 들어오는 미니어처 크기 — 화면을 다 가리지 않는다
     hv.update(0.2, 1.3);

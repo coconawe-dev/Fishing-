@@ -777,6 +777,10 @@ export const SHOPS = [
 ];
 export const SHOP_BY_ID = Object.fromEntries(SHOPS.map((s) => [s.id, s]));
 
+// 1세계 선사시대 공룡 농장 — 아쿠아리움·선사시대 수조·상점·도로·호수/강/늪과 겹치지 않는 동쪽 평탄 빈터
+// (3세계 농장과 같은 save.dinoFarm 목록을 공유한다)·입구는 동쪽(+x) 순환도로 쪽
+export const ISLAND_FARM = { x: 270, z: 10, fenceR: 44, capacity: 34, decayPerHour: 6, growthPerHour: 1.5 };
+
 // 빠른 이동 지점 (지도에서 선택)
 export const POIS = [
   { id: 'village', name: '섬 마을', icon: '🏘️', x: 30, z: 46, yaw: Math.PI },
@@ -787,6 +791,8 @@ export const POIS = [
   { id: 'harbor', name: '보트 선착장', icon: '⛵', x: 166, z: 330, yaw: Math.PI },
   { id: 'fossil', name: '화석 교환소', icon: '🦴', x: 84, z: 104, yaw: 0.8 },
   { id: 'prehistoric', name: '선사시대 수조', icon: '🦕', x: 122, z: 84, yaw: 0.75 },
+  // 1세계 선사시대 공룡 농장 — 동쪽 해안 순환도로 안쪽 넓고 평탄한 빈터, 입구 동쪽 앞
+  { id: 'islandfarm', name: '공룡 농장', icon: '🦖', x: ISLAND_FARM.x + ISLAND_FARM.fenceR + 5, z: ISLAND_FARM.z, yaw: Math.PI / 2 },
 ];
 export const POI_BY_ID = Object.fromEntries(POIS.map((p) => [p.id, p]));
 export const SPAWN = { x: 30, z: 52, yaw: Math.PI };

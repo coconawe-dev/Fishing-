@@ -243,11 +243,16 @@ export class UI {
   setHealth(hp, max, show) {
     const el = this.el;
     if (!el.hpWrap) return;
+    // 매 프레임 호출되므로 값이 그대로면 DOM을 건드리지 않는다 (변경 감지)
+    const pct = Math.round(Math.max(0, Math.min(100, (hp / Math.max(1, max)) * 100)));
+    const txt = `${Math.max(0, Math.ceil(hp))}/${Math.round(max)}`;
+    const low = pct <= 30;
+    if (this.last.hpShow === show && this.last.hpPct === pct && this.last.hpTxt === txt && this.last.hpLow === low) return;
+    this.last.hpShow = show; this.last.hpPct = pct; this.last.hpTxt = txt; this.last.hpLow = low;
     el.hpWrap.classList.toggle('hidden', !show);
-    const pct = Math.max(0, Math.min(100, (hp / Math.max(1, max)) * 100));
-    if (el.hpFill) el.hpFill.style.width = `${pct.toFixed(0)}%`;
-    if (el.hpText) el.hpText.textContent = `${Math.max(0, Math.ceil(hp))}/${Math.round(max)}`;
-    el.hpWrap.classList.toggle('low', pct <= 30);
+    if (el.hpFill) el.hpFill.style.width = `${pct}%`;
+    if (el.hpText) el.hpText.textContent = txt;
+    el.hpWrap.classList.toggle('low', low);
   }
   hurtFlash() {
     const el = this.el.hurtFlash;
@@ -331,6 +336,10 @@ export class UI {
   }
 
   setPlace(name, biomeId = null, score = null, peers = 0) {
+    // 0.25초마다 호출 — 값이 바뀔 때만 DOM을 쓴다
+    const sig = `${name}|${biomeId || ''}|${score}|${peers}`;
+    if (this.last.placeSig === sig) return;
+    this.last.placeSig = sig;
     this.el.placeName.textContent = name;
     if (biomeId && BIOMES[biomeId]) {
       const b = BIOMES[biomeId];
@@ -373,6 +382,9 @@ export class UI {
   }
 
   setPrompt(text, key = 'E') {
+    const sig = text ? `${key}|${text}` : '';
+    if (this.last.promptSig === sig) return;
+    this.last.promptSig = sig;
     if (!text) { this.el.prompt.classList.add('hidden'); return; }
     this.el.prompt.classList.remove('hidden');
     this.el.promptKey.textContent = key;
@@ -390,8 +402,11 @@ export class UI {
   }
 
   setVehicle(name, speedKmh) {
+    const speed = Math.round(speedKmh);
+    if (this.last.vehName === name && this.last.vehSpeed === speed) return;
+    this.last.vehName = name; this.last.vehSpeed = speed;
     this.el.vehicleName.textContent = name;
-    this.el.vehicleSpeed.textContent = `${Math.round(speedKmh)} km/h`;
+    this.el.vehicleSpeed.textContent = `${speed} km/h`;
   }
 
   /* ── 낚시 단계 ── */
