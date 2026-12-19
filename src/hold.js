@@ -1,6 +1,8 @@
 // 🐟 1인칭 '물고기 들기' 연출 — 장갑 낀 두 손으로 물고기를 들고, 살아 있는 듯 파닥인다.
+// 공룡 6종을 들 때는 물고기 폴백(가오리·악어·플레시오)이 아니라 그 공룡의 3D 모델을 손에 들어오게 줄여 든다.
 import * as THREE from '../vendor/three.module.js';
-import { buildFish } from './models.js';
+import { buildHeldCreature, isDinoDef } from './models.js';
+import { isFlyerDino } from './config.js';
 
 const GLOVE_COLOR = 0x2c4a55;
 const SKIN_COLOR = 0xc79a6b;
@@ -103,31 +105,45 @@ export class FishHoldView {
     if (def.maxCm <= 40) s = 0.42 + t * 0.18;    // 작은 어종도 손에 꽉 차게
     if (this.big) s = 0.5 + t * 0.35;            // 대어는 두 손 가득 묵직하게
 
-    const g = buildFish(def, { hiRes: true });
+    const dino = isDinoDef(def);
+    const flyer = isFlyerDino(def);
+    const g = buildHeldCreature(def, { hiRes: true });
     // 꽃게는 옆모습보다 등을 보이게 들고, 두 손에 들어오게 조금 작게 잡는다
-    this.kind = (def.model && def.model.kind) || 'fish';
-    if (this.kind === 'crab') {
+    this.kind = dino ? 'dino' : ((def.model && def.model.kind) || 'fish');
+    let spread;
+    if (dino) {
+      // 공룡은 최대 크기 1 로 정규화된 모델 — 거대한 종도 두 손 위 미니어처처럼 작게 든다
+      s = 0.48 + t * 0.18;
+      if (flyer) s *= 1.18;   // 날개를 편 익룡은 두 손 위에서 날개폭이 살짝 크게 보이도록
+      else s *= 0.9 + Math.min(0.16, Math.max(0, ((def.scale || 1.5) - 1.25) * 0.14));
+      this.baseYaw = flyer ? -0.42 : Math.PI;   // 네·두 발 공룡은 옆모습(머리 왼쪽), 익룡은 날개를 펼친 정면
+      this.basePitch = 0;
+      this.baseRoll = flyer ? 0.04 : -0.05;
+      const bodyW = (g.userData.size ? g.userData.size.z : 0.25) * s;
+      spread = flyer ? 0.10 : Math.min(0.24, Math.max(0.10, 0.085 + bodyW * 0.5));
+    } else if (this.kind === 'crab') {
       s *= 0.70;
       this.baseYaw = -Math.PI * 0.36;
       this.basePitch = 0;
       this.baseRoll = 0;
+      spread = 0.11 + Math.min(0.14, t * 0.14) + (this.big ? 0.05 : 0);
     } else {
       this.baseYaw = Math.PI;
       this.basePitch = 0;
       this.baseRoll = -0.08;
+      spread = 0.11 + Math.min(0.14, t * 0.14) + (this.big ? 0.05 : 0);
     }
     g.scale.setScalar(s);
     // 옆면이 보이게, 머리는 왼쪽으로 살짝 위로
     g.rotation.set(this.basePitch, this.baseYaw, this.baseRoll);
     // 꽃게는 갑각 윗면이 보이도록 손목을 살짝 기울인다
-    this.fishPivot.rotation.x = this.kind === 'crab' ? 0.40 : 0;
+    this.fishPivot.rotation.x = this.kind === 'crab' ? 0.40 : (dino ? 0.06 : 0);
     this.fishPivot.add(g);
     this.fish = g;
-    this.flap = this.kind === 'crab' ? 0.35 : (this.big ? 0.62 : 1);
+    this.flap = this.kind === 'crab' ? 0.35 : (dino ? 0.30 : (this.big ? 0.62 : 1));
     // 꽃게는 납작해서 화면 아래로 가라앉는다 → 들고 있는 위치를 조금 올린다
-    this.baseLift = this.kind === 'crab' ? 0.30 : (this.big ? 0.0 : -0.01);
+    this.baseLift = this.kind === 'crab' ? 0.30 : (dino ? -0.02 : (this.big ? 0.0 : -0.01));
 
-    const spread = 0.11 + Math.min(0.14, t * 0.14) + (this.big ? 0.05 : 0);
     this.setHolds(spread);
     this.fishPivot.position.set(0, this.baseLift, 0);
     this.group.position.copy(this.basePos);

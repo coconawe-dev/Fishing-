@@ -1,7 +1,7 @@
 // 🦕 3세계 — 선사시대 세계: 태고의 호수 · 붉은 협곡 · 베이스캠프 · 공룡 · 덫
 // 지형 함수(realm3HeightAt / realm3BiomeAt)는 THREE 없이도 동작한다 (테스트용).
 import * as THREE from '../vendor/three.module.js';
-import { REALM3, BIOMES, DINOSAURS, DINOSAUR_BY_ID, DINO_FARM } from './config.js';
+import { REALM3, BIOMES, DINOSAURS, DINOSAUR_BY_ID, DINO_FARM, isFlyerDino } from './config.js';
 import { buildPortalGate, buildAvatar, buildSignpost } from './props.js';
 import { buildDino } from './models.js';
 import { groundDetail, glowTexture } from './textures.js';
@@ -558,7 +558,7 @@ export function buildRealm3({ shadows = true, isTouchLike = false } = {}) {
         model.position.set(x, realm3HeightAt(x, z) + 0.05, z);
         model.rotation.y = a + Math.PI;
         farmGroup.add(model);
-        const flying = def.dinoKind === 'ptero';
+        const flying = isFlyerDino(def);
         farmDinos.set('f' + (++farmSeq), {
           id: 'f' + farmSeq, def, group: model, x, z, hx: x, hz: z,
           tx: x + (Math.random() - 0.5) * 6, tz: z + (Math.random() - 0.5) * 6,
@@ -572,7 +572,7 @@ export function buildRealm3({ shadows = true, isTouchLike = false } = {}) {
       if (!def) return null;
       const model = buildDino(def);
       const gy = realm3HeightAt(x, z);
-      const flying = def.dinoKind === 'ptero';
+      const flying = isFlyerDino(def);
       model.position.set(x, gy + (flying ? 9 : 0.05), z);
       model.scale.setScalar(def.scale || 1);
       dinoGroup.add(model);

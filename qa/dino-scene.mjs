@@ -30,14 +30,16 @@ await p.evaluate(async () => {
 await p.evaluate(() => window.fishing.goRealm('realm3', { silent: true }));
 await p.waitForTimeout(1500);
 
-const info = await p.evaluate(() => {
+const info = await p.evaluate(async () => {
   const f = window.fishing;
   const r3 = f.world.realm3;
   r3.clearDinos();
   const p0 = f.player.pos;
-  const ids = ['velociraptor', 'triceratops', 'pteranodon', 'brachiosaurus', 'tyrannosaurus', 'spinosaurus'];
+  const C = await import('/src/config.js');
+  const ids = C.DINOSAURS.map((d) => d.id);
   const out = [];
   ids.forEach((id, i) => {
+    const gy = f.player.pos.y;
     const x = p0.x + 4 + i * 4, z = p0.z - 5;
     const did = r3.spawnDino(id, x, z);
     const d = r3.dinos.get(did);

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 
 const OUT = `/workspace/render-local/live${Date.now()}`;
 fs.mkdirSync(OUT, { recursive: true });
-const URL = 'https://coconawe-dev.github.io/Fishing-/?v=20';
+const URL = 'https://coconawe-dev.github.io/Fishing-/?v=21';
 const b = await chromium.launch({ args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-dev-shm-usage'] });
 const p = await b.newPage({ viewport: { width: 1100, height: 720 } });
 const errs = [];
@@ -55,7 +55,7 @@ const dinos = await p.evaluate(async () => {
   return out;
 });
 console.log('[dinos]', JSON.stringify(dinos));
-check(dinos.length === 6 && dinos.every((d) => d.meshes > 30 && d.anim), '공룡 6종 모델·애니메이션 라이브 로드');
+check(dinos.length === 34 && dinos.every((d) => d.meshes > 30 && d.anim), `공룡 ${dinos.length}종 모델·애니메이션 라이브 로드`);
 
 // 샘플보기 문구 정규화 (따옴표·공백 무시)
 const sample = await p.evaluate(() => {

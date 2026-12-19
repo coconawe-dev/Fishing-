@@ -295,7 +295,7 @@ ui.hideCatch();
 /* ── 도감 ── */
 ui.renderCodex(ctx);
 check($('#sheet-title').textContent.includes('도감'), '도감 제목');
-check($('#sheet-body').textContent.includes('126'), '도감 전체 종 수(물고기 109 + 선사시대 11 + 공룡 6)');
+check($('#sheet-body').textContent.includes('154'), '도감 전체 종 수(물고기 109 + 선사시대 11 + 공룡 34)');
 check($('#sheet-body').textContent.includes('악어'), '도감 악어');
 check($('#sheet-body').textContent.includes('고기 미끼'), '악어 특별 조건 안내');
 check($('#sheet-body').textContent.includes('먼바다'), '도감 먼바다 섹션');

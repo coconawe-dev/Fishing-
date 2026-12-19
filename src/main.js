@@ -6,7 +6,7 @@ import {
   FOSSILS, PREHISTORIC, PREHISTORIC_TANK, FOSSIL_BY_ID, prehistoricOf, aquariumLevelDef,
   REALM2, REALM2_POIS, PORTAL_PARTS, PORTAL_PART_BY_ID, PORTAL_NEED, POIS_OF_REALM,
   REALM3, REALM3_POIS, REALM3_SHOPS, SHOP3_BY_ID,
-  TRAPS, TRAP_BY_ID, trapOf, DINOSAURS, DINOSAUR_BY_ID, dinosaurOf, DINO_FARM,
+  TRAPS, TRAP_BY_ID, trapOf, DINOSAURS, DINOSAUR_BY_ID, dinosaurOf, DINO_FARM, isFlyerDino,
 } from './config.js';
 import {
   loadSave, writeSave, clearSave, defaultSave, PHASE, FishingSession,
@@ -30,7 +30,7 @@ import { Vehicle } from './vehicles.js';
 import { Net, MemoryHub } from './net.js';
 import { UI } from './ui.js';
 import { Sfx } from './audio.js';
-import { buildFish, buildFossil } from './models.js';
+import { buildFossil, buildHeldCreature, isDinoDef } from './models.js';
 import { buildAvatar, buildNameTag, buildCar, buildBoatModel, buildRodProp, poseAvatar, buildFirstPersonBody, buildPortalPart } from './props.js';
 import { RodView, makeLine, updateLine, buildBobberView, rodColorOf } from './rod.js';
 import { FishHoldView } from './hold.js';
@@ -926,8 +926,8 @@ function openPortalSheet() {
 
 function showFishJump(def, cm) {
   if (fishShow) { scene.remove(fishShow.group); fishShow = null; }
-  const g = buildFish(def);
-  const s = Math.min(2.4, Math.max(0.7, cm / Math.max(20, def.maxCm) * 1.8));
+  const g = buildHeldCreature(def);
+  const s = (Math.min(2.4, Math.max(0.7, cm / Math.max(20, def.maxCm) * 1.8))) * (isDinoDef(def) ? 1.6 : 1);
   g.scale.setScalar(s);
   g.position.copy(bobber.position);
   g.rotation.y = player ? player.yaw + Math.PI : 0;
@@ -1112,6 +1112,15 @@ function closeCatch() {
 }
 
 /* ────────────────────────────── 물고기 들기 ────────────────────────────── */
+// 다른 사람·3인칭·디버그에 보여 주는 '손에 든 모델' — 공룡이면 그 공룡 모델을 알맞은 크기·방향으로
+function heldCreatureModel(def, factor = 1) {
+  const g = buildHeldCreature(def);
+  const dino = isDinoDef(def);
+  g.scale.setScalar((dino ? 0.6 : 0.42) * factor);
+  g.rotation.y = isFlyerDino(def) ? 0.65 : Math.PI / 2;
+  return g;
+}
+
 function showHeldFish(def, cm, { bar = false } = {}) {
   if (!hold || !def) return;
   hold.show(def, cm);
@@ -1922,12 +1931,7 @@ function updateRemotes(dt) {
       r.holdShown = r.holdId;
       while (r.heldGroup.children.length) r.heldGroup.remove(r.heldGroup.children[0]);
       const def = r.holdId ? fishOf(r.holdId) : null;
-      if (def) {
-        const g = buildFish(def);
-        g.scale.setScalar(0.42);
-        g.rotation.y = Math.PI / 2;
-        r.heldGroup.add(g);
-      }
+      if (def) r.heldGroup.add(heldCreatureModel(def));
     }
     r.heldGroup.visible = !!r.holdId;
   }
@@ -2248,12 +2252,7 @@ function updateAvatar(dt, t) {
       avatarFish.userData.id = want;
       while (avatarFish.children.length) avatarFish.remove(avatarFish.children[0]);
       const def = want ? fishOf(want) : null;
-      if (def) {
-        const g = buildFish(def);
-        g.scale.setScalar(0.45);
-        g.rotation.y = Math.PI / 2;
-        avatarFish.add(g);
-      }
+      if (def) avatarFish.add(heldCreatureModel(def, 0.45 / 0.42));
     }
     avatarFish.visible = !!want;
   }
@@ -2696,8 +2695,9 @@ if (typeof window !== 'undefined') {
       const def = fishOf(id);
       if (!def) return null;
       if (dbgFish) { scene.remove(dbgFish); dbgFish = null; }
-      const g = buildFish(def);
-      const s = cm ? Math.min(3.0, Math.max(0.8, cm / Math.max(20, def.maxCm) * 2.0)) : 1.15;
+      const dino = isDinoDef(def);
+      const g = buildHeldCreature(def);
+      const s = dino ? 1.8 : (cm ? Math.min(3.0, Math.max(0.8, cm / Math.max(20, def.maxCm) * 2.0)) : 1.15);
       g.scale.setScalar(s);
       if (player) player.applyCamera(camera);
       const fwd = new THREE.Vector3(
@@ -2707,7 +2707,7 @@ if (typeof window !== 'undefined') {
       );
       g.position.copy(camera.position).addScaledVector(fwd, 5.2);
       g.position.y = camera.position.y + 0.15;
-      g.rotation.y = (player ? player.yaw : 0) + Math.PI / 2;
+      g.rotation.y = isFlyerDino(def) ? 0.65 : (player ? player.yaw : 0) + Math.PI / 2;
       scene.add(g);
       dbgFish = g;
       return true;

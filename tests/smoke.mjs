@@ -17,7 +17,7 @@ import {
   equippedParts, rodCapacity, canHandle, rarityWeights, catchValue, fightDifficulty,
   biomeOf, formatGold,
   PORTAL_PARTS, PORTAL_PART_BY_ID, PORTAL_NEED, PORTAL_DROP, REALM2, REALM2_POIS, REALM3, REALM3_POIS, SPECIAL_CHANCE,
-  DINOSAURS, DINOSAUR_BY_ID, dinosaurOf, TRAPS, TRAP_BY_ID, trapOf, DINO_FARM, REALM2_BIOME_IDS as R2_BIOME_LIST,
+  DINOSAURS, DINOSAUR_BY_ID, dinosaurOf, TRAPS, TRAP_BY_ID, trapOf, DINO_FARM, isFlyerDino, REALM2_BIOME_IDS as R2_BIOME_LIST,
 } from '../src/config.js';
 import {
   PHASE, mulberry32, defaultSave, normalizeSave, loadSave, writeSave, clearSave,
@@ -33,7 +33,7 @@ import {
   portalProgress, portalUnlocked, portalPartCount, portalOwnedCount, rollPortalPart, addPortalPart, travelToRealm,
   buyTrap, equipTrap, consumeTrap, trapCount, resolveDinoTrap, addDinoToFarm, removeDinoFromFarm, feedDinoFarm, updateDinoFarm, dinoFarmFull,
 } from '../src/sim.js';
-import { buildFish, buildFossil, fishDisplayScale, buildDino } from '../src/models.js';
+import { buildFish, buildFossil, fishDisplayScale, buildDino, buildHeldCreature, isDinoDef } from '../src/models.js';
 import { FishHoldView } from '../src/hold.js';
 import {
   buildShop, buildAquariumTank, buildPrehistoricTank, buildCar, buildBoatModel, buildDock,
@@ -325,8 +325,18 @@ setActiveRealm('island');
 
 /* ── 덫 · 공룡 포획 · 2세계 전용 아쿠아리움 ── */
 check(TRAPS.length === 4, `등급별 덫 ${TRAPS.length}종`);
-check(DINOSAURS.length === 6, `공룡 ${DINOSAURS.length}종`);
-for (const id of ['velociraptor', 'triceratops', 'brachiosaurus', 'pteranodon', 'tyrannosaurus', 'spinosaurus']) check(!!DINOSAUR_BY_ID[id], `공룡 ${id} 존재`);
+check(DINOSAURS.length === 34, `공룡 ${DINOSAURS.length}종`);
+for (const id of ['velociraptor', 'triceratops', 'brachiosaurus', 'pteranodon', 'tyrannosaurus', 'spinosaurus',
+  'stegosaurus', 'ankylosaurus', 'parasaurolophus', 'carnotaurus', 'quetzalcoatlus', 'giganotosaurus',
+  'compsognathus', 'apatosaurus', 'diplodocus', 'pachycephalosaurus', 'dilophosaurus', 'allosaurus', 'baryonyx',
+  'deinonychus', 'utahraptor', 'oviraptor', 'therizinosaurus', 'gallimimus', 'edmontosaurus', 'iguanodon',
+  'styracosaurus', 'pachyrhinosaurus', 'kentrosaurus', 'euoplocephalus', 'argentinosaurus', 'dimorphodon', 'd_rex', 'indominus_rex']) check(!!DINOSAUR_BY_ID[id], `공룡 ${id} 존재`);
+// 덫 등급 · 논란 종 확인
+check(DINOSAUR_BY_ID.parasaurolophus.requiredTrap === 2 && DINOSAUR_BY_ID.stegosaurus.requiredTrap === 2 && DINOSAUR_BY_ID.ankylosaurus.requiredTrap === 2 && DINOSAUR_BY_ID.pachycephalosaurus.requiredTrap === 2, '파라사우롤로푸스·스테고·안킬로·파키케팔로는 2등급 덫');
+check(DINOSAUR_BY_ID.apatosaurus.requiredTrap === 3 && DINOSAUR_BY_ID.diplodocus.requiredTrap === 3 && DINOSAUR_BY_ID.quetzalcoatlus.requiredTrap === 3 && DINOSAUR_BY_ID.carnotaurus.requiredTrap === 3, '아파토·디플로도쿠스·케찰코아틀루스·카르노타우루스는 3등급 덫');
+check(DINOSAUR_BY_ID.giganotosaurus.requiredTrap === 4 && DINOSAUR_BY_ID.d_rex.requiredTrap === 4 && DINOSAUR_BY_ID.indominus_rex.requiredTrap === 4 && DINOSAUR_BY_ID.argentinosaurus.requiredTrap === 4, '기가노토·디-렉스·인도미누스·아르젠티노는 4등급 덫 전용');
+check(DINOSAUR_BY_ID.compsognathus.requiredTrap === 1, '콤프소그나투스는 1등급 덫');
+check(isFlyerDino(DINOSAUR_BY_ID.pteranodon) && isFlyerDino(DINOSAUR_BY_ID.quetzalcoatlus) && isFlyerDino(DINOSAUR_BY_ID.dimorphodon) && !isFlyerDino(DINOSAUR_BY_ID.stegosaurus), '익룡 3종 날개 비행 처리');
 for (const d of DINOSAURS) {
   check(d.requiredTrap >= 1 && d.requiredTrap <= 4, `${d.id}: 필요 덫 등급`);
   const g = buildDino(d);
@@ -786,6 +796,33 @@ check(fishDisplayScale(100, FISH[0]) > 0, '물고기 표시 크기');
   check(hv.fish.rotation.z !== before, '들고 있는 물고기 파닥임');
   hv.hide();
   check(!hv.holding && !hv.group.visible, '물고기 내려놓기');
+}
+
+// 1인칭 공룡 들기 — 물고기 폴백(가오리·악어·플레시오)이 아니라 해당 공룡 3D 모델이 두 손에 들어와야 한다
+{
+  for (const d of DINOSAURS) {
+    const cam = new THREE.PerspectiveCamera(72, 16 / 9, 0.1, 100);
+    const hv = new FishHoldView(cam);
+    const held = hv.show(d, d.maxCm);
+    let meshes = 0, vcol = 0;
+    held.traverse((o) => { if (o.isMesh) { meshes++; if (o.material && o.material.vertexColors) vcol++; } });
+    check(hv.holding && hv.kind === 'dino' && held.userData.kind === 'dino' && held.userData.dinoKind === d.dinoKind, `${d.id}: 들기 모델이 해당 공룡 모델`);
+    check(meshes >= 20 && vcol >= 10, `${d.id}: 들기 공룡 파츠 ${meshes}개(스킨 정점색 ${vcol})`);
+    check(!held.userData.swimSpeed && held.userData.fishId === d.id, `${d.id}: 물고기 폴백(가오리·악어) 모델이 아님`);
+    // 두 손에 들어오는 미니어처 크기 — 화면을 다 가리지 않는다
+    hv.update(0.2, 1.3);
+    const sz = new THREE.Box3().setFromObject(hv.fish).getSize(new THREE.Vector3());
+    const maxDim = Math.max(sz.x, sz.y, sz.z);
+    check(maxDim > 0.35 && maxDim < 1.0, `${d.id}: 들었을 때 크기 ${maxDim.toFixed(2)}`);
+    const before = hv.fish.rotation.z;
+    hv.update(0.2, 2.3);
+    check(hv.fish.rotation.z !== before, `${d.id}: 들고 있는 공룡 발버둥`);
+    hv.hide();
+    check(!hv.holding && !hv.group.visible, `${d.id}: 공룡 내려놓기`);
+  }
+  const fs = buildHeldCreature(FISH[0], { hiRes: true });
+  check(!isDinoDef(FISH[0]) && fs.userData.kind === FISH[0].model.kind && fs.userData.fishId === FISH[0].id, '일반 어종은 기존 물고기 들기 모델 그대로');
+  check(isDinoDef(DINOSAUR_BY_ID.tyrannosaurus) && buildHeldCreature(DINOSAUR_BY_ID.tyrannosaurus).userData.kind === 'dino', '공룡 정의 판별');
 }
 
 const kinds = new Set(FISH.map((f) => f.model.kind));

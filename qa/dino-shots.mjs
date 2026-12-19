@@ -4,13 +4,14 @@ import { chromium } from '/workspace/.headless/node_modules/playwright/index.mjs
 import fs from 'node:fs';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
+import { DINOSAURS } from '../src/config.js';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = process.argv[2] || '/workspace/render-local/dino';
 const argIds = process.argv[3] || 'all';
 const t = process.argv[4] || '1.2';
-const ALL = ['velociraptor', 'triceratops', 'pteranodon', 'brachiosaurus', 'tyrannosaurus', 'spinosaurus'];
+const ALL = DINOSAURS.map((d) => d.id);
 const ids = argIds === 'all' ? ALL : argIds.split(',');
 fs.mkdirSync(OUT, { recursive: true });
 
