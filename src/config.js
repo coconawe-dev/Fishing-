@@ -827,16 +827,18 @@ export const REALM2_POIS = [
 ];
 
 /* ────────────────────────────── 3세계 · 선사시대 ────────────────────────────── */
+// 넓어진 선사시대 대륙(땅 반지름 600 · 지형 1440) — 남북 대로를 따라 베이스캠프(포탈 → 광장 → 판매대),
+// 광장 좌우에 덫·미끼 상점, 서쪽 대로 끝에 공룡 농장이 놓인다.
 export const REALM3 = {
   id: 'realm3',
   name: '선사시대 세계',
   fullName: '3세계 · 선사시대',
   desc: '공룡과 태고의 호수, 붉은 협곡이 살아 숨 쉬는 세계',
-  returnPortal: { x: 0, z: 36, yaw: Math.PI, r: 9 },   // 3세계 → 2세계 귀환 포탈
-  spawn: { x: 0, z: 52, yaw: Math.PI },
-  camp: { x: 0, z: 12, r: 44, h: 3.2 },
-  // 선사시대 공룡 농장 — 울타리로 둘러친 방목장 (전시·사육)·입구는 동쪽(+x) 캠프 방향
-  dinoFarm: { x: -64, z: 16, r: 24, capacity: 12, decayPerHour: 6, growthPerHour: 1.5 },
+  returnPortal: { x: 0, z: 86, yaw: Math.PI, r: 9 },   // 3세계 → 2세계 귀환 포탈 (베이스캠프 남쪽 대로 끝)
+  spawn: { x: 0, z: 104, yaw: 0 },                      // 포탈 앞 ⊕ 캠프 쪽을 바라보고 도착
+  camp: { x: 0, z: 30, r: 80, h: 3.2 },
+  // 선사시대 공룡 농장 — 울타리로 둘러친 방목장 (전시·사육)·입구는 동쪽(+x) 캠프 방향 · 울타리 반지름 44
+  dinoFarm: { x: -160, z: 30, r: 46, capacity: 34, decayPerHour: 6, growthPerHour: 1.5 },
   places: {
     land: '선사시대 들판',
     primordial: '태고의 호수',
@@ -847,11 +849,11 @@ export const REALM3 = {
 };
 export const DINO_FARM = REALM3.dinoFarm;
 export const REALM3_POIS = [
-  { id: 'r3portal', name: '2세계 귀환 포탈', icon: '🌀', x: 0, z: 50, yaw: Math.PI, realm: 'realm3' },
-  { id: 'r3camp', name: '베이스캠프', icon: '🏕️', x: 0, z: 24, yaw: 0, realm: 'realm3' },
-  { id: 'r3lake', name: '태고의 호수', icon: '🦕', x: -160, z: -50, yaw: -Math.PI / 2, realm: 'realm3' },
-  { id: 'r3canyon', name: '붉은 협곡', icon: '🏜️', x: 40, z: 40, yaw: -Math.PI / 2, realm: 'realm3' },
-  { id: 'r3farm', name: '공룡 농장', icon: '🦖', x: -34, z: 16, yaw: Math.PI / 2, realm: 'realm3' },
+  { id: 'r3portal', name: '2세계 귀환 포탈', icon: '🌀', x: 0, z: 94, yaw: 0, realm: 'realm3' },
+  { id: 'r3camp', name: '베이스캠프', icon: '🏕️', x: 0, z: 44, yaw: 0, realm: 'realm3' },
+  { id: 'r3lake', name: '태고의 호수', icon: '🦕', x: -364, z: -140, yaw: -Math.PI / 2, realm: 'realm3' },
+  { id: 'r3canyon', name: '붉은 협곡', icon: '🏜️', x: 237, z: 322, yaw: -Math.PI / 2, realm: 'realm3' },
+  { id: 'r3farm', name: '공룡 농장', icon: '🦖', x: -111, z: 30, yaw: Math.PI / 2, realm: 'realm3' },
 ];
 export const POIS_OF_REALM = (realm) => (realm === 'realm2' ? REALM2_POIS : realm === 'realm3' ? REALM3_POIS : POIS);
 export const ALL_POIS = [...POIS, ...REALM2_POIS, ...REALM3_POIS];
@@ -879,9 +881,9 @@ export function realmTankForBiome() { return null; }
 
 /* ────────────────────────────── 3세계 · 베이스캠프 상점 ────────────────────────────── */
 export const REALM3_SHOPS = [
-  { id: 'trapshop', kind: 'trapshop', name: '덫 상점', icon: '🪤', x: -18, z: 6, rot: 0.9, desc: '공룡을 잡는 등급별 덫' },
-  { id: 'r3bait', kind: 'bait', name: '선사시대 미끼 상점', icon: '🪱', x: 18, z: 6, rot: -0.9, desc: '태고의 호수 미끼와 공룡 유인 미끼' },
-  { id: 'r3market', kind: 'market', name: '선사시대 판매대', icon: '🦖', x: 0, z: -8, rot: 0, desc: '잡은 공룡과 물고기를 판다' },
+  { id: 'trapshop', kind: 'trapshop', name: '덫 상점', icon: '🪤', x: -32, z: 12, rot: 1.058, desc: '공룡을 잡는 등급별 덫' },
+  { id: 'r3bait', kind: 'bait', name: '선사시대 미끼 상점', icon: '🪱', x: 32, z: 12, rot: -1.058, desc: '태고의 호수 미끼와 공룡 유인 미끼' },
+  { id: 'r3market', kind: 'market', name: '선사시대 판매대', icon: '🦖', x: 0, z: -4, rot: 0, desc: '잡은 공룡과 물고기를 판다' },
 ];
 export const SHOP3_BY_ID = Object.fromEntries(REALM3_SHOPS.map((s) => [s.id, s]));
 

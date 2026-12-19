@@ -225,6 +225,7 @@ export class Net {
     this.onPeers = opts.onPeers || (() => {});
     this.onJoined = opts.onJoined || (() => {});
     this.onError = opts.onError || (() => {});
+    this.onOpEvent = opts.onOpEvent || (() => {});   // 운영자 이벤트 즉시 알림 (op-event)
     this.transportFactory = opts.transportFactory || ((url) => new RelayClient(url));
     this.local = null;
     this._seq = 0;
@@ -334,7 +335,7 @@ export class Net {
     return data;
   }
 
-  _sendJoin() { this.send({ t: 'join', p: { pid: this.pid, nick: this.nick } }); }
+  _sendJoin() { this.send({ t: 'join', p: { pid: this.pid, nick: this.nick, opEv: this.local ? (this.local.opEv || null) : null } }); }
   _clearJoinRetry() { if (this._joinRetry) { clearInterval(this._joinRetry); this._joinRetry = null; } }
 
   _stamp(text) {
@@ -418,8 +419,11 @@ export class Net {
         p: {
           target: p.pid, hostPid: this.hostPid, roomCode: this.roomCode,
           players: [{ pid: this.pid, nick: this.nick, host: true }, ...[...this.peers.values()].filter((x) => x.pid !== p.pid).map((x) => ({ pid: x.pid, nick: x.nick }))],
+          opEv: this.local ? (this.local.opEv || null) : null,   // 진행 중인 운영자 이벤트도 함께 안내
         },
       });
+      // 새로 들어온 사람이 바로 상태(이벤트 포함)를 받을 수 있게 다음 tick에 상태를 즉시 보낸다
+      this._lastSend = 0;
       return;
     }
     if (msg.t === 'welcome') {
@@ -450,7 +454,15 @@ export class Net {
         pid: p.pid, nick: p.nick || (old && old.nick) || '낚시꾼',
         state: p, lastAt: Date.now(),
       });
+      // 처음 보는 상대에게는 내 상태(진행 중 이벤트 포함)도 바로 알려 준다
+      if (!old) this._lastSend = 0;
       this._emitPeers();
+      return;
+    }
+    if (msg.t === 'op-event') {
+      // 운영자가 켜거나 끈 이벤트를 즉시 알린다 (지속 상태는 state.opEv 로도 계속 동기화된다)
+      if (!p.pid || p.pid === this.pid) return;
+      try { this.onOpEvent(p); } catch (e) { /* noop */ }
       return;
     }
     if (msg.t === 'bye') {

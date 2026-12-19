@@ -285,6 +285,20 @@ check($$('#sheet-body [data-act="sprinkle-pre"]').length === FEEDS.length, '선�
 check(!!$('[data-act="collect-pre"]'), '전시관 수입 받기');
 $('[data-act="sprinkle-pre"][data-id="normal"]').click();
 check(calls.action.some((x) => x.a === 'sprinkle-pre'), '선사시대 사료 액션');
+// 선사시대 수조 시트에서도 보관 중인 동물을 바로 수조에 넣을 수 있다
+ui.renderPrehistoric({ ...ctx, save: { ...savePre, prehistoric: [{ id: 'livyatan', at: 1 }] } });
+check($('#sheet-body').textContent.includes('보관 중인 선사시대 동물'), '선사시대 수조 시트 — 보관 중인 동물 안내');
+const preAddBtn = $('[data-act="prehistoric-add"][data-id="livyatan"]');
+check(!!preAddBtn && !preAddBtn.disabled, '선사시대 수조 시트 — 보관 중인 동물 바로 수조에 넣기 버튼');
+preAddBtn.click();
+check(calls.action.some((x) => x.a === 'prehistoric-add' && x.d.id === 'livyatan'), '선사시대 수조 시트의 수조에 넣기 액션');
+// 이미 수조에 전시 중인 동물은 화석 교환소에서 구매 버튼이 사라진다 (중복 구매 방지)
+ui.renderFossil({ ...ctx, save: { ...save, revived: { megalodon: true }, prehistoric: [], prehistoricTank: { ...save.prehistoricTank, fish: [{ id: 'megalodon', cm: 1500, kg: 40000, at: 1 }] } } });
+check(!$('[data-act="buy-prehistoric"][data-id="megalodon"]'), '전시 중인 동물은 구매 버튼 없음');
+check($('#sheet-body').textContent.includes('전시 중'), '전시 중 표시');
+// 보관 중이면 카드에서 바로 수조에 넣기
+ui.renderFossil({ ...ctx, save: { ...save, revived: { megalodon: true }, prehistoric: [{ id: 'megalodon', at: 1 }] } });
+check(!!$('[data-act="prehistoric-add"][data-id="megalodon"]') && !$('[data-act="buy-prehistoric"][data-id="megalodon"]'), '보관 중인 동물 — 구매 버튼 대신 수조에 넣기');
 
 /* ── 포획 카드 (화석 동봉) ── */
 ui.showCatch({ phase: 'land', id: 'bungeo', name: '붕어', rarity: 'common', cm: 22, kg: 0.4, value: 30, record: false, difficulty: 1, fossil: { id: 'megalodon', name: '메갈로돈 화석', count: 3, need: 10 } }, FISH.find((f) => f.id === 'bungeo'), save);
@@ -444,6 +458,12 @@ $('#op-fly-up').dispatchEvent(new dom.window.Event('pointerup', { bubbles: true 
 check(calls.opFly.some((x) => x.dir === 1 && x.pressed === true) && calls.opFly.some((x) => x.dir === 1 && x.pressed === false), '비행 상승 버튼 누름/뗌');
 ui.setOperatorUi({ active: false, buffs: [] });
 check($('#op-panel').classList.contains('hidden') && $('#op-banner').classList.contains('hidden') && !document.body.classList.contains('operator'), '운영자 종료 시 패널·배너 숨김');
+// 다른 플레이어 화면 — 내가 운영자가 아니어도 운영자 이벤트 배너가 보인다
+ui.setOperatorUi({ active: false, buffs: [{ id: 'gold', name: '💰 골드 2배 이벤트', remain: 65000 }], remote: true, local: false });
+check($('#op-panel').classList.contains('hidden') && !$('#op-banner').classList.contains('hidden'), '일반 플레이어 화면 — 운영자 패널 없이 배너만 표시');
+check($('#op-banner').textContent.includes('운영자 이벤트 진행 중') && $('#op-banner').textContent.includes('골드 2배'), '일반 플레이어 배너 — 운영자 이벤트 문구·이름');
+ui.setOperatorUi({ active: false, buffs: [] });
+check($('#op-banner').classList.contains('hidden'), '원격 이벤트 종료 시 배너 숨김');
 
 /* ── 토스트·시트 닫기 ── */
 ui.toast('테스트 알림', 'good');

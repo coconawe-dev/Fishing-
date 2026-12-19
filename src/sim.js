@@ -203,7 +203,7 @@ export function normalizeSave(raw, now = 0) {
       const id = it && (typeof it === 'string' ? it : it.id);
       const def = prehistoricOf(id);
       if (!def || !s.revived[def.fossilId]) continue;
-      s.prehistoric.push({ id: def.id, at: Math.floor(num(it.at, 0, 0)) });
+      s.prehistoric.push({ id: def.id, at: Math.floor(num(it && it.at, 0, 0)) });
     }
   }
   const pt = raw.prehistoricTank && typeof raw.prehistoricTank === 'object' ? raw.prehistoricTank : {};
@@ -231,6 +231,17 @@ export function normalizeSave(raw, now = 0) {
         pushFarmDino(it, DINOSAUR_BY_ID[it.id]);
       }
     }
+  }
+
+  // 예전 세이브에 같은 동물이 보관함·수조에 중복으로 쌓인 경우를 정리한다
+  {
+    const inTank = new Set(s.prehistoricTank.fish.map((it) => it.id));
+    const seenStore = new Set();
+    s.prehistoric = s.prehistoric.filter((it) => {
+      if (inTank.has(it.id) || seenStore.has(it.id)) return false;
+      seenStore.add(it.id);
+      return true;
+    });
   }
 
   // 방문 지점
@@ -717,8 +728,15 @@ export function reviveFossil(save, fossilId) {
 }
 
 /* ────────────────────────────── 선사시대 동물 ────────────────────────────── */
+// 보관함(save.prehistoric)에 있는가 (수조에 넣기 전 단계)
 export function ownsPrehistoric(save, id) {
   return (save.prehistoric || []).some((it) => it.id === id);
+}
+// 보관함 또는 선사시대 수조에 이미 가지고 있는가 — 같은 동물을 두 번 사지 않게
+export function hasPrehistoric(save, id) {
+  if (ownsPrehistoric(save, id)) return true;
+  const fish = (save.prehistoricTank && save.prehistoricTank.fish) || [];
+  return fish.some((it) => it.id === id);
 }
 export function prehistoricTankFull(save) { return save.prehistoricTank.fish.length >= PREHISTORIC_TANK.capacity; }
 
@@ -726,11 +744,12 @@ export function buyPrehistoric(save, id, now = 0) {
   const def = prehistoricOf(id);
   if (!def) return { ok: false, reason: 'invalid' };
   if (!save.revived[def.fossilId]) return { ok: false, reason: 'locked', def };
-  if (ownsPrehistoric(save, id)) return { ok: false, reason: 'owned', def };
+  if (hasPrehistoric(save, id)) return { ok: false, reason: 'owned', def };
   if (save.gold < def.reviveGold) return { ok: false, reason: 'gold', need: def.reviveGold - save.gold, def };
   save.gold -= def.reviveGold;
+  if (!Array.isArray(save.prehistoric)) save.prehistoric = [];
   save.prehistoric.push({ id: def.id, at: now });
-  return { ok: true, animal: def, spent: def.reviveGold };
+  return { ok: true, animal: def, spent: def.reviveGold, stored: save.prehistoric.length };
 }
 
 // 구매한 동물을 거대한 선사시대 수조에 넣는다
@@ -749,7 +768,9 @@ export function addToPrehistoricTank(save, id, now = 0) {
 export function removeFromPrehistoricTank(save, index) {
   if (index < 0 || index >= save.prehistoricTank.fish.length) return { ok: false, reason: 'tank' };
   const [it] = save.prehistoricTank.fish.splice(index, 1);
-  save.prehistoric.push({ id: it.id, at: Date.now() });
+  if (!Array.isArray(save.prehistoric)) save.prehistoric = [];
+  // 보관함에 같은 동물이 이미 있으면 중복으로 넣지 않는다
+  if (!save.prehistoric.some((x) => x.id === it.id)) save.prehistoric.push({ id: it.id, at: Date.now() });
   return { ok: true, item: it };
 }
 

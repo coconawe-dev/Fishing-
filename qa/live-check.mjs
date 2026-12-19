@@ -4,7 +4,7 @@ import fs from 'node:fs';
 
 const OUT = `/workspace/render-local/live${Date.now()}`;
 fs.mkdirSync(OUT, { recursive: true });
-const URL = 'https://coconawe-dev.github.io/Fishing-/?v=21';
+const URL = 'https://coconawe-dev.github.io/Fishing-/?v=22';
 const b = await chromium.launch({ args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-dev-shm-usage'] });
 const p = await b.newPage({ viewport: { width: 1100, height: 720 } });
 const errs = [];
@@ -40,6 +40,19 @@ console.log('[cfg]', JSON.stringify(cfg));
 check(cfg.realm2 === 24 && cfg.maxPrice === 55000, `2세계 24종 · 최고가 ${cfg.maxPrice}G`);
 check(Math.abs(cfg.fossilChance - 0.05) < 1e-9 && cfg.fossilBoost === 4, `화석 ${(cfg.fossilChance * 100).toFixed(0)}% · 로드 ×${cfg.fossilBoost}`);
 check(cfg.realmTanks === 0, '2세계 전용 아쿠아리움 없음');
+
+// 3세계 선사시대 2.4배 확장 · 34종 공룡 농장이 라이브에 반영됐는지
+const r3 = await p.evaluate(async () => {
+  const R = await import(new URL('src/realm3.js', location.href).href);
+  const C = await import(new URL('src/config.js', location.href).href);
+  const lake = C.REALM3_POIS.find((x) => x.id === 'r3lake');
+  return {
+    half: R.R3_HALF, edge: R.R3_EDGE, fence: R.R3_FENCE_R, capacity: C.DINO_FARM.capacity,
+    lakeH: +R.realm3HeightAt(lake.x, lake.z).toFixed(1), pois: C.REALM3_POIS.length,
+  };
+});
+console.log('[realm3]', JSON.stringify(r3));
+check(r3.half >= 660 && r3.edge >= 560 && r3.fence >= 40 && r3.capacity === 34 && r3.lakeH > -1.15 && r3.pois >= 5, `3세계 선사시대 2.4배 확장 · 공룡 농장 ${r3.capacity}마리 · 울타리 ${r3.fence}m`);
 
 // 공룡 6종 모델 생성 확인
 const dinos = await p.evaluate(async () => {

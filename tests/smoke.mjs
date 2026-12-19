@@ -16,7 +16,7 @@ import {
   fishOf, fishOfBiome, partOf, partsOfSlot, partAffinity, affinityScore, affinityEffects,
   equippedParts, rodCapacity, canHandle, rarityWeights, catchValue, fightDifficulty,
   biomeOf, formatGold,
-  PORTAL_PARTS, PORTAL_PART_BY_ID, PORTAL_NEED, PORTAL_DROP, REALM2, REALM2_POIS, REALM3, REALM3_POIS, SPECIAL_CHANCE,
+  PORTAL_PARTS, PORTAL_PART_BY_ID, PORTAL_NEED, PORTAL_DROP, REALM2, REALM2_POIS, REALM3, REALM3_POIS, REALM3_SHOPS, SPECIAL_CHANCE,
   DINOSAURS, DINOSAUR_BY_ID, dinosaurOf, TRAPS, TRAP_BY_ID, trapOf, DINO_FARM, isFlyerDino, REALM2_BIOME_IDS as R2_BIOME_LIST,
 } from '../src/config.js';
 import {
@@ -46,7 +46,7 @@ import {
   setActiveRealm, getActiveRealm, defaultBiomeForRealm, ATMOSPHERES,
 } from '../src/world.js';
 import { realm2HeightAt, realm2BiomeAt, realm2PlaceNameAt, realm2LandTint, R2_LAVA, R2_BLOOD, R2_CHERRY, R2_CRYSTAL, R2_WATERFALL, realm2IsLava } from '../src/realm2.js';
-import { realm3HeightAt, realm3BiomeAt, realm3PlaceNameAt, realm3LandTint, R3_LAKE, R3_CANYON, R3_CANYON_W } from '../src/realm3.js';
+import { realm3HeightAt, realm3BiomeAt, realm3PlaceNameAt, realm3LandTint, realm3CanSpawnAt, realm3CampDist, R3_LAKE, R3_CANYON, R3_CANYON_W, R3_HALF, R3_EDGE, R3_FENCE_R, R3_CAMP_R, R3_CAMP_H } from '../src/realm3.js';
 import { Net, MemoryHub, normalizeRoomCode, isValidRoomCode, makeRoomCode } from '../src/net.js';
 import { Player } from '../src/player.js';
 import { Vehicle } from '../src/vehicles.js';
@@ -318,6 +318,34 @@ for (const p of REALM3_POIS) {
   check(h > -1.15 && !realm3BiomeAt(p.x, p.z), `3세계 빠른 이동 ${p.id}(${p.name}) 땅 위 (h=${h.toFixed(1)})`);
 }
 check(REALM3_POIS.length >= 4, `3세계 빠른 이동 지점 ${REALM3_POIS.length}곳`);
+
+/* ── 3세계 선사시대 대륙 확장 — 땅 반지름 250 → 600 (2.4배) ── */
+check(R3_EDGE >= 560 && R3_HALF >= 660 && R3_EDGE / 250 >= 2 && R3_HALF / 300 >= 2, `3세계 대륙 2배 이상 확장 (땅 반지름 ${R3_EDGE} · 지형 ${R3_HALF * 2})`);
+let ringOk = 0;
+for (let i = 0; i < 24; i++) { const a = (i / 24) * Math.PI * 2; if (realm3HeightAt(Math.cos(a) * 430, Math.sin(a) * 430) > -1.25) ringOk++; }
+check(ringOk === 24, `예전 가장자리 바깥(반지름 430)까지 걸을 수 있는 땅이 이어짐 (${ringOk}/24)`);
+check(realm3HeightAt(0, -300) > 0.5 && realm3HeightAt(300, 100) > 0.5 && realm3HeightAt(0, 300) > 0.5, '예전 반지름 250 밖이던 곳이 이제 육지');
+const r3PoiName = (id) => { const p = REALM3_POIS.find((x) => x.id === id); return p ? realm3PlaceNameAt(p.x, p.z) : ''; };
+check(r3PoiName('r3camp').includes('베이스캠프') && r3PoiName('r3portal').includes('베이스캠프') && r3PoiName('r3lake') === '태고의 호숫가' && r3PoiName('r3canyon') === '붉은 협곡 벽' && r3PoiName('r3farm') === '공룡 농장', '3세계 빠른 이동 지점마다 제자리 이름');
+check(REALM3_POIS.every((p) => Math.hypot(p.x, p.z) < R3_EDGE - 60 || p.id === 'r3lake'), '3세계 빠른 이동 지점이 모두 땅 안쪽');
+check(REALM3_POIS.find((p) => p.id === 'r3lake').x < R3_LAKE.x && Math.abs(REALM3_POIS.find((p) => p.id === 'r3lake').z - R3_LAKE.z) < 1 && realm3HeightAt(REALM3_POIS.find((p) => p.id === 'r3lake').x + 12, REALM3_POIS.find((p) => p.id === 'r3lake').z) < 0, '태고의 호수 빠른 이동은 호숫가 바로 앞 (낚시 가능)');
+check(REALM3_SHOPS.length === 3 && REALM3_SHOPS.every((s) => Math.abs(realm3HeightAt(s.x, s.z) - R3_CAMP_H) < 0.05 && realm3CampDist(s.x, s.z) < R3_CAMP_R), '베이스캠프 상점 3곳이 반듯한 광장 안에');
+check(REALM3_SHOPS.find((s) => s.id === 'trapshop').x < 0 && REALM3_SHOPS.find((s) => s.id === 'r3bait').x > 0 && REALM3_SHOPS.find((s) => s.id === 'r3market').z < REALM3.camp.z, '상점 배치 — 덫(서쪽)·미끼(동쪽)·판매대(북쪽)');
+check(REALM3.returnPortal.z > REALM3.camp.z && REALM3.spawn.z > REALM3.returnPortal.z && Math.abs(REALM3.spawn.x) < 1, '동선 — 스폰 → 귀환 포탈 → 광장 순서로 남북 대로');
+check(R3_FENCE_R >= 40 && DINO_FARM.capacity === DINOSAURS.length, `공룡 농장 울타리 반지름 ${R3_FENCE_R} · ${DINO_FARM.capacity}마리 수용`);
+let fenceFlat = true;
+for (let i = 0; i < 72; i++) { const a = (i / 72) * Math.PI * 2; if (Math.abs(realm3HeightAt(DINO_FARM.x + Math.cos(a) * R3_FENCE_R, DINO_FARM.z + Math.sin(a) * R3_FENCE_R) - R3_CAMP_H) > 0.05) fenceFlat = false; }
+check(fenceFlat, '공룡 농장 울타리 둘레가 평평 (난간이 어긋나지 않음)');
+check((Math.PI * R3_FENCE_R * R3_FENCE_R) / DINO_FARM.capacity >= 150, '34종이 여유롭게 돌아다닐 울타리 넓이 (마리당 150㎡ 이상)');
+check(Math.hypot(REALM3_POIS.find((p) => p.id === 'r3farm').x - (DINO_FARM.x + R3_FENCE_R), REALM3_POIS.find((p) => p.id === 'r3farm').z - DINO_FARM.z) < 8, '공룡 농장 빠른 이동은 동쪽 입구 앞');
+check(!realm3CanSpawnAt(REALM3.camp.x, REALM3.camp.z) && !realm3CanSpawnAt(DINO_FARM.x, DINO_FARM.z) && !realm3CanSpawnAt(R3_LAKE.x, R3_LAKE.z) && !realm3CanSpawnAt(canyonMid[0], canyonMid[1]), '야생 공룡은 캠프·농장·호수·협곡 물속에 나타나지 않는다');
+let spawnOk = 0, spawnN = 0, spawnFar = 0;
+for (let i = 0; i < 60; i++) {
+  const a = i * 2.399963, rad = Math.sqrt((i + 0.5) / 60) * (R3_EDGE - 96);
+  const x = Math.cos(a) * rad, z = Math.sin(a) * rad; spawnN++;
+  if (realm3CanSpawnAt(x, z)) { spawnOk++; if (Math.hypot(x, z) > 300) spawnFar++; }
+}
+check(spawnOk >= 36 && spawnFar >= 12, `야생 공룡 서식지가 대륙 전체로 넓어짐 (${spawnOk}/${spawnN}, 반지름 300 밖 ${spawnFar}곳)`);
 check(!!ATMOSPHERES.realm3 && !!ATMOSPHERES.primordial && !!ATMOSPHERES.canyon && !!ATMOSPHERES.cherry && !!ATMOSPHERES.crystal && !!ATMOSPHERES.waterfall, '새 지역 대기 프리셋');
 const r3roll = rollFish({ biome: 'primordial', baitId: 'golden', rng: mulberry32(11) });
 check(r3roll.def.biome === 'primordial', '3세계 끄기는 선사시대 어종');
@@ -1071,6 +1099,53 @@ check(makeRoomCode().length === 4, '방 코드 길이');
   check(removeFromPrehistoricTank(s, 0).ok && s.prehistoricTank.fish.length === 0, '수조에서 보관함으로');
 }
 
+/* ── 화석 11종 전수: 부활 → 구매 → 보관 지급 → 수조 전시 → 중복 구매 방지 ── */
+{
+  const s = defaultSave();
+  s.gold = 99999999;
+  for (const f of FOSSILS) {
+    const animal = PREHISTORIC_BY_ID[f.animal];
+    for (let i = 0; i < f.need; i++) addFossil(s, f.id, 0);
+    const rv = reviveFossil(s, f.id);
+    check(rv.ok && rv.animal && animal && rv.animal.id === animal.id && animal.fossilId === f.id && s.revived[f.id] === true, `${f.id}: 화석 10개로 부활 → ${animal ? animal.name : '?'} 해금`);
+    const before = s.gold;
+    const by = buyPrehistoric(s, f.animal, 100);
+    check(by.ok && by.animal.id === f.animal && s.gold === before - animal.reviveGold, `${f.id}: 구매 시 골드 차감`);
+    check(s.prehistoric.some((it) => it.id === f.animal), `${f.id}: 구매한 ${animal.name} 보관함(save.prehistoric)에 지급`);
+  }
+  check(s.prehistoric.length === FOSSILS.length, `화석 11종 동물 모두 보관함에 (${s.prehistoric.length})`);
+  // 저장 왕복 — 보관 중인 동물이 사라지지 않는다
+  const rt = normalizeSave(JSON.parse(JSON.stringify(s)), 200);
+  check(rt.prehistoric.length === FOSSILS.length && FOSSILS.every((f) => rt.prehistoric.some((it) => it.id === f.animal)), '저장→불러오기 후에도 11종 보관함 유지');
+  // 수조에 넣기: 수용 한도까지 전시, 가득 차면 거부
+  const cap = PREHISTORIC_TANK.capacity;
+  const added = [];
+  for (const f of FOSSILS) { const r = addToPrehistoricTank(rt, f.animal, 300); if (r.ok) added.push(f.animal); }
+  check(added.length === cap && rt.prehistoricTank.fish.length === cap, `선사시대 수조에 ${cap}마리 전시 (수용 한도 ${cap})`);
+  check(addToPrehistoricTank(rt, FOSSILS[cap].animal, 301).reason === 'full', '수조가 가득 차면 더 못 넣음');
+  for (const f of FOSSILS.slice(cap)) check(rt.prehistoric.some((it) => it.id === f.animal), `수조가 가득 차도 남은 ${f.animal}은 보관함에 그대로`);
+  // 수조에서 보관으로 옮기면 다른 동물을 넣을 수 있다
+  check(removeFromPrehistoricTank(rt, 0).ok, '수조에서 보관함으로 옮기기');
+  const next = FOSSILS[cap].animal;
+  check(addToPrehistoricTank(rt, next, 400).ok && rt.prehistoricTank.fish.some((it) => it.id === next), '빈 자리에 다음 선사시대 동물 전시');
+  // 전시 중인 동물은 다시 살 수 없다 (중복 구매 방지)
+  const inTankId = rt.prehistoricTank.fish[0].id;
+  const g0 = rt.gold;
+  const dup = buyPrehistoric(rt, inTankId, 500);
+  check(!dup.ok && dup.reason === 'owned' && rt.gold === g0, `전시 중인 ${inTankId} 재구매 거부 · 골드 차감 없음`);
+  // 저장 왕복2 — 전시·보관 상태 유지 및 중복 없음
+  const rt2 = normalizeSave(JSON.parse(JSON.stringify(rt)), 600);
+  const allIds = [...rt2.prehistoricTank.fish.map((x) => x.id), ...rt2.prehistoric.map((x) => x.id)];
+  check(new Set(allIds).size === allIds.length && allIds.length === FOSSILS.length, `저장 후에도 11종이 중복 없이 보관함·수조에 (${allIds.length})`);
+  check(rt2.prehistoricTank.fish.length === cap && rt2.prehistoric.length === FOSSILS.length - cap, '수조·보관함 수 유지');
+  // 예전 세이브에 같은 동물이 보관함과 수조에 중복으로 있어도 하나로 정리
+  const dupSave = JSON.parse(JSON.stringify(rt2));
+  dupSave.prehistoric.push({ id: rt2.prehistoricTank.fish[0].id, at: 1 });
+  const rt3 = normalizeSave(dupSave, 700);
+  const ids3 = [...rt3.prehistoricTank.fish.map((x) => x.id), ...rt3.prehistoric.map((x) => x.id)];
+  check(ids3.length === FOSSILS.length && new Set(ids3).size === FOSSILS.length, '중복 저장 데이터 정리');
+}
+
 /* ────────────────── 16.5 운영자 모드 이벤트 버프 (확률 UP · 화석 UP · 골드 2배) ────────────────── */
 {
   let hi0 = 0, hi1 = 0;
@@ -1260,6 +1335,87 @@ check(makeRoomCode().length === 4, '방 코드 길이');
   check(peer.state.run === true && peer.state.hold === 'pira', '달리기·든 물고기 동기화');
   a.stop(); b.stop();
   check(!a.active && !b.active, '공용 광장 나가기');
+}
+
+/* ────────────────── 22. 운영자 이벤트 멀티 동기화 ────────────────── */
+{
+  const hub = new MemoryHub();
+  hub.delay = 0;
+  const evA = [], evB = [];
+  const mk = (got) => new Net({ transportFactory: () => hub.create(), onPeers: () => {}, onStatus: () => {}, onOpEvent: (p) => got.push(p) });
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const a = mk(evA), b = mk(evB);
+  await a.joinPublic('운영자');
+  await b.joinPublic('친구');
+  // 1) 운영자가 이벤트를 켜면 즉시 op-event 로 전달되고, state 패킷에 남은 시간이 실린다
+  a.setLocal({ x: 1, z: 2, y: 3, yaw: 0, mode: 'foot', opEv: { luck: 120000, gold: 180000 } });
+  a.send({ t: 'op-event', p: { pid: a.pid, nick: '운영자', id: 'luck', remain: 120000 } });
+  await wait(160);
+  a.tick(0.05); b.tick(0.05);
+  check(evB.length === 1 && evB[0].id === 'luck' && evB[0].remain === 120000, '운영자 이벤트 켜짐 → op-event 즉시 브로드캐스트');
+  check(evA.length === 0, '보낸 본인에게는 되돌아오지 않는다');
+  const peerA = b.peers.get(a.pid);
+  check(!!peerA && !!peerA.state.opEv && peerA.state.opEv.luck > 0 && peerA.state.opEv.gold > 0, 'state 패킷에 진행 중 이벤트(남은 시간) 포함');
+  check(!!peerA && !peerA.state.opEv.fever, '켜지 않은 이벤트는 빠진다');
+  // 2) 중간에 들어온 플레이어도 다음 상태 패킷으로 진행 중 이벤트를 받는다
+  const c = mk([]);
+  await c.joinPublic('늦게');
+  await wait(160);
+  a.tick(0.05); c.tick(0.05);
+  const peerC = c.peers.get(a.pid);
+  check(!!peerC && !!peerC.state && !!peerC.state.opEv && peerC.state.opEv.luck > 0 && peerC.state.opEv.gold > 0, '중간 입장 플레이어도 state.opEv 동기화');
+  // 3) 이벤트를 끄면 state.opEv 에서 빠지고 op-event(remain 0)로 알린다
+  a.setLocal({ x: 1, z: 2, y: 3, yaw: 0, mode: 'foot', opEv: { gold: 180000 } });
+  a.send({ t: 'op-event', p: { pid: a.pid, nick: '운영자', id: 'luck', remain: 0 } });
+  await wait(160);
+  a.tick(0.05); b.tick(0.05);
+  const peerA3 = b.peers.get(a.pid);
+  check(evB.length === 2 && evB[1].id === 'luck' && evB[1].remain === 0, '이벤트 끔 → op-event(remain 0) 브로드캐스트');
+  check(!!peerA3.state.opEv && !peerA3.state.opEv.luck && peerA3.state.opEv.gold > 0, '끈 이벤트는 state.opEv 에서 빠진다');
+  a.stop(); b.stop(); c.stop();
+  // 4) 방(호스트/손님): welcome 패킷에 호스트의 진행 중 이벤트가 담긴다
+  const hub2 = new MemoryHub(); hub2.delay = 0;
+  const h = new Net({ transportFactory: () => hub2.create(), onPeers: () => {}, onStatus: () => {} });
+  const code = await h.host('방장');
+  h.setLocal({ x: 0, z: 0, y: 0, yaw: 0, mode: 'foot', opEv: { fossil: 100000 } });
+  const g = new Net({ transportFactory: () => hub2.create(), onPeers: () => {}, onStatus: () => {} });
+  const w = await g.join(code, '손님');
+  check(!!(w && w.opEv && w.opEv.fossil > 0), '방 welcome 패킷에 진행 중 운영자 이벤트 포함');
+  g.tick(0.05); h.tick(0.05);
+  const hostPeer = g.peers.get(h.pid);
+  check(!!hostPeer && !!hostPeer.state.opEv && hostPeer.state.opEv.fossil > 0, '방에서도 호스트 state.opEv 동기화');
+  h.stop(); g.stop();
+}
+
+/* ────────────────── 23. 보트 동승 멀티 동기화 ────────────────── */
+{
+  const hub = new MemoryHub();
+  hub.delay = 0;
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const a = new Net({ transportFactory: () => hub.create(), onPeers: () => {}, onStatus: () => {} });
+  const b = new Net({ transportFactory: () => hub.create(), onPeers: () => {}, onStatus: () => {} });
+  await a.joinPublic('운전자');
+  await b.joinPublic('동승자');
+  // 운전자 A: 보트를 타고 항해
+  a.setLocal({ x: 172, z: 376, y: 0.5, yaw: 0.4, mode: 'boat', riding: 'rowboat', rideKind: 'boat', deck: null, speed: 6.5 });
+  await wait(160);
+  a.tick(0.05);
+  const pa = b.peers.get(a.pid);
+  check(!!pa && pa.state.mode === 'boat' && pa.state.riding === 'rowboat' && pa.state.rideKind === 'boat' && pa.state.deck === null && pa.state.speed === 6.5, '운전자 보트 상태(rideKind·speed·deck 없음) 동기화');
+  // 동승자 B: A의 보트에 동승 — deck 에 보트 주인 pid 가 실린다
+  await wait(160);
+  b.setLocal({ x: 172, z: 376, y: 0.5, yaw: 0.4, mode: 'boat', riding: 'rowboat', rideKind: 'boat', deck: a.pid, speed: 6.5 });
+  b.tick(0.05); a.tick(0.05);
+  const pb = a.peers.get(b.pid);
+  check(!!pb && pb.state.deck === a.pid && pb.state.mode === 'boat' && pb.state.riding === 'rowboat', '동승자 상태(deck=운전자 pid)가 운전자에게 전달');
+  check(!!pa && pa.state.deck === null, '운전자 상태의 deck 은 비어 있어 동승자가 운전자로 잘못 보이지 않는다');
+  // 운전자가 보트에서 내리면 동승자도 보트 상태가 풀린다
+  await wait(160);
+  a.setLocal({ x: 168, z: 373, y: 1.2, yaw: 0.4, mode: 'foot', riding: null, rideKind: null, deck: null, speed: 0 });
+  a.tick(0.05);
+  const pa2 = b.peers.get(a.pid);
+  check(!!pa2 && pa2.state.mode === 'foot' && pa2.state.rideKind === null && pa2.state.deck === null, '운전자 하선 상태 동기화 (동승자 화면에서 하선 끊김 판단)');
+  a.stop(); b.stop();
 }
 
 /* ────────────────── 결과 ────────────────── */

@@ -140,10 +140,60 @@ const enter3 = await p.evaluate(async () => {
 });
 console.log('[realm3]', JSON.stringify(enter3));
 check(enter3.realm === 'realm3' && enter3.r3 && !enter3.island && !enter3.r2, '3세계(선사시대) 전환 · 그룹 표시');
-check(Math.hypot(enter3.x - 0, enter3.z - 52) < 8 && enter3.y > -1.15, `3세계 스폰 착지 (${enter3.x}, ${enter3.z}, y=${enter3.y})`);
+const spawnR3 = await p.evaluate(async () => (await import('/src/config.js')).REALM3.spawn);
+check(Math.hypot(enter3.x - spawnR3.x, enter3.z - spawnR3.z) < 8 && enter3.y > -1.15, `3세계 스폰 착지 (${enter3.x}, ${enter3.z}, y=${enter3.y}) · 포탈 앞`);
 check(enter3.dinos >= 3, `3세계 공룡 서식 ${enter3.dinos}마리`);
 check(enter3.trapBtn, '3세계에서 덫 설치 버튼 표시');
 await shot('realm3-camp');
+
+// 4b) 넓어진 선사시대 대륙 — 2.4배 확장 · 동선 · 울타리 · 야생 공룡 분산
+const grown = await p.evaluate(async () => {
+  const R = await import('/src/realm3.js');
+  const C = await import('/src/config.js');
+  const f = window.fishing;
+  const r3 = f.world.realm3;
+  let standRing = 0;
+  for (let i = 0; i < 24; i++) { const a = (i / 24) * Math.PI * 2; if (f.player.canStandAt(Math.cos(a) * 430, Math.sin(a) * 430, r3.colliders)) standRing++; }
+  const shopSafe = C.REALM3_SHOPS.map((s) => {
+    // 상점 앞(광장 쪽 7m)에 서서 상호작용할 수 있는지
+    const fx = s.x + Math.sin(s.rot) * 7, fz = s.z + Math.cos(s.rot) * 7;
+    const st = f.safeSpotNear(fx, fz, s.rot);
+    return { id: s.id, shifted: +Math.hypot(st.x - fx, st.z - fz).toFixed(2), stand: f.player.canStandAt(fx, fz, r3.colliders), far: +Math.hypot(fx - s.x, fz - s.z).toFixed(1) };
+  });
+  // 스폰 → 포탈 옆 → 광장 → 판매대까지 남북 대로에 충돌체가 없는지 (포탈은 옆으로 비켜 지나간다)
+  let walkClear = true;
+  for (let z = 100; z >= 2; z -= 6) if (!f.player.canStandAt(6, z, r3.colliders)) walkClear = false;
+  // 서쪽 대로: 광장 서쪽 → 공룡 농장 입구
+  for (let x = -46; x >= C.DINO_FARM.x + R.R3_FENCE_R + 4; x -= 6) if (!f.player.canStandAt(x, C.DINO_FARM.z, r3.colliders)) walkClear = false;
+  const dinos = [...r3.dinos.values()].map((d) => ({ x: d.group.position.x, z: d.group.position.z }));
+  let minPair = Infinity, maxDist = 0;
+  for (let i = 0; i < dinos.length; i++) {
+    maxDist = Math.max(maxDist, Math.hypot(dinos[i].x, dinos[i].z));
+    for (let j = i + 1; j < dinos.length; j++) minPair = Math.min(minPair, Math.hypot(dinos[i].x - dinos[j].x, dinos[i].z - dinos[j].z));
+  }
+  // 34종을 모두 농장에 넣었을 때 울타리 안에 겹치지 않게 펼쳐지는지 (확인 후 원래 목록으로 되돌린다)
+  const all = C.DINOSAURS.map((d) => ({ id: d.id, cm: d.maxCm * 0.6, kg: d.maxKg * 0.6 }));
+  r3.syncFarm(all);
+  const farm34 = [...r3.farmDinos.values()].map((d) => ({ x: d.x, z: d.z }));
+  let farmMinPair = Infinity, farmMaxR = 0;
+  for (let i = 0; i < farm34.length; i++) {
+    farmMaxR = Math.max(farmMaxR, Math.hypot(farm34[i].x - C.DINO_FARM.x, farm34[i].z - C.DINO_FARM.z));
+    for (let j = i + 1; j < farm34.length; j++) farmMinPair = Math.min(farmMinPair, Math.hypot(farm34[i].x - farm34[j].x, farm34[i].z - farm34[j].z));
+  }
+  const restored = r3.syncFarm(f.save.dinoFarm.dinos);
+  return {
+    half: R.R3_HALF, edge: R.R3_EDGE, fenceR: R.R3_FENCE_R, capacity: C.DINO_FARM.capacity,
+    standRing, shopSafe, walkClear, dinos: dinos.length, minPair: +minPair.toFixed(1), maxDist: +maxDist.toFixed(0),
+    farmCount: farm34.length, farmMaxR: +farmMaxR.toFixed(1), farmMinPair: +farmMinPair.toFixed(1), restored: restored === undefined ? 'ok' : restored,
+  };
+});
+console.log('[grown]', JSON.stringify(grown));
+check(grown.half >= 660 && grown.edge >= 560 && grown.edge / 250 >= 2, `선사시대 대륙 2배 이상 확장 (땅 반지름 ${grown.edge} · 지형 ${grown.half * 2})`);
+check(grown.standRing >= 22, `예전 가장자리 바깥(반지름 430)까지 걸을 수 있는 땅 (${grown.standRing}/24)`);
+check(grown.shopSafe.every((s) => s.shifted === 0 && s.stand && s.far === 7), '베이스캠프 상점 3곳 앞이 열린 땅 (상호작용 거리 안)');
+check(grown.walkClear, '대로(스폰→포탈 옆→광장→판매대 · 광장→공룡 농장 입구)에 건물이 막지 않음');
+check(grown.dinos >= 6 && grown.minPair > 12 && grown.maxDist > 70, `야생 공룡 ${grown.dinos}마리가 넓게 퍼져 배회 (최소 간격 ${grown.minPair}m · 가장 먼 곳 ${grown.maxDist}m)`);
+check(grown.capacity === 34 && grown.farmCount === 34 && grown.farmMaxR <= grown.fenceR - 6 && grown.farmMinPair >= 6, `34종 공룡 농장 — 울타리 안에 고르게 (가장자리 ${grown.farmMaxR}m/${grown.fenceR}m · 최소 간격 ${grown.farmMinPair}m)`);
 
 // 5) 3세계 상점: 덫 상점 · 미끼 상점 · 판매대
 const shops = await p.evaluate(async () => {
@@ -188,7 +238,7 @@ check(shops.marketTitle.includes('판매대'), '선사시대 판매대');
 const traps = await p.evaluate(async () => {
   const f = window.fishing;
   f.ui.closeSheet();
-  f.teleport(8, 70, 0);
+  f.teleport(0, 150, 0);
   await new Promise((r) => setTimeout(r, 500));
   const out = {};
   // 고급 덫(trap4)으로 티라노 포획
@@ -281,10 +331,12 @@ console.log('[farm view]', JSON.stringify(farmView));
 check(farmView.fence && farmView.farmGroup && farmView.farmDinos >= 1, '울타리 공룡 농장 3D — 울타리·방목 중인 공룡');
 check(farmView.place === '공룡 농장' && farmView.y > -1.15, `공룡 농장 장소명·지면 (${farmView.place}, y=${farmView.y})`);
 await shot('realm3-farm');
-await p.evaluate(() => window.fishing.teleport(-160, -58, -Math.PI / 2));
+const lakePoi = await p.evaluate(async () => { const C = await import('/src/config.js'); return C.REALM3_POIS.find((x) => x.id === 'r3lake'); });
+await p.evaluate((v) => window.fishing.teleport(v.x, v.z, v.yaw), lakePoi);
 await p.waitForTimeout(1600);
 await shot('realm3-lake');
-await p.evaluate(() => window.fishing.teleport(40, 40, -Math.PI / 2));
+const canyonPoi = await p.evaluate(async () => { const C = await import('/src/config.js'); return C.REALM3_POIS.find((x) => x.id === 'r3canyon'); });
+await p.evaluate((v) => window.fishing.teleport(v.x, v.z, v.yaw), canyonPoi);
 await p.waitForTimeout(1600);
 await shot('realm3-canyon');
 

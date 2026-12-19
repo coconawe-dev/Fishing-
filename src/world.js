@@ -714,7 +714,7 @@ export function buildWorld(scene, { quality = 'auto' } = {}) {
     { x: REALM2.returnPortal.x, z: REALM2.returnPortal.z, r: 3.4 },
   ];
   const realm3Colliders = realm3.colliders || [
-    { x: REALM3.returnPortal.x, z: REALM3.returnPortal.z, r: 3.4 },
+    { x: REALM3.returnPortal.x, z: REALM3.returnPortal.z, r: 4.9 },
   ];
 
   /* 미니맵 */
