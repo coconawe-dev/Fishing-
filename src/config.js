@@ -360,7 +360,7 @@ export const FISH = [
   F('lavasalamander', '화산도롱뇽', 'magma', 'epic', 180, 460, 120, 900, 3500, 0.9, '화산재를 뒤집어쓴 네 발 달린 도롱뇽. 등에서 연기가 피어오른다.',
     MODEL('croc', '#a83212', '#ffb060', '#6b1a06', { len: 2.0, height: 0.3, width: 0.34, pattern: 'spots', patternColor: '#ff8a2a', glow: 0.45, extras: ['spines', 'spike'] })),
   F('obsidianshark', '흑요석상어', 'magma', 'legendary', 400, 980, 4000, 26000, 15000, 1.0, '검은 유리 같은 비늘로 용암빛을 반사하는 상어. 이빨이 흑요석이다.',
-    MODEL('shark', '#1a1a22', '#5a5a6a', '#0a0a10', { len: 2.6, height: 0.42, width: 0.46, pattern: 'grad', patternColor: '#ff6a1a', glow: 0.35, extras: ['teeth', 'scar'] })),
+    MODEL('shark', '#1a1a22', '#5a5a6a', '#0a0a10', { len: 2.6, height: 0.42, width: 0.46, pattern: 'grad', patternColor: '#a8340e', glow: 0.35, extras: ['teeth', 'scar'] })),
   F('infernoleviathan', '인페르노 리바이어던', 'magma', 'mythic', 1400, 3200, 90000, 420000, 45000, 1.15, '용암 바다의 밑바닥을 기어다니는 불의 고대수. 지나가면 물이 끓는다.',
     MODEL('whale', '#c22a08', '#ffb040', '#5a0a00', { len: 3.2, height: 0.72, width: 0.66, tail: 'sail', tailSize: 1.6, dorsal: 'sail', pattern: 'scales', patternColor: '#ff7a1a', glow: 0.95, extras: ['horns', 'spikes', 'sparkle', 'mane'] }), { requires: { rodPower: 0.45 } }),
 

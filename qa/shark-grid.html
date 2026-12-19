@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<title>상어 렌더</title>
+<style>
+  html, body { margin: 0; background: #0e2430; overflow: hidden; }
+  canvas { display: block; }
+</style>
+</head>
+<body>
+<script type="module">
+import * as THREE from '../vendor/three.module.js';
+import { SPECIES } from '../src/config.js';
+import { buildFish } from '../src/models.js';
+
+const params = new URLSearchParams(location.search);
+const only = params.get('id') || 'greatwhite';
+const tParam = Number(params.get('t') || 1.2);
+const def = SPECIES.find((d) => d.id === only) || SPECIES[0];
+
+const W = 1500, H = 1200;
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(W, H);
+renderer.setPixelRatio(1);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.setScissorTest(true);
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#0e2430');
+scene.add(new THREE.HemisphereLight(0xdfefff, 0x33404a, 1.6));
+const d1 = new THREE.DirectionalLight(0xffffff, 2.4); d1.position.set(4, 7, 8); scene.add(d1);
+const d2 = new THREE.DirectionalLight(0xbfe0ff, 1.1); d2.position.set(-6, -4, -7); scene.add(d2);
+const d3 = new THREE.DirectionalLight(0xfff2dc, 0.8); d3.position.set(-5, 3, 6); scene.add(d3);
+
+const model = buildFish(def);
+if (model.userData.update) model.userData.update(tParam);
+scene.add(model);
+model.updateMatrixWorld(true);
+
+const box = new THREE.Box3().setFromObject(model);
+const size = box.getSize(new THREE.Vector3());
+const center = box.getCenter(new THREE.Vector3());
+let radius = Math.max(size.x, size.y, size.z) * 0.56;
+const zoom = params.get('zoom') || '';
+if (zoom === 'head') {
+  // 머리 부분만 확대
+  const headLen = size.x * 0.42;
+  center.x = box.max.x - headLen * 0.52;
+  center.y = center.y * 0.5;
+  radius = Math.max(headLen * 0.62, size.y * 0.95);
+} else if (zoom === 'tail') {
+  const tailLen = size.x * 0.36;
+  center.x = box.min.x + tailLen * 0.5;
+  center.y = 0;
+  radius = Math.max(tailLen * 0.62, size.y * 0.95);
+}
+
+// 물고기는 +X 가 머리, +Y 가 등, +Z 가 옆면
+const views = zoom ? [
+  { name: '측면 side', dir: [0, 0.08, 1], up: [0, 1, 0] },
+  { name: '정면 front', dir: [1, 0.10, 0.02], up: [0, 1, 0] },
+  { name: '3·4 q34', dir: [0.72, 0.36, 0.62], up: [0, 1, 0] },
+  { name: '아래·앞', dir: [0.55, -0.62, 0.42], up: [0, 1, 0] },
+  { name: '위 top', dir: [0.001, 1, 0.001], up: [0, 0, -1] },
+  { name: '뒤 3·4', dir: [-0.7, 0.38, 0.62], up: [0, 1, 0] },
+] : [
+  { name: '측면 side', dir: [0, 0.10, 1], up: [0, 1, 0] },
+  { name: '정면 front', dir: [1, 0.12, 0.02], up: [0, 1, 0] },
+  { name: '3·4 q34', dir: [0.72, 0.42, 0.62], up: [0, 1, 0] },
+  { name: '위 top', dir: [0.001, 1, 0.001], up: [0, 0, -1] },
+  { name: '뒤 3·4 back', dir: [-0.7, 0.38, 0.62], up: [0, 1, 0] },
+  { name: '아래 below', dir: [0.45, -0.55, 0.7], up: [0, 1, 0] },
+];
+const cols = 2, rows = 3, cw = W / cols, ch = H / rows;
+const cams = views.map((v) => {
+  const cam = new THREE.PerspectiveCamera(34, cw / ch, 0.1, 400);
+  const d = new THREE.Vector3(...v.dir).normalize();
+  cam.position.copy(center).addScaledVector(d, radius * 3.6);
+  cam.up.set(...v.up);
+  cam.lookAt(center);
+  const dist = cam.position.distanceTo(center);
+  const fit = radius / Math.tan((34 * Math.PI) / 360);
+  cam.position.sub(center).multiplyScalar(Math.max(1, fit / dist) * 1.05).add(center);
+  cam.updateProjectionMatrix();
+  return cam;
+});
+
+views.forEach((v, i) => {
+  const col = i % cols, row = Math.floor(i / cols);
+  const x = col * cw;
+  const y = H - (row + 1) * ch;
+  renderer.setViewport(x, y, cw, ch);
+  renderer.setScissor(x, y, cw, ch);
+  renderer.render(scene, cams[i]);
+});
+
+const overlay = document.createElement('canvas');
+overlay.width = W; overlay.height = H;
+overlay.style.position = 'absolute'; overlay.style.left = '0'; overlay.style.top = '0'; overlay.style.pointerEvents = 'none';
+const c2 = overlay.getContext('2d');
+c2.strokeStyle = 'rgba(120,190,210,0.35)'; c2.lineWidth = 2;
+for (let i = 1; i < cols; i++) { c2.beginPath(); c2.moveTo(i * cw, 0); c2.lineTo(i * cw, H); c2.stroke(); }
+for (let i = 1; i < rows; i++) { c2.beginPath(); c2.moveTo(0, i * ch); c2.lineTo(W, i * ch); c2.stroke(); }
+c2.font = '700 22px system-ui, sans-serif';
+views.forEach((v, i) => {
+  const col = i % cols, row = Math.floor(i / cols);
+  c2.fillStyle = 'rgba(215,240,250,0.9)';
+  c2.fillText(v.name, col * cw + 14, row * ch + 32);
+});
+c2.fillStyle = 'rgba(255,255,255,0.95)';
+c2.font = '700 26px system-ui, sans-serif';
+c2.fillText(`${def.name} (${def.id}) kind=${def.model.kind} · ${size.x.toFixed(2)} × ${size.y.toFixed(2)} × ${size.z.toFixed(2)} · L=${def.model.len} H=${def.model.height} W=${def.model.width}`, 16, H - 16);
+document.body.appendChild(overlay);
+window.__done = true;
+</script>
+</body>
+</html>

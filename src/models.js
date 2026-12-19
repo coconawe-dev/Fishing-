@@ -1614,14 +1614,17 @@ function buildFishLegacy(def, { silhouette = false, hiRes = false } = {}) {
 /* ────────────────────────────── 지느러미 ────────────────────────────── */
 // 지느러미 판 — 얇은 입체(Extrude)로 만들어 옆·앞 어느 각도에서도 살아 보이게 한다.
 const FIN_DEPTH = 0.014;
-function shapeFin(points, material, { thickness = FIN_DEPTH, smooth = true } = {}) {
+function shapeFin(points, material, { thickness = FIN_DEPTH, smooth = true, corners = [] } = {}) {
   const shape = new THREE.Shape();
+  const cornerSet = corners && corners.length ? new Set(corners) : null;
   shape.moveTo(points[0][0], points[0][1]);
   for (let i = 1; i < points.length; i++) {
     const [x, y] = points[i];
-    if (smooth && i < points.length - 1) {
+    if (smooth && i < points.length - 1 && !(cornerSet && cornerSet.has(i))) {
       const [nx, ny] = points[i + 1];
-      shape.quadraticCurveTo(x, y, (x + nx) / 2, (y + ny) / 2);
+      // 다음 점이 꼭짓점(뾰족한 끝)이면 곡선을 꼭짓점까지 그린다
+      if (cornerSet && cornerSet.has(i + 1)) shape.quadraticCurveTo(x, y, nx, ny);
+      else shape.quadraticCurveTo(x, y, (x + nx) / 2, (y + ny) / 2);
     } else {
       shape.lineTo(x, y);
     }
@@ -1661,6 +1664,602 @@ const ANAL_SHAPES = {
 };
 const PECTORAL_SHAPE = [[0.02, 0.10], [-0.30, 0.34], [-0.72, 0.16], [-0.96, -0.04], [-0.52, -0.26], [-0.10, -0.14]];
 const PELVIC_SHAPE = [[0.02, 0.04], [-0.38, 0.30], [-0.82, -0.10], [-0.42, -0.42]];
+
+/* ══════════════════════════════ 상어 전용 빌더 ══════════════════════════════ */
+// 실제 상어의 체형·지느러미 비율을 따른다.
+//  · 꼬리 자루(얇고 좌우로 납작한 용골) → 최대 둘레(주둥이 뒤 38%) → 원추형 주둥이
+//  · 높고 뒤로 젖혀진 낫 모양 제1등지느러미 + 작은 제2등지느러미 + 뒷지느러미
+//  · 배지느러미, 넓고 뒤·아래로 젖힌 가슴지느러미
+//  · 상엽이 더 길고 뒤로 휘어진 비대칭 초승달 꼬리지느러미
+//  · 몸 옆 5줄 아가미, 배쪽 앞에 자리한 입과 삼각 이빨, 눈은 머리 옆면에 살짝 묻힌 작은 검은 눈
+// 정규화된 지느러미 윤곽 — 밑동은 y<0 으로 몸통 안에 묻어 틈이 없게 한다.
+const SHARK_DORSAL = [
+  [0.14, -0.22], [0.10, 0.00], [0.03, 0.36], [-0.10, 0.78], [-0.26, 1.00],
+  [-0.17, 0.62], [-0.20, 0.32], [-0.32, 0.10], [-0.50, 0.00], [-0.48, -0.22],
+];
+const SHARK_ANAL = [
+  [0.12, -0.22], [0.08, 0.00], [0.01, 0.34], [-0.12, 0.72], [-0.27, 1.00],
+  [-0.18, 0.56], [-0.21, 0.28], [-0.32, 0.08], [-0.46, 0.00], [-0.44, -0.22],
+];
+const SHARK_PECTORAL = [
+  [0.08, 0.20], [-0.20, 0.32], [-0.55, 0.28], [-1.02, 0.02],
+  [-0.70, -0.06], [-0.30, -0.20], [0.04, -0.20],
+];
+const SHARK_PELVIC = [
+  [0.04, 0.04], [-0.30, 0.30], [-0.86, 0.02], [-0.52, -0.24], [-0.05, -0.12],
+];
+// 비대칭 초승달 꼬리 — 윗엽이 더 길고 더 뒤로 휘며, 아랫엽도 뚜렷하게 발달한다.
+const SHARK_TAIL = [
+  [0.06, 0.12], [-0.05, 0.30], [-0.20, 0.60], [-0.46, 1.02],
+  [-0.36, 0.68], [-0.30, 0.36], [-0.25, 0.08],
+  [-0.25, -0.10], [-0.32, -0.34], [-0.46, -0.80],
+  [-0.28, -0.48], [-0.10, -0.18], [0.06, -0.10],
+];
+
+// 상어 몸통 반지름 곡선 (t: 0=꼬리 끝 → 1=주둥이 끝). 최대 둘레는 tMax.
+function sharkProfile(t, o = {}) {
+  const tMax = o.tMax ?? 0.62, rTail = o.rTail ?? 0.115, rEnd = o.rEnd ?? 0;
+  const tailPow = o.tailPow ?? 1.5, snoutPow = o.snoutPow ?? 2.15, snoutExp = o.snoutExp ?? 1.0;
+  if (t <= 0) return rTail;
+  if (t >= 1) return rEnd;
+  if (t < tMax) {
+    const s = t / tMax;
+    return rTail + (1 - rTail) * Math.pow(Math.sin(s * Math.PI * 0.5), tailPow);
+  }
+  const u = (t - tMax) / (1 - tMax);
+  return rEnd + (1 - rEnd) * Math.pow(Math.max(0, 1 - Math.pow(u, snoutPow)), snoutExp);
+}
+
+// 단면 타원 반지름 — 꼬리 자루는 좌우로 납작(수직 용골), 머리 끝은 살짝 넓적
+function sharkSectionAt(t, H, W, o = {}) {
+  const r = sharkProfile(t, o);
+  const keel = o.keel ?? 0.60, keelT = o.keelT ?? 0.28;
+  const wf = keel + (1 - keel) * Math.min(1, Math.max(0, t / keelT))
+    + (o.headWide ?? 0.10) * Math.min(1, Math.max(0, (t - 0.72) / 0.28));
+  const hs0 = o.headSlimStart ?? 0.70;
+  const hf = 1 - (o.headSlim ?? 0.10) * Math.min(1, Math.max(0, (t - hs0) / Math.max(0.05, 1 - hs0)));
+  return { r, ry: H * 0.5 * r * hf, rz: W * 0.5 * r * wf };
+}
+
+function sharkBodyGeometry(L, H, W, o = {}) {
+  const x0 = o.x0 ?? -0.46 * L, x1 = o.x1 ?? 0.50 * L;
+  const tEnd = o.tEnd ?? 0.998;
+  const segments = o.segments ?? 40, radial = o.radial ?? 24;
+  const belly = o.belly ?? 0.90;
+  const pos = [], uv = [], idx = [];
+  for (let i = 0; i <= segments; i++) {
+    const f = i / segments;
+    const t = f * tEnd;
+    const x = x0 + (x1 - x0) * f;
+    const { ry, rz } = sharkSectionAt(t, H, W, o);
+    for (let j = 0; j <= radial; j++) {
+      const a = (j / radial) * TAU;
+      const sy = Math.sin(a), sz = Math.cos(a);
+      pos.push(x, sy >= 0 ? sy * ry : sy * ry * belly, sz * rz);
+      // 상어는 등쪽이 본래 색(어두움), 배쪽이 밝은 색이 되도록 v 를 뒤집는다 (텍스처 상단 = 등)
+      // 등줄기(v=1)가 RepeatWrapping 경계에서 배 색으로 넘어가지 않도록 안쪽으로 살짝 여유를 둔다
+      uv.push(Math.min(1, Math.max(0, t)), 0.004 + (sy + 1) * 0.5 * 0.992);
+    }
+  }
+  for (let i = 0; i < segments; i++) {
+    for (let j = 0; j < radial; j++) {
+      const a = i * (radial + 1) + j;
+      const b = a + radial + 1;
+      idx.push(a, b, a + 1, b, b + 1, a + 1);
+    }
+  }
+  const nose = pos.length / 3;
+  pos.push(x1, o.noseY ?? 0, 0); uv.push(1, 0.5);
+  const tail = nose + 1;
+  pos.push(x0, 0, 0); uv.push(0, 0.5);
+  const last = segments * (radial + 1);
+  for (let j = 0; j < radial; j++) {
+    idx.push(last + j, nose, last + j + 1);
+    idx.push(tail, j, j + 1);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+// 납작하고 매끄럽게 좁아지는 톱 주둥이 블레이드 (+X 로 뻗는다)
+function flatBladeGeometry(len, wBase, wTip, hBase, hTip, { segments = 16, radial = 12, tipRound = 0.86 } = {}) {
+  const pos = [], uv = [], idx = [];
+  for (let i = 0; i <= segments; i++) {
+    const t = i / segments;
+    const x = t * len;
+    let k = 1;
+    if (t > tipRound) {
+      const q = (t - tipRound) / (1 - tipRound);
+      k = Math.sqrt(Math.max(0.0009, 1 - q * q * 0.992));
+    }
+    const w = (wBase + (wTip - wBase) * Math.pow(t, 0.85)) * k;
+    const h = (hBase + (hTip - hBase) * t) * k;
+    for (let j = 0; j <= radial; j++) {
+      const a = (j / radial) * TAU;
+      pos.push(x, Math.sin(a) * h, Math.cos(a) * w);
+      uv.push(t, 0.004 + (Math.sin(a) + 1) * 0.5 * 0.992);
+    }
+  }
+  for (let i = 0; i < segments; i++) {
+    for (let j = 0; j < radial; j++) {
+      const a = i * (radial + 1) + j;
+      const b = a + radial + 1;
+      idx.push(a, b, a + 1, b, b + 1, a + 1);
+    }
+  }
+  const tip = pos.length / 3;
+  pos.push(len + wTip * 0.25, 0, 0); uv.push(1, 0.5);
+  const base = tip + 1;
+  pos.push(0, 0, 0); uv.push(0, 0.5);
+  const last = segments * (radial + 1);
+  for (let j = 0; j < radial; j++) {
+    idx.push(last + j, tip, last + j + 1);
+    idx.push(base, j, j + 1);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+// 망치상어 두부확장(cephalofoil) — 몸통 앞에서 좌우로 뻗고 끝이 뒤로 살짝 휘어진 납작한 망치
+function cephalofoilGeometry({ x0, chord, thick, halfSpan, sweep, nu = 30, nt = 20 }) {
+  const pos = [], uv = [], idx = [];
+  for (let i = 0; i <= nu; i++) {
+    const u = -1 + (2 * i) / nu;
+    const au = Math.abs(u);
+    const k = Math.sqrt(Math.max(0.0004, 1 - Math.pow(au, 5.0) * 0.985));
+    const cx = x0 - sweep * Math.pow(au, 1.6);
+    const ch = chord * k;
+    const th = thick * (0.50 + 0.50 * k);
+    for (let j = 0; j <= nt; j++) {
+      const a = (j / nt) * TAU;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      const x = cx + ca * ch;
+      const y = sa * th * (sa < 0 ? 0.88 : 1.0);
+      pos.push(x, y, u * halfSpan);
+      uv.push(Math.min(1, Math.max(0, 0.5 + (x - x0) / (chord * 2))), 0.004 + (sa + 1) * 0.5 * 0.992);
+    }
+  }
+  for (let i = 0; i < nu; i++) {
+    for (let j = 0; j < nt; j++) {
+      const a = i * (nt + 1) + j;
+      const b = a + nt + 1;
+      idx.push(a, a + 1, b, b, a + 1, b + 1);
+    }
+  }
+  const c0 = pos.length / 3;
+  pos.push(x0 - sweep, 0, -halfSpan); uv.push(0.03, 0.5);
+  const c1 = c0 + 1;
+  pos.push(x0 - sweep, 0, halfSpan); uv.push(0.03, 0.5);
+  const firstRing = 0, lastRing = nu * (nt + 1);
+  for (let j = 0; j < nt; j++) {
+    idx.push(c0, firstRing + j + 1, firstRing + j);
+    idx.push(c1, lastRing + j, lastRing + j + 1);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+function buildShark(kind, S) {
+  const { m, body, bodyMat, finMat, finSoft, boneMat, mouthMat, silhouette, anims, L, Hh, Ww, tailSize, has } = S;
+  const sides = [-1, 1];
+  const toothGeo4 = geo('tooth4', () => new THREE.ConeGeometry(1, 1, 4));
+  const eyeMat = silhouette ? null : new THREE.MeshStandardMaterial({ color: 0x0b0e12, roughness: 0.12, metalness: 0.3 });
+  const slitMat = silhouette ? null : mat(shade(m.color, 0.42), { roughness: 0.85 });
+  const latMat = silhouette ? null : basicMat(shade(m.color, 0.62));
+  const scarMat = silhouette ? null : basicMat(0xf2f6fa);
+  const whorlBandMat = silhouette ? null : mat(shade(m.belly || m.color, 0.50), { roughness: 0.75 });
+  const glintMat = S.glintMat;
+
+  let M = null;
+  const setBody = (o) => {
+    const x0 = o.x0 ?? -0.46 * L, x1 = o.x1 ?? 0.50 * L, tEnd = o.tEnd ?? 0.998;
+    const belly = o.belly ?? 0.90;
+    const tOfX = (x) => Math.max(0, Math.min(1, ((x - x0) / (x1 - x0)) * tEnd));
+    const secAt = (x) => sharkSectionAt(tOfX(x), Hh, Ww, o);
+    M = {
+      o, x0, x1, secAt, tOfX, belly,
+      top: (x) => secAt(x).ry,
+      bot: (x) => -secAt(x).ry * belly,
+      zAt: (x, y) => {
+        const s = secAt(x);
+        const k = y >= 0 ? s.ry : s.ry * belly;
+        return s.rz * Math.sqrt(Math.max(0, 1 - (y * y) / Math.max(1e-9, k * k)));
+      },
+    };
+    const mesh = new THREE.Mesh(sharkBodyGeometry(L, Hh, Ww, o), bodyMat);
+    body.add(mesh);
+    return mesh;
+  };
+
+  // ── 지느러미 ──
+  const addDorsalFin = (atX, size = 1, opts = {}) => {
+    const sy = Hh * 0.62 * size * (opts.h || 1);
+    const sx = L * 0.30 * size * (opts.w || 1);
+    const baseY = M.top(atX) - Hh * 0.015;
+    const f = shapeFin(opts.shape || SHARK_DORSAL, finMat, { smooth: true, corners: [4] });
+    f.scale.set(sx, sy, Math.max(0.45, L * 0.36));
+    f.position.set(atX, baseY, 0);
+    f.rotation.z = opts.lean || 0;
+    body.add(f);
+    anims.push((tt) => { f.rotation.z = (opts.lean || 0) + Math.sin(tt * 1.9 + atX) * 0.025; });
+    return f;
+  };
+  const addAnalFin = (atX, size = 0.42) => {
+    const sy = Hh * 0.62 * size, sx = L * 0.30 * size;
+    const baseY = M.bot(atX) + Hh * 0.012;
+    const f = shapeFin(SHARK_ANAL, finSoft, { smooth: true, corners: [4] });
+    f.scale.set(sx, -sy, Math.max(0.45, L * 0.36));
+    f.position.set(atX, baseY, 0);
+    body.add(f);
+    anims.push((tt) => { f.rotation.z = Math.sin(tt * 2.1 + 1.2) * 0.03; });
+    return f;
+  };
+  // 지느러미를 몸 옆에서 수평 날개처럼 펼친다: span(뒤·밖·아래 방향) 과 chord(앞·밖 방향) 기저로 자세를 잡는다
+  const addSideFinPair = (shape, matF, { atX, y, size, spanLen, chordLen, corners, sweep = 0.72, down = 0.28, flap = 0.12, speed = 2.8, embed = 0.05, phaseK = 1.1 }) => {
+    for (const side of sides) {
+      const sd = new THREE.Vector3(-Math.cos(sweep), -down, side * Math.sin(sweep)).normalize();
+      const c = new THREE.Vector3(Math.sin(sweep), 0, side * Math.cos(sweep));
+      c.addScaledVector(sd, -c.dot(sd)).normalize();
+      const xAxis = sd.clone().negate();
+      const yAxis = c;
+      const zAxis = new THREE.Vector3().crossVectors(xAxis, yAxis).normalize();
+      const pivot = new THREE.Group();
+      pivot.position.set(atX, y, side * (M.zAt(atX, y) - Ww * embed));
+      pivot.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(xAxis, yAxis, zAxis));
+      body.add(pivot);
+      const f = shapeFin(shape, matF, { smooth: true, corners });
+      f.scale.set(spanLen, chordLen, Math.max(0.4, L * 0.36));
+      pivot.add(f);
+      anims.push((tt) => { f.rotation.x = Math.sin(tt * speed + side * phaseK) * flap; });
+    }
+  };
+  const addPectoralPair = (atX, yFrac = -0.28, size = 1, opts = {}) => {
+    addSideFinPair(SHARK_PECTORAL, finSoft, {
+      atX, y: Hh * yFrac, size, spanLen: L * 0.235 * size, chordLen: Hh * 0.86 * size, corners: [3],
+      sweep: opts.sweep ?? 0.76, down: opts.down ?? 0.30, flap: 0.12, speed: 2.8, embed: 0.05,
+    });
+  };
+  const addPelvicPair = (atX, size = 0.6) => {
+    addSideFinPair(SHARK_PELVIC, finSoft, {
+      atX, y: M.bot(atX) * 0.55, size, spanLen: L * 0.12 * size, chordLen: Hh * 0.44 * size, corners: [2],
+      sweep: 0.62, down: 0.55, flap: 0.08, speed: 2.4, embed: 0.04, phaseK: 0.4,
+    });
+  };
+  const addTailFin = (atX, size = 1, opts = {}) => {
+    const sx = L * 0.34 * size * (opts.w || 1), sy = Hh * 0.54 * size * (opts.h || 1);
+    const f = shapeFin(SHARK_TAIL, finMat, { smooth: true, corners: [3, 9] });
+    f.scale.set(sx, sy, Math.max(0.5, L * 0.42));
+    f.position.set(atX, opts.y ?? 0, 0);
+    body.add(f);
+    anims.push((tt) => { f.rotation.y = Math.sin(tt * 2.6 + 0.4) * 0.30; });
+    return f;
+  };
+
+  // ── 몸 표면을 따라가는 가는 선 (아가미 틈·흉터·옆줄) ──
+  const surfaceTube = (pts, radius, material) => {
+    const v3 = pts.map(([x, y, out = 0]) => new THREE.Vector3(x, y, out));
+    const g = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(v3), Math.max(4, pts.length * 2), radius, 4, false);
+    const mesh = new THREE.Mesh(g, material);
+    body.add(mesh);
+    return mesh;
+  };
+  const addGills = (xFirst, opts = {}) => {
+    if (silhouette) return;
+    const count = opts.count ?? 5, gap = (opts.gap ?? 0.0155) * L;
+    const yMid = (opts.yMid ?? 0.0) * Hh;
+    const span = opts.span ?? 0.72;
+    for (const side of sides) {
+      for (let i = 0; i < count; i++) {
+        const x = xFirst - i * gap;
+        const s = M.secAt(x);
+        const h = s.ry * span;
+        const pts = [];
+        for (let k = 0; k <= 4; k++) {
+          const f = k / 4;                         // 위 → 아래
+          const yy = yMid + h * (0.55 - f * 1.10);
+          const xx = x - f * 0.007 * L;            // 아래쪽이 뒤로 살짝 기울어
+          pts.push([xx, yy, side * (M.zAt(xx, yy) + 0.0012 * L)]);
+        }
+        surfaceTube(pts, Math.max(0.0022 * L, 0.003), slitMat);
+      }
+    }
+  };
+  const addLateralLine = () => {
+    if (silhouette) return;
+    for (const side of sides) {
+      const pts = [];
+      for (let k = 0; k <= 8; k++) {
+        const x = L * (0.25 - (k / 8) * 0.60);
+        const s = M.secAt(x);
+        const y = s.ry * 0.12;
+        pts.push([x, y, side * (M.zAt(x, y) + 0.0008 * L)]);
+      }
+      surfaceTube(pts, Math.max(0.0011 * L, 0.0016), latMat);
+    }
+  };
+  const addScars = () => {
+    if (silhouette) return;
+    for (const [dx, dy, len] of [[0, 0, 0.085], [0.040, -0.030, 0.062], [0.072, -0.070, 0.048]]) {
+      const xa = L * (0.035 + dx), ya = Hh * (0.40 + dy);
+      const pts = [];
+      for (let k = 0; k <= 3; k++) {
+        const f = k / 3;
+        const xx = xa - L * len * f * 0.78, yy = ya + Hh * 0.13 * (f - 0.5);
+        pts.push([xx, yy, M.zAt(xx, yy) + 0.0016 * L]);
+      }
+      surfaceTube(pts, Math.max(0.0024 * L, 0.003), scarMat);
+    }
+  };
+
+  // ── 눈 — 머리 옆면에 살짝 묻힌 작은 검은 눈 ──
+  const addSharkEyes = (x, y, size, zAbs) => {
+    if (silhouette) return;
+    for (const side of sides) {
+      const z = zAbs != null ? zAbs : (M.zAt(x, y) - size * 0.30);
+      const e = new THREE.Mesh(sphereLo(), eyeMat);
+      e.scale.set(size * 0.82, size, size);
+      e.position.set(x, y, side * z);
+      body.add(e);
+      const g = new THREE.Mesh(sphereLo(), glintMat);
+      g.scale.setScalar(size * 0.18);
+      g.position.set(x + size * 0.33, y + size * 0.30, side * (z + size * 0.76));
+      body.add(g);
+    }
+  };
+
+  // ── 입 — 배쪽 앞에 자리한 초승달 입과 안쪽으로 배열된 이빨 ──
+  const toothSize = (tone) => {
+    if (tone === 'mega') return { h: 0.062 * L, w: 0.048 * L, d: 0.016 * L };
+    if (tone === 'normal') return { h: 0.040 * L, w: 0.031 * L, d: 0.011 * L };
+    if (tone === 'small') return { h: 0.030 * L, w: 0.023 * L, d: 0.009 * L };
+    return null;
+  };
+  const addSharkMouth = (xFront, opts = {}) => {
+    if (silhouette) return;
+    const phiMax = opts.phiMax ?? 1.22;
+    const sweep = (opts.sweep ?? 0.055) * L;
+    const belly = M.belly;
+    const mouthPt = (phi) => {
+      const x = xFront - sweep * Math.pow(phi / phiMax, 2);
+      const sec = M.secAt(x);
+      return { x, y: -sec.ry * belly * Math.cos(phi), z: sec.rz * Math.sin(phi), sec };
+    };
+    // 어두운 입 틈 — 배 표면을 따라 초승달로 휘는 띠
+    const pts = [];
+    for (let k = 0; k <= 10; k++) {
+      const phi = -phiMax + (2 * phiMax) * (k / 10);
+      const p = mouthPt(phi);
+      pts.push(new THREE.Vector3(p.x, p.y * 1.01, p.z * 1.01));
+    }
+    const band = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 18, (opts.thick ?? 0.0135) * L, 6, false), mouthMat);
+    body.add(band);
+    const ts = toothSize(opts.tone ?? 'small');
+    if (!ts) return;
+    const n = opts.n ?? (opts.tone === 'mega' ? 9 : 11);
+    const upY = new THREE.Vector3(0, 1, 0);
+    for (let i = 0; i < n; i++) {
+      const phi = -phiMax * 0.90 + (2 * phiMax * 0.90) * (i / Math.max(1, n - 1));
+      const p = mouthPt(phi);
+      const ny = p.y / Math.max(1e-6, p.sec.ry * belly);
+      const nz = p.z / Math.max(1e-6, p.sec.rz);
+      const nrm = new THREE.Vector3(0, ny, nz).normalize();
+      // 윗니 — 입 앞쪽 가장자리에서 바깥·아래로 뻗는다
+      const upDir = new THREE.Vector3(ny > 0 ? -0.40 : 0.40, nrm.y, nrm.z).normalize();
+      const tu = new THREE.Mesh(toothGeo4, boneMat);
+      tu.scale.set(ts.w * 0.72, ts.h, ts.d * 0.72);
+      tu.quaternion.setFromUnitVectors(upY, upDir);
+      tu.position.set(p.x + 0.007 * L, p.y, p.z).addScaledVector(upDir, ts.h * 0.44).addScaledVector(nrm, -0.002 * L);
+      body.add(tu);
+      // 아랫니 — 살짝 뒤쪽 가장자리, 조금 작고 반대 방향으로 기울어 교차한다
+      if (i % 2 === 0) {
+        const loDir = new THREE.Vector3(upDir.x > 0 ? -0.72 : 0.72, nrm.y * 0.85, nrm.z).normalize();
+        const tl = new THREE.Mesh(toothGeo4, boneMat);
+        tl.scale.set(ts.w * 0.60, ts.h * 0.80, ts.d * 0.65);
+        tl.quaternion.setFromUnitVectors(upY, loDir);
+        tl.position.set(p.x - 0.006 * L, p.y, p.z).addScaledVector(loDir, ts.h * 0.36).addScaledVector(nrm, -0.002 * L);
+        body.add(tl);
+      }
+    }
+  };
+  // 납작한 머리(망치 두부·톱상어 머리) 밑면의 단순한 타원 입 — 이빨 두 줄
+  const addVentralMouth = ({ cx, cy, halfW, tone = 'small', n = 9, sweep = 0.02 * L, yR }) => {
+    if (silhouette) return;
+    const yr = yR ?? Hh * 0.075;
+    const mm = new THREE.Mesh(sphereLo(), mouthMat);
+    mm.scale.set(L * 0.042, yr, halfW);
+    mm.position.set(cx, cy, 0);
+    body.add(mm);
+    const ts = toothSize(tone);
+    if (!ts) return;
+    const upY = new THREE.Vector3(0, 1, 0);
+    for (let i = 0; i < n; i++) {
+      const s = -1 + (2 * i) / Math.max(1, n - 1);
+      const z = halfW * 0.84 * Math.sin(s * 1.25);
+      const x = cx + L * 0.010 - sweep * s * s;
+      const dirU = new THREE.Vector3(0.34, -1.0, 0.55 * s).normalize();
+      const tu = new THREE.Mesh(toothGeo4, boneMat);
+      tu.scale.set(ts.w * 0.72, ts.h * 0.90, ts.d * 0.72);
+      tu.quaternion.setFromUnitVectors(upY, dirU);
+      tu.position.set(x + 0.010 * L, cy - yr * 0.35, z).addScaledVector(dirU, ts.h * 0.40);
+      body.add(tu);
+      if (i % 2 === 0) {
+        const dirL = new THREE.Vector3(-0.34, -0.72, 0.60 * s).normalize();
+        const tl = new THREE.Mesh(toothGeo4, boneMat);
+        tl.scale.set(ts.w * 0.60, ts.h * 0.72, ts.d * 0.65);
+        tl.quaternion.setFromUnitVectors(upY, dirL);
+        tl.position.set(x - 0.008 * L, cy - yr * 0.35, z).addScaledVector(dirL, ts.h * 0.32);
+        body.add(tl);
+      }
+    }
+  };
+
+  let noseX = L * 0.5;
+
+  if (kind === 'hammer') {
+    // ── 망치상어 — 매끄러운 몸통 + T자 두부확장 + 양 끝 눈 ──
+    const halfSpan = Ww * 0.95, chord = L * 0.085, thick = Hh * 0.29, sweep = L * 0.028, fx0 = L * 0.430;
+    setBody({ x0: -0.46 * L, x1: L * 0.445, tEnd: 0.845, tMax: 0.58, rTail: 0.115, tailPow: 1.5, snoutPow: 2.1, snoutExp: 1.0, belly: 0.88, keel: 0.60, headSlim: 0.36, headSlimStart: 0.55, headWide: 0.0 });
+    const foil = new THREE.Mesh(cephalofoilGeometry({ x0: fx0, chord, thick, halfSpan, sweep }), bodyMat);
+    body.add(foil);
+    // 두부확장 양 끝의 눈 — 실제 귀상어처럼 끝단 앞쪽에 달린다
+    const tipX = fx0 - sweep + chord * 0.14 * 0.2;
+    const eyeS = Math.max(0.016, Hh * 0.092) * (m.eyes || 1);
+    addSharkEyes(tipX, 0.0, eyeS, halfSpan - eyeS * 0.42);
+    // 콧구멍 — 앞 가장자리 양쪽 끝 근처
+    if (!silhouette) {
+      for (const side of sides) {
+        const u = 0.80;
+        const k = Math.sqrt(1 - Math.pow(u, 5.0) * 0.985);
+        const cx = fx0 - sweep * Math.pow(u, 1.6) + chord * k * 0.52;
+        const cy = -thick * (0.50 + 0.50 * k) * 0.62;
+        const ns = new THREE.Mesh(sphereLo(), slitMat);
+        ns.scale.set(L * 0.016, Hh * 0.020, L * 0.020);
+        ns.position.set(cx, cy, side * u * halfSpan);
+        body.add(ns);
+      }
+    }
+    addVentralMouth({ cx: fx0 + L * 0.004, cy: -thick * 0.72, halfW: Ww * 0.30, tone: 'small', n: 9, sweep: 0.026 * L, yR: Hh * 0.085 });
+    addGills(L * 0.305, { gap: 0.0165, span: 0.74 });
+    addDorsalFin(-L * 0.02, 1.0, { h: 1.08 });
+    addDorsalFin(-L * 0.30, 0.34, { h: 0.95 });
+    addAnalFin(-L * 0.30, 0.40);
+    addPectoralPair(L * 0.20, -0.30, 1.0);
+    addPelvicPair(-L * 0.08, 0.62);
+    addTailFin(-L * 0.435, 1.0, { h: 1.08 });
+    addLateralLine();
+    noseX = fx0 + chord * 0.06;
+  } else if (kind === 'saw') {
+    // ── 톱상어 — 납작한 몸 + 양옆에 톱니가 대칭으로 박힌 긴 톱 주둥이 ──
+    setBody({ x0: -0.46 * L, x1: L * 0.44, tEnd: 0.90, tMax: 0.60, rTail: 0.14, tailPow: 1.35, snoutPow: 1.9, snoutExp: 1.0, belly: 0.80, keel: 0.56, keelT: 0.30, headSlim: 0.24, headWide: 0.02 });
+    // 톱 주둥이 — 납작하게 좁아지는 블레이드
+    const rosLen = L * 0.46, rosX0 = L * 0.425;
+    const secEnd = M.secAt(L * 0.44);
+    const wBase = secEnd.rz * 1.02, hBase = Hh * 0.115;
+    const wTip = wBase * 0.58, hTip = hBase * 0.40;
+    const blade = new THREE.Mesh(flatBladeGeometry(rosLen, wBase, wTip, hBase, hTip), bodyMat);
+    blade.position.set(rosX0, 0, 0);
+    body.add(blade);
+    // 톱니 — 양옆에 대칭으로 촘촘히 박힌 납작한 삼각 톱니
+    if (!silhouette) {
+      const NT = 11;
+      const toothLen = L * 0.044, toothChord = L * 0.016, toothThick = L * 0.006;
+      for (let i = 0; i < NT; i++) {
+        const f = (i + 0.55) / NT;
+        const tt = 0.06 + f * 0.88;
+        const x = rosX0 + rosLen * tt;
+        const k = tt > 0.86 ? Math.sqrt(Math.max(0.05, 1 - Math.pow((tt - 0.86) / 0.14, 2) * 0.95)) : 1;
+        const w = (wBase + (wTip - wBase) * Math.pow(tt, 0.85)) * k;
+        for (const side of sides) {
+          const th = new THREE.Mesh(toothGeo4, boneMat);
+          th.scale.set(toothChord * 0.85, toothLen, toothThick);
+          th.rotation.x = side * Math.PI / 2;
+          th.position.set(x, 0, side * (w + toothLen * 0.40));
+          body.add(th);
+        }
+      }
+    }
+    addSharkEyes(L * 0.335, M.top(L * 0.335) * 0.80, Math.max(0.016, Hh * 0.125));
+    addVentralMouth({ cx: L * 0.365, cy: M.bot(L * 0.365) + Hh * 0.045, halfW: Ww * 0.24, tone: 'small', n: 8, sweep: 0.020 * L, yR: Hh * 0.070 });
+    // 톱상어의 아가미는 머리 밑면에 있다 — 배쪽 아래 옆면에 짧게 자리한다
+    addGills(L * 0.300, { gap: 0.0165, span: 0.66, yMid: -0.14 });
+    addDorsalFin(-L * 0.10, 1.05, { h: 1.15 });
+    addDorsalFin(-L * 0.29, 0.62, { h: 1.0 });
+    addPectoralPair(L * 0.19, -0.16, 1.0, { sweep: 1.02, down: 0.10 });
+    addPelvicPair(-L * 0.02, 0.60);
+    addTailFin(-L * 0.435, 0.86, { h: 0.94, w: 0.92 });
+    addLateralLine();
+    noseX = rosX0 + rosLen;
+  } else if (kind === 'helico') {
+    // ── 헬리코프리온 — 유선형 상어 몸 + 아래턱에 감긴 나선 이빨(whorl) ──
+    setBody({ x0: -0.46 * L, x1: L * 0.50, tEnd: 0.998, tMax: 0.58, rTail: 0.12, tailPow: 1.45, snoutPow: 2.05, snoutExp: 1.0, belly: 0.86, keel: 0.62, headSlim: 0.05, headWide: 0.06 });
+    const wx = L * 0.470, wy = -Hh * 0.54, R = Hh * 0.30;
+    // 아래턱 — 목 밑에서 앞아래로 뻗어 나선 이빨을 받친다
+    const jA = new THREE.Vector3(L * 0.29, -Hh * 0.18, 0), jB = new THREE.Vector3(wx - L * 0.055, wy + Hh * 0.04, 0);
+    const jLen = jA.distanceTo(jB) * 1.06;
+    const jAng = Math.atan2(jB.y - jA.y, jB.x - jA.x);
+    const jawGeo = bodyGeometry({ L: jLen, H: Hh * 0.24, W: Ww * 0.32, segments: 14, radial: 16, head: 0.44, tailW: 0.66, belly: 0.95 });
+    { // 상어 몸통과 같은 색 방향(등=본래 색, 배=밝은 색)으로 uv 뒤집기
+      const ua = jawGeo.attributes.uv;
+      for (let i = 0; i < ua.count; i++) ua.setY(i, 1 - ua.getY(i));
+      ua.needsUpdate = true;
+    }
+    const jaw = new THREE.Mesh(jawGeo, bodyMat);
+    jaw.position.copy(jA).add(jB).multiplyScalar(0.5);
+    jaw.rotation.z = jAng;
+    body.add(jaw);
+    // 나선 이빨 — 세로 단면(XY) 안에서 소용돌이치며 감기는 톱니바퀴
+    const whorl = new THREE.Group();
+    whorl.position.set(wx, wy, 0);
+    body.add(whorl);
+    const turns = 2.30 * TAU;
+    const spR = (th) => R * (0.24 + 0.76 * Math.pow(Math.max(0, th) / turns, 0.85));
+    const bpts = [];
+    for (let i = 0; i <= 40; i++) {
+      const th = (i / 40) * turns;
+      const r = spR(th);
+      bpts.push(new THREE.Vector3(Math.cos(th) * r, Math.sin(th) * r, 0));
+    }
+    if (!silhouette) {
+      const band = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(bpts), 50, R * 0.13, 5, false), whorlBandMat);
+      whorl.add(band);
+      const NT = 24;
+      for (let i = 0; i < NT; i++) {
+        const th = ((i + 0.5) / NT) * turns;
+        const u = th / turns;
+        const r = spR(th);
+        const h = R * (0.24 + 0.48 * Math.pow(u, 0.8));
+        const t = new THREE.Mesh(toothGeo4, boneMat);
+        t.scale.set(h * 0.34, h, h * 0.28);
+        t.rotation.z = th - Math.PI / 2;
+        t.position.set(Math.cos(th) * (r + h * 0.44), Math.sin(th) * (r + h * 0.44), 0);
+        whorl.add(t);
+      }
+      anims.push((t) => { whorl.rotation.z = Math.sin(t * 1.3) * 0.04; });
+    }
+    addSharkMouth(L * 0.435, { phiMax: 1.02, sweep: 0.048, tone: 'none', thick: 0.010 });
+    addSharkEyes(L * 0.385, M.secAt(L * 0.385).ry * 0.30, Math.max(0.014, Hh * 0.085 * (m.eyes || 1)));
+    addGills(L * 0.320, { gap: 0.0155 });
+    addDorsalFin(-L * 0.02, 1.0, { h: 1.04 });
+    addDorsalFin(-L * 0.30, 0.36, { h: 0.95 });
+    addAnalFin(-L * 0.30, 0.40);
+    addPectoralPair(L * 0.19, -0.28, 1.0);
+    addPelvicPair(-L * 0.08, 0.62);
+    addTailFin(-L * 0.435, 1.0);
+    addLateralLine();
+    noseX = wx + R * 1.2;
+  } else {
+    // ── 일반 상어 (백상아리·산호상어·흑요석상어·크림슨상어·메갈로돈) ──
+    const mega = S.id === 'megalodon' || has('megatooth');
+    const heavy = S.id === 'megalodon' ? { tMax: 0.56, snoutPow: 2.35, tailPow: 1.55, rTail: 0.12 } : {};
+    setBody({ x0: -0.46 * L, x1: 0.50 * L, tEnd: 0.998, tMax: 0.59, rTail: 0.112, tailPow: 1.5, snoutPow: 2.15, snoutExp: 1.0, belly: 0.88, keel: 0.60, headSlim: 0.08, headWide: 0.08, ...heavy });
+    const tone = has('megatooth') ? 'mega' : (has('teeth') ? 'normal' : 'small');
+    addSharkMouth(L * (mega ? 0.415 : 0.425), { phiMax: 1.22, sweep: 0.056, tone, n: mega ? 9 : 11, thick: mega ? 0.0155 : 0.0135 });
+    addSharkEyes(L * 0.385, M.secAt(L * 0.385).ry * 0.30, Math.max(0.016, Hh * 0.085 * (m.eyes || 1)));
+    addGills(L * 0.315, { gap: 0.0155 });
+    addDorsalFin(-L * 0.02, 1.0, { h: mega ? 1.05 : 1.0 });
+    addDorsalFin(-L * 0.30, 0.34, { h: 0.95 });
+    addAnalFin(-L * 0.30, 0.40);
+    addPectoralPair(L * 0.19, -0.30, 1.0);
+    addPelvicPair(-L * 0.08, 0.62);
+    addTailFin(-L * 0.435, 1.0);
+    addLateralLine();
+    if (has('scar')) addScars();
+    noseX = L * 0.5;
+  }
+  return noseX;
+}
 
 /* ────────────────────────────── 물고기 본체 ────────────────────────────── */
 // 84종(79 + 선사시대 5) 공용 빌더. 종마다 model 스펙만 바꿔도 확실히 달라 보이게,
@@ -2075,43 +2674,9 @@ export function buildFishNew(def, { silhouette = false, hiRes = false } = {}) {
     anims.push((t) => { tail.rotation.y = Math.sin(t * 2.2) * 0.3; });
     body.add(tail);
     noseX = L * 0.56;
-  } else if (kind === 'helico') {
-    // 헬리코프리온 — 상어 체형 + 하악 나선 톱니
-    const b = new THREE.Mesh(bodyGeometry({ L: L * 0.92, H: Hh, W: Ww, segments: 24, radial: 20, head: 0.30, tailW: 0.2 }), bodyMat);
-    body.add(b);
-    const snout = new THREE.Mesh(bodyGeometry({ L: L * 0.34, H: Hh * 0.5, W: Ww * 0.6, segments: 12, radial: 14, head: 0.45, tailW: 0.4 }), bodyMat);
-    snout.position.set(L * 0.56, Hh * 0.02, 0);
-    body.add(snout);
-    // 나선 톱니 — 아래턱 앞쪽에 감긴 원판 + 톱니
-    const whorl = new THREE.Group();
-    whorl.position.set(L * 0.46, -Hh * 0.22, 0);
-    const disc = new THREE.Mesh(new THREE.CylinderGeometry(Hh * 0.34, Hh * 0.34, Ww * 0.14, 18), mat(shade(m.belly || m.color, 0.92), { roughness: 0.6 }));
-    disc.rotation.x = Math.PI / 2;
-    disc.rotation.z = Math.PI / 2;
-    whorl.add(disc);
-    for (let i = 0; i < 16; i++) {
-      const a = (i / 16) * Math.PI * 2.4;
-      const r = Hh * (0.10 + (i / 16) * 0.24);
-      const tooth = new THREE.Mesh(coneGeo(), boneMat);
-      tooth.scale.set(L * 0.012, L * 0.055, L * 0.012);
-      tooth.position.set(0, Math.cos(a) * r, Math.sin(a) * r);
-      tooth.rotation.x = -a;
-      whorl.add(tooth);
-    }
-    body.add(whorl);
-    anims.push((t) => { whorl.rotation.x = Math.sin(t * 1.6) * 0.08; });
-    addMouth(L * 0.68, -Hh * 0.06, 0.8);
-    addEyes(L * 0.40, Hh * 0.20, Ww * 0.40, Math.max(0.014, Hh * 0.08));
-    addDorsal('shark', -L * 0.04, 1.0, { scaleY: 0.5 });
-    addAnal(-L * 0.28);
-    addPectorals(L * 0.14, -Hh * 0.18, Ww * 0.42, 1.0);
-    addGills(L * 0.24);
-    const tail = shapeFin(TAIL_SHAPES.crescent, finMat, { smooth: false });
-    tail.scale.set(L * 0.20, Hh * 0.85, Math.max(0.5, L * 0.45));
-    tail.position.set(-L * 0.465, 0, 0);
-    body.add(tail);
-    anims.push((t) => { tail.rotation.y = Math.sin(t * 2.4) * 0.28; });
-    noseX = L * 0.74;
+  } else if (kind === 'hammer' || kind === 'saw' || kind === 'helico' || kind === 'shark') {
+    // 상어류 — 실제 상어 체형 전용 빌더 (주둥이·지느러미·꼬리·아가미·입·이빨·망치머리·톱·나선이빨)
+    noseX = buildShark(kind, { id: def.id, m, body, bodyMat, finMat, finSoft, boneMat, mouthMat, eyeBlack, glintMat, silhouette, anims, L, Hh, Ww, tailSize, has });
   } else if (kind === 'livyatan') {
     // 레비아탄 멜비레이 — 거대한 둥근 이마(향유기관)와 어른 팔만 한 이빨을 가진 거대 향유고래
     const b = new THREE.Mesh(bodyGeometry({ L: L * 0.88, H: Hh, W: Ww, segments: 26, radial: 22, head: 0.9, tailW: 0.3 }), bodyMat);
@@ -2708,65 +3273,6 @@ export function buildFishNew(def, { silhouette = false, hiRes = false } = {}) {
     });
     anims.push((t) => { body.rotation.y = Math.sin(t * 1.05 + 0.3) * 0.045; });
     noseX = L * 0.75;
-  } else if (kind === 'hammer') {
-    // 망치상어 — 넓게 퍼진 망치 머리
-    const b = new THREE.Mesh(bodyGeometry({ L: L * 0.92, H: Hh, W: Ww, segments: 22, radial: 20, head: 0.28, tailW: 0.18 }), bodyMat);
-    body.add(b);
-    const head = new THREE.Mesh(sphereGeo(), bodyMat);
-    head.scale.set(L * 0.075, Hh * 0.26, Ww * 1.02);
-    head.position.set(L * 0.455, Hh * 0.02, 0);
-    body.add(head);
-    if (!silhouette) {
-      for (const side of [-1, 1]) {
-        const w = new THREE.Mesh(sphereLo(), eyeWhite);
-        w.scale.setScalar(Math.max(0.015, 0.04 * L));
-        w.position.set(L * 0.455, Hh * 0.08, side * Ww * 0.96);
-        body.add(w);
-        const p = new THREE.Mesh(sphereLo(), eyeBlack);
-        p.scale.setScalar(Math.max(0.008, 0.022 * L));
-        p.position.set(L * 0.465, Hh * 0.09, side * (Ww * 0.96 + 0.012));
-        body.add(p);
-      }
-    }
-    addDorsal('shark', -L * 0.02, 1.05, { scaleY: 0.55 });
-    addDorsal('hump', -L * 0.28, 0.6, { scaleY: 0.4 });
-    addPectorals(L * 0.10, -Hh * 0.16, Ww * 0.42, 1.0);
-    addPelvics(-L * 0.16, -Hh * 0.4, Ww * 0.24, 0.7);
-    addAnal(-L * 0.30, 0.7);
-    addCaudal('crescent');
-    addGills(L * 0.22);
-    addMouth(L * 0.48, -Hh * 0.12, 1.0);
-    noseX = L * 0.5;
-  } else if (kind === 'saw') {
-    // 톱상어 — 납작한 톱 주둥이 + 양옆 톱니
-    const b = new THREE.Mesh(bodyGeometry({ L: L * 0.82, H: Hh, W: Ww, segments: 22, radial: 18, head: 0.26, tailW: 0.22 }), bodyMat);
-    body.add(b);
-    const bladeLen = L * 0.62;
-    const blade = new THREE.Mesh(boxGeo(), bodyMat);
-    blade.scale.set(bladeLen, Hh * 0.18, Ww * 0.36);
-    blade.position.set(L * 0.42 + bladeLen * 0.44, 0, 0);
-    body.add(blade);
-    if (!silhouette) {
-      for (const side of [-1, 1]) {
-        for (let i = 0; i < 8; i++) {
-          const tooth = new THREE.Mesh(coneGeo(), boneMat);
-          tooth.scale.set(0.008 * L, 0.05 * L, 0.008 * L);
-          tooth.rotation.x = side * Math.PI / 2;
-          tooth.position.set(L * 0.50 + i * L * 0.072, 0, side * Ww * 0.18);
-          body.add(tooth);
-        }
-      }
-    }
-    addDorsal('shark', -L * 0.04, 0.95, { scaleY: 0.5 });
-    addDorsal('hump', -L * 0.28, 0.55, { scaleY: 0.4 });
-    addPectorals(L * 0.08, -Hh * 0.18, Ww * 0.42, 0.95);
-    addPelvics(-L * 0.14, -Hh * 0.4, Ww * 0.22, 0.65);
-    addAnal(-L * 0.30, 0.6);
-    addCaudal('crescent');
-    addGills(L * 0.22);
-    addEyes(L * 0.30, Hh * 0.24, Ww * 0.32, Math.max(0.014, 0.042 * L));
-    addMouth(L * 0.40, -Hh * 0.10, 0.8);
-    noseX = L * 0.42 + bladeLen;
   } else if (kind === 'angler') {
     // 아귀 — 큰 머리 + 이빨 + 유인 돌기
     const b = new THREE.Mesh(bodyGeometry({ L: L * 0.9, H: Hh, W: Ww, segments: 22, radial: 20, head: 0.40, tailW: 0.22 }), bodyMat);
@@ -2797,25 +3303,6 @@ export function buildFishNew(def, { silhouette = false, hiRes = false } = {}) {
     addAnal(-L * 0.26, 0.7);
     addCaudal(m.tail || 'round', tailSize, { soft: true, scaleY: 0.9 });
     addEyes(L * 0.32, Hh * 0.20, Ww * 0.34, Math.max(0.016, 0.05 * L));
-    noseX = L * 0.5;
-  } else if (kind === 'shark') {
-    // 상어 — 유선형 몸 + 뾰족한 주둥이 + 큰 등지느러미 + 초승달 꼬리
-    const b = new THREE.Mesh(bodyGeometry({ L: L * 0.94, H: Hh, W: Ww, segments: 26, radial: 22, head: 0.3, tailW: 0.16, belly: 0.95 }), bodyMat);
-    body.add(b);
-    const snout = new THREE.Mesh(bodyGeometry({ L: L * 0.2, H: Hh * 0.62, W: Ww * 0.7, segments: 12, radial: 14, head: 0.5, tailW: 0.7 }), bodyMat);
-    snout.position.set(L * 0.42, -Hh * 0.02, 0);
-    body.add(snout);
-    addTeeth(L * 0.26, L * 0.44, -Hh * 0.16, 8, 0.045, 0.26);
-    addGills(L * 0.22);
-    addMouth(L * 0.47, -Hh * 0.16, 1.0);
-    addEyes(L * 0.36, Hh * 0.14, Ww * 0.40, Math.max(0.014, Hh * 0.075));
-    addDorsal('shark', -L * 0.04, 1.1, { scaleY: 0.6 });
-    addDorsal('hump', -L * 0.30, 0.55, { scaleY: 0.35 });
-    addAnal(-L * 0.31, 0.6);
-    addPectorals(L * 0.12, -Hh * 0.16, Ww * 0.42, 1.0);
-    addPelvics(-L * 0.06, -Hh * 0.40, Ww * 0.24, 0.7);
-    addCaudal(m.tail || 'crescent', tailSize, { scaleY: 1.0 });
-    addLateral(Hh * 0.02);
     noseX = L * 0.5;
   } else if (kind === 'long') {
     // 길쭉한 어류 (꼬치·청새치·아로와나) — 긴 몸 + 좁은 꼬리 자루
@@ -2929,10 +3416,11 @@ export function buildFishNew(def, { silhouette = false, hiRes = false } = {}) {
       body.add(h);
     }
   }
-  if (has('teeth') && kind !== 'long' && kind !== 'shark' && kind !== 'mosasaur') {
+  const sharkKind = kind === 'shark' || kind === 'hammer' || kind === 'saw' || kind === 'helico';
+  if (has('teeth') && kind !== 'long' && !sharkKind && kind !== 'mosasaur') {
     addTeeth(L * 0.28, L * 0.44, -Hh * 0.14, 8, 0.04, 0.24);
   }
-  if (has('megatooth')) {
+  if (has('megatooth') && !sharkKind) {
     // 메갈로돈 — 두툼한 삼각 이빨이 위아래로 늘어선다
     for (const side of [-1, 1]) {
       for (let i = 0; i < 7; i++) {
@@ -3012,7 +3500,7 @@ export function buildFishNew(def, { silhouette = false, hiRes = false } = {}) {
       anims.push((t) => { mf.rotation.z = 0.55 + i * 0.11 + Math.sin(t * 2 - i * 0.4) * 0.12; });
     }
   }
-  if (has('scar') && !silhouette) {
+  if (has('scar') && !silhouette && !sharkKind) {
     const sc = new THREE.Mesh(boxGeo(), basicMat(0xf2f6fa));
     sc.scale.set(0.12 * L, 0.01, 0.01);
     sc.position.set(L * 0.04, Hh * 0.24, Ww * 0.42);

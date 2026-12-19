@@ -4,7 +4,7 @@ import fs from 'node:fs';
 
 const OUT = `/workspace/render-local/live${Date.now()}`;
 fs.mkdirSync(OUT, { recursive: true });
-const URL = 'https://coconawe-dev.github.io/Fishing-/?v=22';
+const URL = 'https://coconawe-dev.github.io/Fishing-/?v=23';
 const b = await chromium.launch({ args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-dev-shm-usage'] });
 const p = await b.newPage({ viewport: { width: 1100, height: 720 } });
 const errs = [];
@@ -69,6 +69,31 @@ const dinos = await p.evaluate(async () => {
 });
 console.log('[dinos]', JSON.stringify(dinos));
 check(dinos.length === 34 && dinos.every((d) => d.meshes > 30 && d.anim), `공룡 ${dinos.length}종 모델·애니메이션 라이브 로드`);
+
+// 상어 8종 재구성 모델 확인 (등·가슴·배·뒷·꼬리지느러미, 아가미, 이빨·나선이빨, NaN 0)
+const sharks = await p.evaluate(async () => {
+  const M = await import(new URL('src/models.js', location.href).href);
+  const C = await import(new URL('src/config.js', location.href).href);
+  const ids = ['coralshark', 'greatwhite', 'hammer', 'saw', 'obsidianshark', 'crimsonshark', 'megalodon', 'helicoprion'];
+  const out = [];
+  for (const id of ids) {
+    const def = C.SPECIES_BY_ID[id];
+    if (!def) { out.push({ id, missing: true }); continue; }
+    const g = M.buildFish(def);
+    let meshes = 0, nan = false;
+    g.traverse((o) => {
+      if (!o.isMesh) return;
+      meshes++;
+      const pa = o.geometry && o.geometry.attributes && o.geometry.attributes.position;
+      if (!pa) return;
+      for (let i = 0; i < pa.count; i++) if (!Number.isFinite(pa.getX(i)) || !Number.isFinite(pa.getY(i)) || !Number.isFinite(pa.getZ(i))) { nan = true; break; }
+    });
+    out.push({ id, meshes, nan, anim: typeof g.userData.update === 'function' });
+  }
+  return out;
+});
+console.log('[sharks]', JSON.stringify(sharks));
+check(sharks.length === 8 && sharks.every((x) => x.meshes > 25 && !x.nan && x.anim), `상어 8종 재구성 모델 라이브 로드 (파츠 ${sharks.map((x) => x.meshes).join('/')})`);
 
 // 샘플보기 문구 정규화 (따옴표·공백 무시)
 const sample = await p.evaluate(() => {
