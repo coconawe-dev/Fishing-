@@ -1,0 +1,77 @@
+// 🌐 라이브(GitHub Pages) 최종 확인 — 콘솔 오류 0 · 공룡 6종 로드 · 새 기능 반영
+import { chromium } from '/workspace/.headless/node_modules/playwright/index.mjs';
+import fs from 'node:fs';
+
+const OUT = `/workspace/render-local/live${Date.now()}`;
+fs.mkdirSync(OUT, { recursive: true });
+const URL = 'https://coconawe-dev.github.io/Fishing-/?v=20';
+const b = await chromium.launch({ args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-dev-shm-usage'] });
+const p = await b.newPage({ viewport: { width: 1100, height: 720 } });
+const errs = [];
+p.on('pageerror', (e) => errs.push('ERR ' + e.message));
+p.on('console', (m) => { if (m.type() === 'error') errs.push('CERR ' + m.text().slice(0, 200)); });
+let fail = 0;
+const check = (c, m) => { console.log((c ? 'ok  ' : 'FAIL') + ' ' + m); if (!c) fail++; };
+
+await p.goto(URL, { waitUntil: 'load', timeout: 120000 });
+await p.waitForSelector('#loading.done', { timeout: 240000 });
+await p.waitForTimeout(1500);
+
+const boot = await p.evaluate(() => ({
+  hasFishing: !!window.fishing,
+  errors: window.fishing ? window.fishing.errors.slice(0, 5) : [],
+  version: document.querySelector('.note') ? '' : '',
+  dinos: !!window.fishing && !!window.fishing.world.realm3,
+}));
+check(boot.hasFishing, '라이브 게임 부팅');
+check(boot.errors.length === 0, `부팅 오류 ${boot.errors.length}건`);
+
+// 2세계 가격 · 화석 확률 · 전용 수조 제거가 라이브에 반영됐는지
+const cfg = await p.evaluate(async () => {
+  const C = await import(new URL('src/config.js', location.href).href);
+  const r2 = C.FISH.filter((f) => ['magma', 'blood', 'legendriver', 'cherry', 'crystal', 'waterfall'].includes(f.biome));
+  return {
+    realm2: r2.length, maxPrice: Math.max(...r2.map((f) => f.price)), minPrice: Math.min(...r2.map((f) => f.price)),
+    fossilChance: C.FOSSIL_CHANCE, fossilBoost: C.PARTS.find((x) => x.id === 'rod11').fossilBoost,
+    realmTanks: C.REALM_TANKS.length,
+  };
+});
+console.log('[cfg]', JSON.stringify(cfg));
+check(cfg.realm2 === 24 && cfg.maxPrice === 55000, `2세계 24종 · 최고가 ${cfg.maxPrice}G`);
+check(Math.abs(cfg.fossilChance - 0.05) < 1e-9 && cfg.fossilBoost === 4, `화석 ${(cfg.fossilChance * 100).toFixed(0)}% · 로드 ×${cfg.fossilBoost}`);
+check(cfg.realmTanks === 0, '2세계 전용 아쿠아리움 없음');
+
+// 공룡 6종 모델 생성 확인
+const dinos = await p.evaluate(async () => {
+  const M = await import(new URL('src/models.js', location.href).href);
+  const C = await import(new URL('src/config.js', location.href).href);
+  const out = [];
+  for (const d of C.DINOSAURS) {
+    const g = M.buildDino(d);
+    let meshes = 0;
+    g.traverse((o) => { if (o.isMesh) meshes++; });
+    out.push({ id: d.id, meshes, anim: typeof g.userData.update === 'function' });
+  }
+  return out;
+});
+console.log('[dinos]', JSON.stringify(dinos));
+check(dinos.length === 6 && dinos.every((d) => d.meshes > 30 && d.anim), '공룡 6종 모델·애니메이션 라이브 로드');
+
+// 샘플보기 문구 정규화 (따옴표·공백 무시)
+const sample = await p.evaluate(() => {
+  const f = window.fishing;
+  const a = f.normalizeSampleCode('  “샘플보기  피클 낚시” ');
+  const r = f.submitSampleCode('샘플보기피클낚시');
+  const on = f.operator.active;
+  if (on) f.ui.h.onAction('sample-view', {});
+  return { a, r, on };
+});
+check(sample.a === '샘플보기피클낚시' && sample.on === true, '라이브 샘플보기 정규화·입력 동작');
+
+await p.screenshot({ path: `${OUT}/live.png`, timeout: 90000 }).catch(() => {});
+console.log('console errors:', errs.length ? errs.slice(0, 6) : 'none');
+check(errs.length === 0, `라이브 콘솔 오류 0 (${errs.length})`);
+console.log(fail === 0 ? '✅ 라이브 확인 통과' : `❌ ${fail} FAIL`);
+console.log('OUT', OUT);
+await b.close();
+process.exit(fail ? 1 : 0);
