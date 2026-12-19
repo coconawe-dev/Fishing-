@@ -6,7 +6,7 @@ import { buildPortalGate, buildAvatar, buildSignpost } from './props.js';
 import { buildDino } from './models.js';
 import { groundDetail, glowTexture } from './textures.js';
 import { mergeStatic, collapseStatic } from './optimize.js';
-import { buildDinoFarm, FARM_LOD_DIST } from './farm.js';
+import { buildDinoFarm, FARM_LOD_DIST, FARM_DINO_CULL } from './farm.js';
 
 /* 선사시대 대륙 — 예전(땅 반지름 250 · 지형 600)보다 2.4배 넓힌 땅 (땅 반지름 600 · 지형 1440) */
 export const R3_HALF = 720;            // 지형 평면 한 변의 절반
@@ -22,6 +22,13 @@ export const R3_CANYON_W = 24;
 export const R3_FARM = DINO_FARM;
 export const R3_FENCE_R = 44;          // 공룡 농장 울타리 반지름 (22 → 44 · 34종이 여유롭게 뛰놀 넓이)
 export const R3_WILD_BOUND = R3_EDGE - 96;   // 야생 공룡이 배회할 수 있는 가장 바깥 반지름
+/* 야생 공룡 서식 — 2.4배 넓어진 대륙에 맞춘 수·간격·범위 (예전: 최대 8마리 · 간격 28m · 45~150m 띠 · 240m 정리) */
+export const R3_WILD_MAX = 20;            // 야생 공룡 최대 수 (8 → 20)
+export const R3_WILD_MIN_GAP = 18;        // 야생 공룡 사이 최소 간격(m) (28 → 18)
+export const R3_WILD_SPAWN_MIN = 30;      // 플레이어 바로 앞에는 나타나지 않는 안쪽 반지름(m) (45 → 30)
+export const R3_WILD_SPAWN_MAX = 160;     // 스폰 띠 바깥 반지름(m) (150 → 160 · 반지름 비례 넓이로 고르게 분포)
+export const R3_WILD_DESPAWN = 320;       // 이보다 멀어진 야생 공룡은 정리(m) (240 → 320)
+export const R3_WILD_DINO_CULL = FARM_DINO_CULL; // 135m 밖 야생 공룡은 리깅·LOD 모두 숨긴다 (공룡 농장과 같은 거리 컬링)
 // 풍경용 구릉 — [x, z, 퍼짐, 높이] (넓어진 대륙의 지평선을 살린다)
 const R3_HILLS = [[250, -250, 66, 15], [-90, -340, 74, 12], [330, 240, 60, 8]];
 // 장식물을 흩뿌릴 때 쓰는 고정 난수 (매번 같은 자리 = 테스트·재현 가능)
@@ -655,6 +662,15 @@ const nearPOI = (x, z, r = 11) => REALM3_POIS.some((p) => Math.hypot(x - p.x, z 
       // 덫이 공룡/플레이어를 유인한다 — 가까운 공룡은 덫 쪽으로 걸어온다
       const trapArr = [...traps.values()];
       for (const d of dinos.values()) {
+        // 거리 컬링 — 135m 밖 야생 공룡은 그리지도, 움직이지도 않는다 (공룡 농장과 같은 기준 · 48m 밖은 아래에서 정적 LOD)
+        const pdW = playerPos ? Math.hypot(d.group.position.x - playerPos.x, d.group.position.z - playerPos.z) : 0;
+        if (playerPos && pdW >= R3_WILD_DINO_CULL) {
+          if (d.group.visible) d.group.visible = false;
+          if (d.lod && d.lod.visible) d.lod.visible = false;
+          d.culled = true;
+          continue;
+        }
+        d.culled = false;
         // 스폰지 주변 넓은 배회 — 물·협곡·농장으로 들어가지 않는 곳만 고른다
         const dx = d.tx - d.group.position.x, dz = d.tz - d.group.position.z;
         const dist = Math.hypot(dx, dz);
@@ -701,7 +717,6 @@ const nearPOI = (x, z, r = 11) => REALM3_POIS.some((p) => Math.hypot(x - p.x, z 
           d.group.rotation.y = Math.atan2(gx, gz);
         }
         // 원거리 LOD — 멀리 있는 야생 공룡은 정적 메시 1~2개로 그려 부담을 줄인다
-        const pdW = playerPos ? Math.hypot(d.group.position.x - playerPos.x, d.group.position.z - playerPos.z) : 0;
         const useLod = !!playerPos && pdW >= FARM_LOD_DIST;
         if (useLod) {
           if (!d.lod) { d.lod = collapseStatic(d.group); dinoGroup.add(d.lod); }

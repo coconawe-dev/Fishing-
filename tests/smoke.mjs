@@ -46,7 +46,7 @@ import {
   setActiveRealm, getActiveRealm, defaultBiomeForRealm, ATMOSPHERES,
 } from '../src/world.js';
 import { realm2HeightAt, realm2BiomeAt, realm2PlaceNameAt, realm2LandTint, R2_LAVA, R2_BLOOD, R2_CHERRY, R2_CRYSTAL, R2_WATERFALL, realm2IsLava } from '../src/realm2.js';
-import { realm3HeightAt, realm3BiomeAt, realm3PlaceNameAt, realm3LandTint, realm3CanSpawnAt, realm3CampDist, R3_LAKE, R3_CANYON, R3_CANYON_W, R3_HALF, R3_EDGE, R3_FENCE_R, R3_CAMP_R, R3_CAMP_H } from '../src/realm3.js';
+import { realm3HeightAt, realm3BiomeAt, realm3PlaceNameAt, realm3LandTint, realm3CanSpawnAt, realm3CampDist, R3_LAKE, R3_CANYON, R3_CANYON_W, R3_HALF, R3_EDGE, R3_FENCE_R, R3_CAMP_R, R3_CAMP_H, R3_WILD_MAX, R3_WILD_MIN_GAP, R3_WILD_SPAWN_MIN, R3_WILD_SPAWN_MAX, R3_WILD_DESPAWN, R3_WILD_DINO_CULL } from '../src/realm3.js';
 import { Net, MemoryHub, normalizeRoomCode, isValidRoomCode, makeRoomCode } from '../src/net.js';
 import { Player } from '../src/player.js';
 import { Vehicle } from '../src/vehicles.js';
@@ -346,6 +346,31 @@ for (let i = 0; i < 60; i++) {
   if (realm3CanSpawnAt(x, z)) { spawnOk++; if (Math.hypot(x, z) > 300) spawnFar++; }
 }
 check(spawnOk >= 36 && spawnFar >= 12, `야생 공룡 서식지가 대륙 전체로 넓어짐 (${spawnOk}/${spawnN}, 반지름 300 밖 ${spawnFar}곳)`);
+check(R3_WILD_MAX >= 18 && R3_WILD_MAX <= 22 && R3_WILD_MIN_GAP < 28 && R3_WILD_SPAWN_MIN < 45 && R3_WILD_SPAWN_MAX > 150 && R3_WILD_DESPAWN > 240 && R3_WILD_DINO_CULL === 135, `야생 공룡 최대 ${R3_WILD_MAX}마리 · 최소 간격 ${R3_WILD_MIN_GAP}m · 스폰 ${R3_WILD_SPAWN_MIN}~${R3_WILD_SPAWN_MAX}m · 정리 ${R3_WILD_DESPAWN}m · 거리 컬링 ${R3_WILD_DINO_CULL}m`);
+// 최대 수만큼 스폰 자리를 실제로 다 채울 수 있는지 (스폰 지점·모든 빠른 이동 지점 둘레, 결정적 난수)
+let wildFillOk = 0, wildFillTotal = 0;
+{
+  let s = 20261219 >>> 0;
+  const rnd = () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296);
+  for (const c of [{ x: REALM3.spawn.x, z: REALM3.spawn.z }, ...REALM3_POIS]) {
+    wildFillTotal++;
+    const placed = [];
+    for (let n = 0; n < R3_WILD_MAX; n++) {
+      let ok = false;
+      for (let tries = 0; tries < 70 && !ok; tries++) {
+        const a = rnd() * Math.PI * 2;
+        const rad = Math.sqrt(R3_WILD_SPAWN_MIN * R3_WILD_SPAWN_MIN + rnd() * (R3_WILD_SPAWN_MAX * R3_WILD_SPAWN_MAX - R3_WILD_SPAWN_MIN * R3_WILD_SPAWN_MIN));
+        const x = c.x + Math.cos(a) * rad, z = c.z + Math.sin(a) * rad;
+        if (!realm3CanSpawnAt(x, z)) continue;
+        if (placed.some((q) => Math.hypot(q.x - x, q.z - z) < R3_WILD_MIN_GAP)) continue;
+        placed.push({ x, z }); ok = true;
+      }
+      if (!ok) break;
+    }
+    if (placed.length === R3_WILD_MAX) wildFillOk++;
+  }
+}
+check(wildFillOk === wildFillTotal, `스폰 지점·빠른 이동 지점 ${wildFillTotal}곳 둘레에 야생 공룡 ${R3_WILD_MAX}마리를 겹치지 않게(간격 ${R3_WILD_MIN_GAP}m) 다 채움 (${wildFillOk}/${wildFillTotal})`);
 check(!!ATMOSPHERES.realm3 && !!ATMOSPHERES.primordial && !!ATMOSPHERES.canyon && !!ATMOSPHERES.cherry && !!ATMOSPHERES.crystal && !!ATMOSPHERES.waterfall, '새 지역 대기 프리셋');
 const r3roll = rollFish({ biome: 'primordial', baitId: 'golden', rng: mulberry32(11) });
 check(r3roll.def.biome === 'primordial', '3세계 끄기는 선사시대 어종');

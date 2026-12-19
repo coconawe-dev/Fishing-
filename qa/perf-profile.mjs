@@ -1,7 +1,7 @@
 // 📊 렉 원인 프로파일 — 세계·수조·공룡 농장별 draw call·삼각형·메시 수·프레임/JS 시간 측정 (실제 Chromium/WebGL2)
 // 실행: node qa/perf-profile.mjs [라벨]   ※ renderer.info 는 메인 패스 값(그림자 패스 제외, three r169)
 // 시나리오: 1세계 스폰 → 아쿠아리움 60마리 → 선사시대 수조 6마리 → 1세계 공룡 농장 34마리 → 3세계
-//          공룡 농장 34마리(+야생) → 3세계 야생 8마리 → 2세계 마을
+//          공룡 농장 34마리(+야생) → 3세계 야생 20마리 → 2세계 마을
 import { chromium } from '/workspace/.headless/node_modules/playwright/index.mjs';
 import { spawn } from 'node:child_process';
 const port = 8971;
@@ -138,7 +138,7 @@ await p.evaluate(async () => {
 await p.waitForTimeout(900);
 out.push(await measure('island-farm34'));
 
-// 4) 3세계 — 공룡 농장 34마리 + 야생 8마리
+// 4) 3세계 — 공룡 농장 34마리 + 야생 20마리
 await p.evaluate(async () => {
   const C = await import('/src/config.js');
   const S = await import('/src/sim.js');
@@ -155,7 +155,7 @@ await p.evaluate(() => { const f = window.fishing; f.teleport(-100, 30, Math.PI 
 await p.waitForTimeout(700);
 out.push(await measure('realm3-farm34'));
 
-// 5) 3세계 — 야생 공룡 8마리 (캠프 근처)
+// 5) 3세계 — 야생 공룡 20마리 (캠프 근처)
 await p.evaluate(async () => {
   const f = window.fishing;
   f.teleport(-20, 40, Math.PI / 2);
@@ -163,7 +163,7 @@ await p.evaluate(async () => {
   await new Promise((r) => setTimeout(r, 300));
 });
 await p.waitForTimeout(1200);
-out.push(await measure('realm3-wild8'));
+out.push(await measure('realm3-wild20'));
 
 // 6) 2세계 마을
 await p.evaluate(async () => {

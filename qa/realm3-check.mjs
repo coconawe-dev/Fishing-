@@ -192,8 +192,65 @@ check(grown.half >= 660 && grown.edge >= 560 && grown.edge / 250 >= 2, `선사�
 check(grown.standRing >= 22, `예전 가장자리 바깥(반지름 430)까지 걸을 수 있는 땅 (${grown.standRing}/24)`);
 check(grown.shopSafe.every((s) => s.shifted === 0 && s.stand && s.far === 7), '베이스캠프 상점 3곳 앞이 열린 땅 (상호작용 거리 안)');
 check(grown.walkClear, '대로(스폰→포탈 옆→광장→판매대 · 광장→공룡 농장 입구)에 건물이 막지 않음');
-check(grown.dinos >= 6 && grown.minPair > 12 && grown.maxDist > 70, `야생 공룡 ${grown.dinos}마리가 넓게 퍼져 배회 (최소 간격 ${grown.minPair}m · 가장 먼 곳 ${grown.maxDist}m)`);
+check(grown.dinos >= 18 && grown.minPair > 12 && grown.maxDist > 120, `야생 공룡 ${grown.dinos}마리가 넓게 퍼져 배회 (최소 간격 ${grown.minPair}m · 가장 먼 곳 ${grown.maxDist}m)`);
 check(grown.capacity === 34 && grown.farmCount === 34 && grown.farmMaxR <= grown.fenceR - 6 && grown.farmMinPair >= 6, `34종 공룡 농장 — 울타리 안에 고르게 (가장자리 ${grown.farmMaxR}m/${grown.fenceR}m · 최소 간격 ${grown.farmMinPair}m)`);
+
+// 4c) 야생 공룡 최대 20마리 — 빠른 이동 뒤 새 자리 재충전 · 덫 포획 뒤 리스폰 · 135m 거리 컬링 · 48m 원거리 LOD
+const wild = await p.evaluate(async () => {
+  const f = window.fishing;
+  const R = await import('/src/realm3.js');
+  const C = await import('/src/config.js');
+  const r3 = f.world.realm3;
+  const W = { max: R.R3_WILD_MAX, gap: R.R3_WILD_MIN_GAP, minR: R.R3_WILD_SPAWN_MIN, maxR: R.R3_WILD_SPAWN_MAX, despawn: R.R3_WILD_DESPAWN, cull: R.R3_WILD_DINO_CULL };
+  f.ui.closeSheet();
+  // (1) 빠른 이동으로 멀리(태고의 호수) 옮기면 그 자리 둘레에 곧바로 최대 수만큼 다시 채운다
+  const lake = C.REALM3_POIS.find((x) => x.id === 'r3lake');
+  f.teleport(lake.x, lake.z, lake.yaw);
+  let afterJump = [], countAfterJump = 0, waitedJump = 0;
+  for (let i = 0; i < 40; i++) {
+    await new Promise((r) => setTimeout(r, 100)); waitedJump += 100;
+    afterJump = [...r3.dinos.values()].map((d) => ({ hx: d.hx, hz: d.hz }));
+    countAfterJump = r3.dinos.size;
+    if (countAfterJump === W.max && afterJump.every((q) => Math.hypot(q.hx - lake.x, q.hz - lake.z) <= W.maxR + 0.5)) break;
+  }
+  let jumpMinPair = Infinity, jumpMaxDist = 0, jumpOut = 0;
+  for (let i = 0; i < afterJump.length; i++) {
+    const dd = Math.hypot(afterJump[i].hx - lake.x, afterJump[i].hz - lake.z);
+    jumpMaxDist = Math.max(jumpMaxDist, dd);
+    if (dd > W.maxR + 0.5) jumpOut++;
+    for (let j = i + 1; j < afterJump.length; j++) jumpMinPair = Math.min(jumpMinPair, Math.hypot(afterJump[i].hx - afterJump[j].hx, afterJump[i].hz - afterJump[j].hz));
+  }
+  // (2) 덫으로 한 마리를 잡아 간 자리는 잠시 뒤 새 공룡으로 다시 채워진다
+  const victim = [...r3.dinos.keys()][0];
+  r3.removeDino(victim);
+  const afterRemove = r3.dinos.size;
+  let respawned = afterRemove, waited = 0;
+  for (let i = 0; i < 50 && respawned < W.max; i++) {
+    await new Promise((r) => setTimeout(r, 200)); waited += 200;
+    respawned = r3.dinos.size;
+  }
+  // (3) 거리 컬링·LOD — 가까움(20m)은 리깅 그대로 · 중간(80m)은 정적 LOD · 먼 곳(150m)은 숨김
+  f.teleport(0, 104, 0);
+  for (let i = 0; i < 30 && r3.dinos.size < W.max; i++) await new Promise((r) => setTimeout(r, 100));
+  const nearId = f.spawnDino('velociraptor', 0, 124);
+  const midId = f.spawnDino('velociraptor', 0, 184);
+  const farId = f.spawnDino('velociraptor', 0, 254);
+  await new Promise((r) => setTimeout(r, 700));
+  const read = (id) => {
+    const d = r3.dinos.get(id);
+    if (!d) return null;
+    const dist = Math.hypot(d.group.position.x - f.player.pos.x, d.group.position.z - f.player.pos.z);
+    return { dist: +dist.toFixed(1), groupVisible: d.group.visible, lod: !!d.lod, lodVisible: !!(d.lod && d.lod.visible), culled: !!d.culled };
+  };
+  const vis = { near: read(nearId), mid: read(midId), far: read(farId) };
+  for (const id of [nearId, midId, farId]) if (id) r3.removeDino(id);
+  return { W, countAfterJump, waitedJump, jumpMinPair: +jumpMinPair.toFixed(1), jumpMaxDist: +jumpMaxDist.toFixed(0), jumpOut, afterRemove, respawned, waited, vis };
+});
+console.log('[wild]', JSON.stringify(wild));
+check(wild.W.max >= 18 && wild.W.max <= 22 && wild.W.gap < 28 && wild.W.minR < 45 && wild.W.maxR > 150 && wild.W.despawn > 240 && wild.W.cull === 135, `야생 공룡 상향 — 최대 ${wild.W.max}마리 · 간격 ${wild.W.gap}m · 스폰 ${wild.W.minR}~${wild.W.maxR}m · 정리 ${wild.W.despawn}m · 컬링 ${wild.W.cull}m`);
+check(wild.countAfterJump === wild.W.max && wild.jumpOut === 0 && wild.jumpMinPair >= 12 && wild.jumpMaxDist > 110, `빠른 이동(호수) 직후 새 자리 둘레에 ${wild.countAfterJump}마리 재배치 (최소 간격 ${wild.jumpMinPair}m · 가장 먼 곳 ${wild.jumpMaxDist}m · 범위 밖 ${wild.jumpOut} · ${wild.waitedJump}ms)`);
+check(wild.afterRemove === wild.W.max - 1 && wild.respawned === wild.W.max, `덫으로 한 마리를 잡은 뒤 리스폰 (${wild.afterRemove} → ${wild.respawned}, ${wild.waited}ms)`);
+check(wild.vis.near && wild.vis.near.groupVisible && !wild.vis.near.lodVisible && wild.vis.mid && !wild.vis.mid.groupVisible && wild.vis.mid.lod && wild.vis.mid.lodVisible && wild.vis.far && !wild.vis.far.groupVisible && !wild.vis.far.lodVisible && wild.vis.far.culled, `야생 공룡 거리 컬링·LOD — 20m 리깅 표시 · 80m 정적 LOD · 150m 숨김 (${JSON.stringify(wild.vis)})`);
 
 // 5) 3세계 상점: 덫 상점 · 미끼 상점 · 판매대
 const shops = await p.evaluate(async () => {

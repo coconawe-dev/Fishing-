@@ -37,7 +37,7 @@ import { FishHoldView } from './hold.js';
 import { VFX } from './vfx.js';
 import { skyEnvironmentTexture, setMaxAnisotropy } from './textures.js';
 import { realm2IsLava, R2_HALF } from './realm2.js';
-import { R3_HALF, R3_FARM, R3_FENCE_R, realm3CanSpawnAt } from './realm3.js';
+import { R3_HALF, R3_FARM, R3_FENCE_R, realm3CanSpawnAt, R3_WILD_MAX, R3_WILD_MIN_GAP, R3_WILD_SPAWN_MIN, R3_WILD_SPAWN_MAX, R3_WILD_DESPAWN } from './realm3.js';
 
 const nowMs = () => Date.now();
 const logger = console;
@@ -117,6 +117,7 @@ let hp = MAX_HP;
 let lavaTick = 0;
 let lavaSafeTimer = 0;
 let dinoSpawnTimer = 0;
+let dinoLastPos = null;   // 직전 프레임 플레이어 자리 — 순간이동(빠른 이동)을 알아채 야생 공룡을 새 자리 둘레에 다시 채운다
 let trapHintTimer = 0;
 // 운영자 모드('샘플보기') — 비행·이벤트·낚시 금지
 const OP_CODE = '샘플보기 피클 낚시';
@@ -2724,22 +2725,35 @@ function updateOperatorFlight(dt, mx, my) {
 }
 
 /* ────────────────────────────── 3세계 공룡 · 덫 · 용암 피해 ────────────────────────────── */
-function spawnOneDino() {
+function pickWildDino(pool = DINOSAURS) {
+  const total = pool.reduce((a, d) => a + (d.spawnWeight || 1), 0);
+  let roll = Math.random() * total;
+  for (const d of pool) { roll -= (d.spawnWeight || 1); if (roll <= 0) return d; }
+  return pool[0];
+}
+function spawnOneDino({ pool = DINOSAURS, minRad = R3_WILD_SPAWN_MIN, maxRad = R3_WILD_SPAWN_MAX } = {}) {
   const r3 = world && world.realm3;
   if (!r3 || realmOf() !== 'realm3' || !player) return null;
-  const total = DINOSAURS.reduce((a, d) => a + (d.spawnWeight || 1), 0);
-  let roll = Math.random() * total, def = DINOSAURS[0];
-  for (const d of DINOSAURS) { roll -= (d.spawnWeight || 1); if (roll <= 0) { def = d; break; } }
-  // 다른 야생 공룡과 너무 붙지 않게(28m 이상) 떨어진 곳에 낸다
-  const farFromDinos = (x, z) => { for (const d of r3.dinos.values()) if (Math.hypot(d.hx - x, d.hz - z) < 28) return false; return true; };
-  for (let tries = 0; tries < 60; tries++) {
-    // 넓어진 선사시대 대륙 — 플레이어 둘레 넓은 띠(45~150m)에 흩어 등장
-    const a = Math.random() * Math.PI * 2, rad = 45 + Math.random() * 105;
+  const def = pickWildDino(pool);
+  // 다른 야생 공룡과 너무 붙지 않게(R3_WILD_MIN_GAP = 18m 이상) 떨어진 곳에 낸다
+  const farFromDinos = (x, z) => { for (const d of r3.dinos.values()) if (Math.hypot(d.hx - x, d.hz - z) < R3_WILD_MIN_GAP) return false; return true; };
+  for (let tries = 0; tries < 70; tries++) {
+    // 넓어진 선사시대 대륙 — 플레이어 둘레 30~160m 띠에 넓이 비례(√)로 고르게 흩어 등장
+    const a = Math.random() * Math.PI * 2;
+    const rad = Math.sqrt(minRad * minRad + Math.random() * (maxRad * maxRad - minRad * minRad));
     const x = player.pos.x + Math.cos(a) * rad, z = player.pos.z + Math.sin(a) * rad;
     if (!realm3CanSpawnAt(x, z) || !farFromDinos(x, z)) continue;
     return r3.spawnDino(def.id, x, z);
   }
   return null;
+}
+// 빈 자리를 채운다 — 처음 입장·빠른 이동 직후에는 한 번에 최대 수(20마리)까지 둘러 놓는다
+function fillWildDinos(r3, { initial = false } = {}) {
+  const pool = initial ? DINOSAURS.filter((d) => d.requiredTrap <= 2) : DINOSAURS;
+  let guard = 0;
+  while (r3.dinos.size < R3_WILD_MAX && guard++ < R3_WILD_MAX) {
+    if (!spawnOneDino({ pool })) break;   // 자리가 없으면 그만 — 다음 틱에 다시 시도
+  }
 }
 function ensureDinos(initial = false) {
   const r3 = world && world.realm3;
@@ -2748,37 +2762,34 @@ function ensureDinos(initial = false) {
   if (initial) {
     r3.clearDinos();
     r3.clearTraps();
-    const pool = DINOSAURS.filter((d) => d.requiredTrap <= 2);
-    // 처음부터 여러 마리를 가까운 곳(40~85m)과 먼 곳(95~190m)에 조금씩 떨어뜨려 풀어 둔다
-    for (let i = 0; i < 8; i++) {
-      const def = pool[Math.floor(Math.random() * pool.length)];
-      for (let tries = 0; tries < 48; tries++) {
-        const a = Math.random() * Math.PI * 2;
-        const rad = i < 4 ? 40 + Math.random() * 45 : 95 + Math.random() * 95;
-        const x = player.pos.x + Math.cos(a) * rad, z = player.pos.z + Math.sin(a) * rad;
-        if (!realm3CanSpawnAt(x, z)) continue;
-        let crowded = false;
-        for (const d of r3.dinos.values()) if (Math.hypot(d.hx - x, d.hz - z) < 28) { crowded = true; break; }
-        if (crowded && tries < 40) continue;
-        r3.spawnDino(def.id, x, z);
-        break;
-      }
-    }
+    dinoLastPos = null;
+    // 처음부터 최대 수만큼 플레이어 둘레 30~160m에 흩어 풀어 둔다
+    fillWildDinos(r3, { initial: true });
     dinoSpawnTimer = 0;
   }
 }
 function updateDinoSystem(dt) {
   if (realmOf() !== 'realm3' || !world || !world.realm3 || !player) return;
   const r3 = world.realm3;
-  // 너무 멀어진 공룡은 정리
+  const px = player.pos.x, pz = player.pos.z;
+  // 순간이동(빠른 이동 등)으로 자리를 크게 옮기면 예전 자리 공룡은 정리하고 새 자리 둘레에 바로 채운다
+  const jumped = !dinoLastPos || Math.hypot(px - dinoLastPos.x, pz - dinoLastPos.z) > 30;
+  dinoLastPos = { x: px, z: pz };
+  // 너무 멀어진 공룡은 정리 (대륙 확장에 맞춰 240 → 320m)
   for (const [id, d] of [...r3.dinos]) {
-    const dist = Math.hypot(d.group.position.x - player.pos.x, d.group.position.z - player.pos.z);
-    if (dist > 240) r3.removeDino(id);
+    const dist = Math.hypot(d.group.position.x - px, d.group.position.z - pz);
+    if (dist > (jumped ? R3_WILD_SPAWN_MAX + 40 : R3_WILD_DESPAWN)) r3.removeDino(id);
   }
-  if (r3.dinos.size < 8) {
+  if (r3.dinos.size < R3_WILD_MAX) {
+    if (jumped) {
+      // 새 자리 둘레에 한 번에 채워 넓은 대륙을 옮겨 다녀도 빈 들판을 오래 기다리지 않는다
+      fillWildDinos(r3);
+      dinoSpawnTimer = 0;
+      return;
+    }
     dinoSpawnTimer += dt;
     const lure = save.bait === 'dino_lure' && baitCount(save, 'dino_lure') > 0;
-    const interval = lure ? 3.2 : 7;
+    const interval = lure ? 1.1 : 2.4;
     if (dinoSpawnTimer >= interval) { dinoSpawnTimer = 0; spawnOneDino(); }
   }
 }
