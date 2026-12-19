@@ -17,7 +17,7 @@ import {
   equippedParts, rodCapacity, canHandle, rarityWeights, catchValue, fightDifficulty,
   biomeOf, formatGold,
   PORTAL_PARTS, PORTAL_PART_BY_ID, PORTAL_NEED, PORTAL_DROP, REALM2, REALM2_POIS, REALM3, REALM3_POIS, SPECIAL_CHANCE,
-  DINOSAURS, DINOSAUR_BY_ID, dinosaurOf, TRAPS, TRAP_BY_ID, trapOf, REALM_TANKS, REALM_TANK_BY_ID, realmTankForBiome, DINO_FARM, REALM2_BIOME_IDS as R2_BIOME_LIST,
+  DINOSAURS, DINOSAUR_BY_ID, dinosaurOf, TRAPS, TRAP_BY_ID, trapOf, DINO_FARM, REALM2_BIOME_IDS as R2_BIOME_LIST,
 } from '../src/config.js';
 import {
   PHASE, mulberry32, defaultSave, normalizeSave, loadSave, writeSave, clearSave,
@@ -31,7 +31,7 @@ import {
   buyPrehistoric, ownsPrehistoric, addToPrehistoricTank, removeFromPrehistoricTank,
   prehistoricTankRate, updatePrehistoricTank, collectPrehistoricTank, feedPrehistoricTank,
   portalProgress, portalUnlocked, portalPartCount, portalOwnedCount, rollPortalPart, addPortalPart, travelToRealm,
-  addToRealmTank, removeFromRealmTank, realmTankFish, buyTrap, equipTrap, consumeTrap, trapCount, resolveDinoTrap, addDinoToFarm, removeDinoFromFarm, feedDinoFarm, updateDinoFarm, dinoFarmFull,
+  buyTrap, equipTrap, consumeTrap, trapCount, resolveDinoTrap, addDinoToFarm, removeDinoFromFarm, feedDinoFarm, updateDinoFarm, dinoFarmFull,
 } from '../src/sim.js';
 import { buildFish, buildFossil, fishDisplayScale, buildDino } from '../src/models.js';
 import { FishHoldView } from '../src/hold.js';
@@ -197,8 +197,8 @@ const fr = fossilRods[0];
 check(fr.power > partOf('rod4').power && fr.power < partOf('rod5').power, `화석 로드 캐스팅 ${fr.power} — rod4·rod5 사이`);
 check(fr.big > partOf('rod4').big && fr.big < partOf('rod5').big, `화석 로드 대어 ${fr.big} — rod4·rod5 사이`);
 check(fr.maxKg >= 30000 && fr.maxKg <= 40000, `화석 로드 버팀 ${fr.maxKg / 1000}톤 (30~40톤)`);
-check(fr.fossilBoost === 5, `화석 발견 ×${fr.fossilBoost}`);
-check(Math.abs(FOSSIL_CHANCE * fr.fossilBoost - 0.07) < 1e-6, `도감 기본 확률 7% (${(FOSSIL_CHANCE * fr.fossilBoost * 100).toFixed(1)}%)`);
+check(fr.fossilBoost === 4, `화석 발견 ×${fr.fossilBoost}`);
+check(Math.abs(FOSSIL_CHANCE * fr.fossilBoost - 0.2) < 1e-6, `화석 로드 장착 시 확률 20% (${(FOSSIL_CHANCE * fr.fossilBoost * 100).toFixed(1)}%)`);
 check(!partOf('rod10').fossilBoost, '일반 로드에는 화석 보정 없음');
 // 예전 세이브에 남은 rod12는 rod11로 안전하게 옮긴다
 const legacyRod = normalizeSave({ parts: ['rod1', 'rod12'], equipped: { rod: 'rod12', reel: 'reel1', line: 'line1', float: 'float1' } }, 1000);
@@ -223,7 +223,7 @@ check(hitBase > 0 && hitRod11 > hitBase * 3.5 && hitRod11 < hitBase * 6.5, `화�
   fs.parts.push('rod11');
   fs.equipped.rod = 'rod11';
   const sess = new FishingSession({ save: fs, biome: 'lake', now: () => 3 });
-  check(sess.parts.rod.fossilBoost === 5, '세션 장비에 화석 보정 ×5 반영');
+  check(sess.parts.rod.fossilBoost === 4, '세션 장비에 화석 보정 ×4 반영');
   let fossils = 0;
   for (let i = 0; i < 600; i++) {
     sess.reset();
@@ -232,7 +232,7 @@ check(hitBase > 0 && hitRod11 > hitBase * 3.5 && hitRod11 < hitBase * 6.5, `화�
     sess.land();
     if (sess.result.fossil) fossils++;
   }
-  check(fossils >= 25, `화석 발굴대로 600회 낚시 중 화석 ${fossils}개 (기대 42)`);
+  check(fossils >= 70, `화석 발굴대로 600회 낚시 중 화석 ${fossils}개 (기대 120 · 20%)`);
   check(totalFossils(fs) === fossils, '화석 개수 저장');
 }
 
@@ -247,7 +247,7 @@ for (const b of [...R2_BIOMES, ...R3_BIOMES]) check(fishOfBiome(b).length >= 3, 
 const islandMaxPrice = Math.max(...FISH.filter((f) => !BIOMES[f.biome].realm).map((f) => f.price));
 const realm2MaxPrice = Math.max(...realm2Fish.map((f) => f.price));
 check(realm2MaxPrice <= 150000, `2세계 최고가 하향 ${realm2MaxPrice}G (15만 G 이하)`);
-check(realm2MaxPrice > islandMaxPrice * 3, `2세계 최고가 ${realm2MaxPrice}G > 1세계 최고가 ${islandMaxPrice}G × 3`);
+check(realm2MaxPrice > islandMaxPrice, `2세계 최고가 ${realm2MaxPrice}G > 1세계 최고가 ${islandMaxPrice}G (가격 하향 후에도 2세계가 더 값지다)`);
 check(realm2Fish.every((f) => f.price <= 150000), '2세계 전 어종 15만 G 이하 (인플레 완화)');
 check(realm2Fish.filter((f) => f.rarity === 'rare').every((f) => f.price <= 5000), '2세계 희귀어는 수천 G 수준');
 check(realm2Fish.filter((f) => f.rarity === 'mythic').length >= 3, '2세계 신화어 3종 이상');
@@ -330,7 +330,10 @@ for (const id of ['velociraptor', 'triceratops', 'brachiosaurus', 'pteranodon', 
 for (const d of DINOSAURS) {
   check(d.requiredTrap >= 1 && d.requiredTrap <= 4, `${d.id}: 필요 덫 등급`);
   const g = buildDino(d);
-  check(g.isObject3D && g.children.length >= 4, `${d.id}: 3D 공룡 모델 파츠 ${g.children.length}개`);
+  let meshCount = 0;
+  g.traverse((o) => { if (o.isMesh) meshCount++; });
+  check(g.isObject3D && meshCount >= 20, `${d.id}: 3D 공룡 모델 파츠 ${meshCount}개`);
+  check(typeof g.userData.update === 'function', `${d.id}: 걷기·날갯짓 애니메이션 있음`);
 }
 check(DINOSAUR_BY_ID.tyrannosaurus.requiredTrap === 4 && DINOSAUR_BY_ID.spinosaurus.requiredTrap === 4, '티라노·스피노는 4등급 덫 전용');
 const totalWeight = DINOSAURS.reduce((a, d) => a + d.spawnWeight, 0);
@@ -388,16 +391,19 @@ check((DINOSAUR_BY_ID.tyrannosaurus.spawnWeight + DINOSAUR_BY_ID.spinosaurus.spa
     { id: 'infernoleviathan', cm: 2000, kg: 200000, value: 120000, rarity: 'mythic', at: 2 },
     { id: 'legenddragonfish', cm: 2200, kg: 260000, value: 140000, rarity: 'mythic', at: 3 },
   ];
-  const bad1 = addToAquarium(as, 0, 1);
-  check(!bad1.ok && bad1.reason === 'wrongTank' && bad1.tank && bad1.tank.id === 'blood', '핏물 물고기는 일반 아쿠아리움에 못 들어감');
-  check(addToRealmTank(as, 'magma', 0, 1).reason === 'wrongBiome', '핏물 물고기는 용암 아쿠아리움에 못 들어감');
-  check(addToRealmTank(as, 'blood', 0, 1).ok && realmTankFish(as, 'blood').length === 1, '핏물 물고기는 핏물 아쿠아리움에 들어감');
+  // 2세계 물고기도 1세계 일반 아쿠아리움에 그대로 넣는다 (전용 수조 없음)
+  const inAq = addToAquarium(as, 0, 1);
+  check(inAq.ok && as.aquarium.fish.some((f) => f.id === 'crimsonshark'), '핏물 물고기가 일반 아쿠아리움에 들어감');
   const idx = as.bag.findIndex((it) => it.id === 'infernoleviathan');
-  check(addToRealmTank(as, 'magma', idx, 2).ok && realmTankFish(as, 'magma').length === 1, '용암 물고기는 용암 아쿠아리움에 들어감');
+  check(addToAquarium(as, idx, 2).ok && as.aquarium.fish.some((f) => f.id === 'infernoleviathan'), '용암 물고기가 일반 아쿠아리움에 들어감');
   const idx2 = as.bag.findIndex((it) => it.id === 'legenddragonfish');
-  check(addToAquarium(as, idx2, 3).ok && as.aquarium.fish.length === 1, '전설의강 물고기는 일반 아쿠아리움에 들어감');
-  check(REALM_TANKS.length === 2 && REALM_TANKS.some((t) => t.biome === 'blood') && REALM_TANKS.some((t) => t.biome === 'magma'), '2세계 전용 아쿠아리움 2종');
-  check(removeFromRealmTank(as, 'blood', 0).ok && as.bag.length >= 1, '2세계 아쿠아리움에서 가방으로 꺼내기');
+  check(addToAquarium(as, idx2, 3).ok && as.aquarium.fish.length === 3, '전설의강 물고기도 일반 아쿠아리움에 들어감');
+  check(!('realmTanks' in defaultSave()), '2세계 전용 아쿠아리움 없음 (핏물·용암 수조 제거)');
+  check(removeFromAquarium(as, 0).ok && as.bag.some((it) => it.id === 'crimsonshark'), '일반 아쿠아리움에서 가방으로 꺼내기');
+  // 예전 세이브의 전용 수조 물고기는 가방으로 살아남는다
+  const legacyTank = normalizeSave({ realmTanks: { blood: { fish: [{ id: 'crimsonshark', cm: 1800, kg: 120000, at: 5 }] }, magma: { fish: [{ id: 'magmaeel', cm: 400, kg: 200, at: 6 }] } }, bloodTank: { fish: [{ id: 'vampireray', cm: 600, kg: 4000, at: 7 }] } }, 100);
+  check(legacyTank.bag.length === 3 && legacyTank.bag.some((b) => b.id === 'crimsonshark') && legacyTank.bag.some((b) => b.id === 'magmaeel') && legacyTank.bag.some((b) => b.id === 'vampireray'), '옛 전용 수조(핏물·용암) 물고기가 가방으로 이전');
+  check(!('realmTanks' in legacyTank), '세이브에서 전용 수조 항목 제거');
 }
 {
   const rs = defaultSave();
@@ -983,7 +989,7 @@ check(makeRoomCode().length === 4, '방 코드 길이');
   const rng = mulberry32(12345);
   for (let i = 0; i < 20000; i++) if (rollFossil('lake', rng)) hit++;
   const rate = hit / 20000;
-  check(rate < 0.04 && rate > FOSSIL_CHANCE * 0.4, `화석 확률이 낮다 (${(rate * 100).toFixed(2)}%)`);
+  check(rate < 0.075 && rate > FOSSIL_CHANCE * 0.7, `기본 화석 확률 약 5% (${(rate * 100).toFixed(2)}%)`);
 
   const s = defaultSave();
   check(totalFossils(s) === 0, '처음엔 화석 0');

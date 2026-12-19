@@ -6,7 +6,7 @@ import {
   FOSSILS, PREHISTORIC, fishOfBiome, partOf, partAffinity, aquariumLevelDef,
   affinityScore, formatGold, equippedParts, rodCapacity,
   PORTAL_PARTS, PORTAL_NEED, PORTAL_PART_BY_ID, REALM2, REALM2_POIS,
-  DINOSAURS, DINOSAUR_BY_ID, TRAPS, TRAP_BY_ID, REALM_TANKS, REALM_TANK_BY_ID, DINO_FARM,
+  DINOSAURS, DINOSAUR_BY_ID, TRAPS, TRAP_BY_ID, DINO_FARM,
 } from './config.js';
 import {
   bagValue, codexProgress, aquariumRate, aquariumValue, aquariumCapacity,
@@ -195,8 +195,30 @@ export class UI {
         return;
       }
       if (act === 'close') { this.closeSheet(true); return; }
+      if (act === 'sample-submit') { e.preventDefault(); this.submitSample(); return; }
       this.h.onAction && this.h.onAction(act, data);
     });
+    // 샘플보기 입력칸: 엔터(Return/완료)·폼 제출로 바로 확인
+    el.sheetBody.addEventListener('submit', (e) => {
+      const form = e.target && e.target.closest && e.target.closest('form[data-act="sample-form"]');
+      if (!form) return;
+      e.preventDefault();
+      this.submitSample();
+    });
+    el.sheetBody.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' || e.isComposing) return;
+      const inp = e.target && e.target.id === 'sample-input' ? e.target : null;
+      if (!inp) return;
+      e.preventDefault();
+      this.submitSample();
+    });
+  }
+
+  // 샘플보기 확인 — 입력칸의 문구를 그대로 넘긴다
+  submitSample() {
+    const inp = document.getElementById('sample-input');
+    const value = inp ? inp.value : '';
+    if (this.h.onAction) this.h.onAction('sample-submit', { value });
   }
 
   /* ── 상단·상태 ── */
@@ -269,17 +291,24 @@ export class UI {
     this.ctx = ctx;
     const err = ctx && ctx.sampleError ? `<div class="note" style="color:#ffb0a0">${esc(ctx.sampleError)}</div>` : '';
     this.openSheet('sampleView', '🔍 샘플보기', `
-      <div class="card">
-        <div class="card-head"><div class="card-icon">🔍</div>
-          <div class="card-title"><b>샘플보기</b><small>운영자 전용 문구를 입력하면 운영자 모드가 열려요</small></div></div>
-        <input id="sample-input" class="op-input" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="문구를 입력하세요" maxlength="40" />
-        ${err}
-        <div class="row-btns" style="justify-content:flex-end;margin-top:10px">
-          <button class="btn primary" data-act="sample-submit">확인</button>
+      <form class="sample-form" data-act="sample-form" autocomplete="off" action="#" method="get" novalidate>
+        <div class="card">
+          <div class="card-head"><div class="card-icon">🔍</div>
+            <div class="card-title"><b>샘플보기</b><small>운영자 전용 문구를 입력하면 운영자 모드가 열려요</small></div></div>
+          <input id="sample-input" class="op-input" type="text" name="sample-code" inputmode="text"
+            autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
+            enterkeyhint="done" placeholder="문구를 입력하세요" maxlength="40" aria-label="운영자 전용 문구" />
+          ${err}
+          <div class="row-btns" style="justify-content:flex-end;margin-top:10px">
+            <button class="btn primary" type="submit" data-act="sample-submit">확인</button>
+          </div>
+          <div class="note">운영자 모드에서는 하늘을 날아다니며 이벤트를 켤 수 있고, 그동안은 낚시를 할 수 없어요.<br>다시 돌아가려면 설정에서 '샘플보기'를 다시 클릭하세요.</div>
         </div>
-        <div class="note">운영자 모드에서는 하늘을 날아다니며 이벤트를 켤 수 있고, 그동안은 낚시를 할 수 없어요.<br>다시 돌아가려면 설정에서 '샘플보기'를 다시 클릭하세요.</div>
-      </div>
+      </form>
     `, '운영자 전용');
+    // 시트가 화면에 올라온 뒤 입력칸에 바로 초점을 준다 (데스크톱·키보드 달린 태블릿에서 바로 칠 수 있게)
+    const inp = document.getElementById('sample-input');
+    if (inp) setTimeout(() => { try { if (inp.isConnected) inp.focus({ preventScroll: true }); } catch (e) { /* noop */ } }, 80);
   }
   setSound(on) {
     this.el.btnSound.textContent = on ? '🔊' : '🔇';
@@ -730,13 +759,6 @@ export class UI {
       const def = specOf(it.id);
       if (!def) return '';
       if (def.biome === 'dino') return '';
-      if (def.biome === 'blood' || def.biome === 'magma') {
-        return `<div class="bag-row">
-          <span class="row-icon">${def.biome === 'blood' ? '🩸' : '🌋'}</span>
-          <div class="bn"><b>${def.name}</b><small>${BIOMES[def.biome].name} 전용 — 2세계 ${def.biome === 'blood' ? '핏물' : '용암'} 아쿠아리움에 넣어 주세요</small></div>
-          <span class="bv">전용 수조</span>
-        </div>`;
-      }
       return `<div class="bag-row">
         <span class="row-icon">${def.icon || '🐟'}</span>
         <div class="bn"><b>${def.name}</b><small>${formatCm(it.cm)} · ${formatKg(it.kg)}</small></div>
@@ -885,45 +907,6 @@ export class UI {
       ${df.dinos.length ? `<div class="sect"><span>농장에서 방목 중</span><span>${df.dinos.length}마리</span></div><div class="grid" style="grid-template-columns:1fr">${rows}</div>` : '<div class="empty">공룡 농장이 비어 있어요.<br>3세계에서 덫으로 공룡을 잡아 넣어 보세요.</div>'}
       ${addRows ? `<div class="sect"><span>🦕 가방 속 공룡 → 농장에 넣기</span><span>${bagDinos.length}마리</span></div><div class="grid" style="grid-template-columns:1fr">${addRows}</div>` : '<div class="note">가방에 덫으로 잡은 공룡이 있으면 여기서 농장에 넣어 방목할 수 있어요.</div>'}
     `, full ? '공룡 농장이 가득 찼어요' : `울타리 안에서 공룡 ${DINO_FARM.capacity}마리까지 방목·사육`);
-  }
-
-  /* ── 2세계 전용 아쿠아리움 (핏물 / 용암) ── */
-  renderRealmTank(ctx) {
-    this.ctx = ctx;
-    const { save, tankDef } = ctx;
-    if (!tankDef) return;
-    const fishList = (save.realmTanks && save.realmTanks[tankDef.id] && save.realmTanks[tankDef.id].fish) || [];
-    const full = fishList.length >= tankDef.capacity;
-    const biomeName = BIOMES[tankDef.biome] ? BIOMES[tankDef.biome].name : tankDef.biome;
-    const tankRows = fishList.map((it, i) => {
-      const def = specOf(it.id);
-      const rar = RARITIES[it.rarity] || (def ? RARITIES[def.rarity] : RARITIES.common) || RARITIES.common;
-      return `<div class="bag-row">
-        <span class="row-icon">${tankDef.icon}</span>
-        <div class="bn"><b style="color:${rar.color}">${def ? def.name : it.id}</b><small>${formatCm(it.cm)} · ${formatKg(it.kg)} · ${rar.name}</small></div>
-        <button class="btn ghost" data-act="realm-tank-remove" data-tank="${tankDef.id}" data-i="${i}" ${save.bag.length >= TUNING.BAG_SIZE ? 'disabled' : ''}>↩ 가방으로</button>
-      </div>`;
-    }).join('');
-    const bagRows = save.bag.map((it, i) => {
-      const def = specOf(it.id);
-      if (!def || def.biome !== tankDef.biome) return '';
-      return `<div class="bag-row">
-        <span class="row-icon">${tankDef.icon}</span>
-        <div class="bn"><b>${def.name}</b><small>${formatCm(it.cm)} · ${formatKg(it.kg)}</small></div>
-        <button class="btn tank" data-act="realm-tank-add" data-tank="${tankDef.id}" data-i="${i}" ${full ? 'disabled' : ''}>수조에</button>
-      </div>`;
-    }).join('');
-    this.openSheet('realmTank', `${tankDef.icon} ${esc(tankDef.name)}`, `
-      <div class="card hero">
-        <div class="card-head"><div class="card-icon">${tankDef.icon}</div>
-          <div class="card-title"><b>${esc(biomeName)} 전용 수조 ${fishList.length}/${tankDef.capacity}</b><small>${esc(tankDef.desc || '')}</small></div>
-        </div>
-        <div class="note"><b style="color:#fff">${esc(biomeName)}</b>에서 잡은 물고기만 이 수조에 넣을 수 있어요. 전설의강 물고기는 섬의 일반 아쿠아리움에 넣어요.</div>
-      </div>
-      ${fishList.length ? `<div class="sect"><span>수조 속 물고기</span><span>${fishList.length}마리</span></div><div class="tank-fish">${tankRows}</div>` : `<div class="empty">${esc(biomeName)} 물고기가 아직 없어요.${full ? '' : '<br>가방에서 넣어 보세요.'}</div>`}
-      <div class="sect"><span>가방에서 넣기 (${esc(biomeName)})</span></div>
-      <div class="tank-fish">${bagRows || `<div class="empty">가방에 ${esc(biomeName)} 물고기가 없어요.</div>`}</div>
-    `, `${esc(tankDef.name)} · ${esc(biomeName)} 전용`);
   }
 
   /* ── 덫 상점 (3세계) ── */

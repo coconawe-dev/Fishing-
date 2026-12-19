@@ -135,8 +135,8 @@ async function openCase(name, { width, height, dsf, touch, quality }) {
   });
   console.log('[realm2-light]', JSON.stringify(r2));
   check(r2.realm === 'realm2' && !r2.island && r2.r2 && !r2.r3, '2세계 전환 · 그룹 표시');
-  check(r2.tanks === 2, `2세계 전용 아쿠아리움 2개 (${r2.tanks})`);
-  check(r2.npcs === 4 && r2.portal3 && r2.colliders >= 10, `화목한 마을 주민 ${r2.npcs}명 · 선사시대 포탈 · 충돌체 ${r2.colliders}개`);
+  check(r2.tanks === 0, `2세계 전용 아쿠아리움 없음 (${r2.tanks})`);
+  check(r2.npcs === 4 && r2.portal3 && r2.colliders >= 8, `화목한 마을 주민 ${r2.npcs}명 · 선사시대 포탈 · 충돌체 ${r2.colliders}개`);
   check(r2.cherry && r2.crystal && r2.wf && r2.fall && r2.rim, '벚꽃 연못 · 수정 호수 · 폭포 계곡 · 용암 바위 테두리');
   check(r2.atmo === 'realm2' && r2.terrainMapName === 'ground', `초록 대지 지형 텍스처 (${r2.terrainMapName}) · 대기 ${r2.atmo}`);
   // 핏물호수 기슭에서 밝기 측정

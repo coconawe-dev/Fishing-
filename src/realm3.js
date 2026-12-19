@@ -649,6 +649,8 @@ export function buildRealm3({ shadows = true, isTouchLike = false } = {}) {
         }
         const gy = realm3HeightAt(d.group.position.x, d.group.position.z);
         d.group.position.y = (d.flying ? gy + 3.2 + Math.sin(t * 1.6 + d.phase) * 0.5 : gy + 0.05 + Math.abs(Math.sin(t * (d.speed * 2.4) + d.phase)) * 0.07);
+        // 다리·꼬리·날개 애니메이션 (먹이 앞에서는 잔걸음, 돌아다닐 때는 걷기)
+        if (d.group.userData.update) d.group.userData.update(t, d.eating ? 0.32 : (feeding ? 1.15 : 0.8));
       }
       // 덫이 공룡/플레이어를 유인한다 — 가까운 공룡은 덫 쪽으로 걸어온다
       const trapArr = [...traps.values()];
@@ -679,6 +681,7 @@ export function buildRealm3({ shadows = true, isTouchLike = false } = {}) {
         } else {
           d.group.position.y = gy + 0.05 + Math.abs(Math.sin(t * (d.speed * 2.2) + d.phase)) * 0.08;
           d.group.rotation.y = Math.atan2(gx, gz);
+          if (d.group.userData.update) d.group.userData.update(t, target ? 1.25 : (d.speed > 1.6 ? 1.0 : 0.6));
         }
         // 덫 발동
         if (target) {

@@ -69,34 +69,34 @@ const land = await p.evaluate(async () => {
 console.log('[travel]', JSON.stringify(land));
 check(land.every((x) => x.can), '화석 교환소·선사시대 수조·2세계 빠른 이동 모두 충돌체 밖 안전 착지');
 
-// 2) 2세계 전용 아쿠아리움 규칙
+// 2) 2세계 물고기도 1세계 일반 아쿠아리움에 들어간다 (전용 수조 제거 확인)
 const tanks = await p.evaluate(async () => {
   const f = window.fishing;
   const r = {};
   f.forceCatch('crimsonshark');
   r.bloodIdx = f.save.bag.findIndex((it) => it.id === 'crimsonshark');
   f.ui.h.onAction('tank-add', { i: r.bloodIdx });
-  r.afterGeneral = f.save.aquarium.fish.some((x) => x.id === 'crimsonshark');
-  f.ui.h.onAction('realm-tank-add', { tank: 'blood', i: r.bloodIdx });
-  r.inBlood = f.save.realmTanks.blood.fish.some((x) => x.id === 'crimsonshark');
+  r.bloodInGeneral = f.save.aquarium.fish.some((x) => x.id === 'crimsonshark');
   r.bagHasBlood = f.save.bag.some((x) => x.id === 'crimsonshark');
   f.forceCatch('magmaeel');
   r.magmaIdx = f.save.bag.findIndex((it) => it.id === 'magmaeel');
-  f.ui.h.onAction('realm-tank-add', { tank: 'magma', i: r.magmaIdx });
-  r.inMagma = f.save.realmTanks.magma.fish.some((x) => x.id === 'magmaeel');
+  f.ui.h.onAction('tank-add', { i: r.magmaIdx });
+  r.magmaInGeneral = f.save.aquarium.fish.some((x) => x.id === 'magmaeel');
   f.forceCatch('legenddragonfish');
   r.legendIdx = f.save.bag.findIndex((it) => it.id === 'legenddragonfish');
   f.ui.h.onAction('tank-add', { i: r.legendIdx });
   r.legendInGeneral = f.save.aquarium.fish.some((x) => x.id === 'legenddragonfish');
+  r.realmTanks = !!f.save.realmTanks;
   return r;
 });
 console.log('[tanks]', JSON.stringify(tanks));
-check(!tanks.afterGeneral && tanks.inBlood && !tanks.bagHasBlood, '핏물 물고기는 핏물 아쿠아리움에만 들어감');
-check(tanks.inMagma, '용암 물고기는 용암 아쿠아리움에 들어감');
-check(tanks.legendInGeneral, '전설의강 물고기는 일반 아쿠아리움에 들어감');
-// 3D 건물 확인
-const tank3d = await p.evaluate(() => ({ count: window.fishing.world.realm2.tanks.length, inner: window.fishing.world.realm2.tanks.every((t) => !!t.tank.inner) }));
-check(tank3d.count === 2 && tank3d.inner, '2세계 아쿠아리움 2개 3D 수조·물고기 매니저 연결');
+check(tanks.bloodInGeneral && !tanks.bagHasBlood, '핏물 물고기가 1세계 일반 아쿠아리움에 들어감');
+check(tanks.magmaInGeneral, '용암 물고기가 1세계 일반 아쿠아리움에 들어감');
+check(tanks.legendInGeneral, '전설의강 물고기도 일반 아쿠아리움에 들어감');
+check(!tanks.realmTanks, '2세계 전용 아쿠아리움 항목이 세이브에서 사라짐');
+// 3D 건물 확인 — 2세계에 전용 수조 건물이 없다
+const tank3d = await p.evaluate(() => ({ count: window.fishing.world.realm2.tanks.length }));
+check(tank3d.count === 0, '2세계 전용 아쿠아리움 건물 없음');
 
 // 3) 용암 피해 체력 감소 + 피격 UI + 체력 0 → 마을 안전 복귀
 const lava = await p.evaluate(async () => {

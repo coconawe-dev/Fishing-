@@ -16,7 +16,7 @@ import {
   rarityWeights, catchValue, fightDifficulty, formatGold, POI_BY_ID, POIS, SPAWN,
   SHOP_BY_ID, speciesOf, fossilOf, prehistoricOf,
   PORTAL_PARTS, PORTAL_PART_BY_ID, PORTAL_NEED, PORTAL_DROP, REALM2, REALM2_POIS, REALM3, REALM3_POIS,
-  DINOSAURS, DINOSAUR_BY_ID, dinosaurOf, TRAPS, TRAP_BY_ID, trapOf, REALM_TANKS, REALM_TANK_BY_ID, realmTankForBiome, DINO_FARM,
+  DINOSAURS, DINOSAUR_BY_ID, dinosaurOf, TRAPS, TRAP_BY_ID, trapOf, DINO_FARM,
 } from './config.js';
 
 /* ────────────────────────────── 난수 ────────────────────────────── */
@@ -74,8 +74,6 @@ export function defaultSave() {
     realm3Seen: false,        // 3세계(선사시대)에 한 번이라도 들어갔는지
     // 2세계 포탈 — 부품 3종을 모으면 열린다
     portal: { parts: Object.fromEntries(PORTAL_PARTS.map((p) => [p.id, 0])), unlocked: false, dry: 0, openedAt: 0 },
-    // 2세계 전용 아쿠아리움 2종 (핏물 / 용암)
-    realmTanks: { blood: { fish: [] }, magma: { fish: [] } },
     // 공룡 덫 (개수) 및 장착 중인 덫
     traps: Object.fromEntries(TRAPS.map((t) => [t.id, 0])),
     equipTrap: null,
@@ -241,17 +239,25 @@ export function normalizeSave(raw, now = 0) {
   // 세계 · 포탈
   s.realm = raw.realm === 'realm2' ? 'realm2' : raw.realm === 'realm3' ? 'realm3' : 'island';
   s.realm3Seen = !!raw.realm3Seen;
-  // 2세계 전용 아쿠아리움
-  const rt = raw.realmTanks && typeof raw.realmTanks === 'object' ? raw.realmTanks : {};
-  for (const tk of REALM_TANKS) {
-    const src = rt[tk.id] && Array.isArray(rt[tk.id].fish) ? rt[tk.id].fish : [];
-    const fish = [];
-    for (const it of src.slice(0, tk.capacity)) {
-      const def = it && FISH_BY_ID[it.id];
-      if (!def || def.biome !== tk.biome) continue;
-      fish.push({ id: def.id, cm: num(it.cm, def.minCm, 0.1, def.maxCm * 2), kg: num(it.kg, def.minKg, 0.001, def.maxKg * 3), at: Math.floor(num(it.at, 0, 0)) });
-    }
-    s.realmTanks[tk.id] = { fish };
+  // (정리) 예전 2세계 전용 수조(핏물/용암)에 있던 물고기는 잃지 않고 가방으로 옮긴다
+  const legacyTankFish = [];
+  for (const key of ['realmTanks', 'bloodTank', 'lavaTank', 'magmaTank']) {
+    const src = raw[key];
+    if (!src || typeof src !== 'object') continue;
+    if (Array.isArray(src.fish)) legacyTankFish.push(...src.fish);
+    for (const tk of Object.values(src)) if (tk && Array.isArray(tk.fish)) legacyTankFish.push(...tk.fish);
+  }
+  for (const it of legacyTankFish) {
+    const def = it && (FISH_BY_ID[it.id] || DINOSAUR_BY_ID[it.id]);
+    if (!def) continue;
+    s.bag.push({
+      id: def.id,
+      cm: num(it.cm, def.minCm, 0.1, def.maxCm * 2),
+      kg: num(it.kg, def.minKg, 0.001, def.maxKg * 3),
+      value: Math.floor(num(it.value, catchValue(def, Math.min(1, num(it.cm, def.minCm, 0.1, def.maxCm * 2) / def.maxCm)), 1, 9e9)),
+      rarity: def.rarity,
+      at: Math.floor(num(it.at, 0, 0)),
+    });
   }
   // 덫
   const tr = raw.traps && typeof raw.traps === 'object' ? raw.traps : {};
@@ -543,47 +549,10 @@ export function addToAquarium(save, bagIndex, now = 0) {
   const def0 = it0 && fishOf(it0.id);
   if (!def0) return { ok: false, reason: 'bag' };
   if (def0.biome === 'dino') return { ok: false, reason: 'dino' };
-  if (def0.biome === 'blood' || def0.biome === 'magma') return { ok: false, reason: 'wrongTank', biome: def0.biome, tank: realmTankForBiome(def0.biome) };
   const cap = aquariumMaxSlots(save);
   if (save.aquarium.fish.length >= cap) return { ok: false, reason: 'full', cap, level: save.aquarium.level || 1 };
   const [it] = save.bag.splice(bagIndex, 1);
   save.aquarium.fish.push({ id: it.id, cm: it.cm, kg: it.kg, at: now });
-  return { ok: true, item: it };
-}
-
-/* ── 2세계 전용 아쿠아리움 (핏물 / 용암) — 해당 지형 물고기만 넣는다 ── */
-export function realmTankFish(save, tankId) {
-  if (!save.realmTanks) save.realmTanks = { blood: { fish: [] }, magma: { fish: [] } };
-  if (!save.realmTanks[tankId]) save.realmTanks[tankId] = { fish: [] };
-  return save.realmTanks[tankId].fish;
-}
-export function addToRealmTank(save, tankId, bagIndex, now = 0) {
-  const tk = REALM_TANK_BY_ID[tankId];
-  if (!tk) return { ok: false, reason: 'invalid' };
-  if (bagIndex < 0 || bagIndex >= save.bag.length) return { ok: false, reason: 'bag' };
-  const it = save.bag[bagIndex];
-  const def = it && fishOf(it.id);
-  if (!def) return { ok: false, reason: 'bag' };
-  if (def.biome !== tk.biome) return { ok: false, reason: 'wrongBiome', tank: tk, biome: def.biome };
-  const fish = realmTankFish(save, tankId);
-  if (fish.length >= tk.capacity) return { ok: false, reason: 'full', cap: tk.capacity };
-  save.bag.splice(bagIndex, 1);
-  fish.push({ id: it.id, cm: it.cm, kg: it.kg, at: now });
-  return { ok: true, item: it, tank: tk };
-}
-export function removeFromRealmTank(save, tankId, tankIndex) {
-  const tk = REALM_TANK_BY_ID[tankId];
-  if (!tk) return { ok: false, reason: 'invalid' };
-  const fish = realmTankFish(save, tankId);
-  if (tankIndex < 0 || tankIndex >= fish.length) return { ok: false, reason: 'tank' };
-  if (save.bag.length >= TUNING.BAG_SIZE) return { ok: false, reason: 'bagFull' };
-  const [it] = fish.splice(tankIndex, 1);
-  const def = fishOf(it.id);
-  save.bag.push({
-    id: it.id, cm: it.cm, kg: it.kg,
-    value: catchValue(def, Math.min(1, it.cm / def.maxCm)),
-    rarity: def.rarity, at: Date.now(),
-  });
   return { ok: true, item: it };
 }
 

@@ -5,7 +5,7 @@ import {
   AQUARIUM, TUNING, PART_SLOTS, partOf, affinityScore, fishOf, formatGold,
   FOSSILS, PREHISTORIC, PREHISTORIC_TANK, FOSSIL_BY_ID, prehistoricOf, aquariumLevelDef,
   REALM2, REALM2_POIS, PORTAL_PARTS, PORTAL_PART_BY_ID, PORTAL_NEED, POIS_OF_REALM,
-  REALM3, REALM3_POIS, REALM3_SHOPS, SHOP3_BY_ID, REALM_TANKS, REALM_TANK_BY_ID, realmTankForBiome,
+  REALM3, REALM3_POIS, REALM3_SHOPS, SHOP3_BY_ID,
   TRAPS, TRAP_BY_ID, trapOf, DINOSAURS, DINOSAUR_BY_ID, dinosaurOf, DINO_FARM,
 } from './config.js';
 import {
@@ -17,7 +17,7 @@ import {
   reviveFossil, buyPrehistoric, addToPrehistoricTank, removeFromPrehistoricTank,
   updatePrehistoricTank, collectPrehistoricTank, feedPrehistoricTank, prehistoricTankRate,
   fossilCount, totalFossils, portalProgress, portalUnlocked, travelToRealm,
-  addToRealmTank, removeFromRealmTank, realmTankFish, buyTrap, equipTrap, consumeTrap, trapCount, ownedTrapCount,
+  buyTrap, equipTrap, consumeTrap, trapCount, ownedTrapCount,
   resolveDinoTrap, addDinoToFarm, removeDinoFromFarm, feedDinoFarm, updateDinoFarm, dinoFarmFull,
 } from './sim.js';
 import {
@@ -115,10 +115,18 @@ let lavaTick = 0;
 let lavaSafeTimer = 0;
 let dinoSpawnTimer = 0;
 let trapHintTimer = 0;
-const realmTankMgrs = {};
-let realmTankSig = {};
 // 운영자 모드('샘플보기') — 비행·이벤트·낚시 금지
 const OP_CODE = '샘플보기 피클 낚시';
+const OP_CODE_KEY = '샘플보기피클낚시';
+// 문구 비교용 정규화 — 따옴표·괄호·모든 공백(줄바꿈·탭·전각 공백·보이지 않는 문자)을 지운다.
+// '샘플보기 피클 낚시' / '샘플보기피클낚시' / '"샘플보기 피클 낚시"' 를 모두 같은 문구로 본다.
+function normalizeSampleCode(raw) {
+  return String(raw == null ? '' : raw)
+    .normalize('NFKC')
+    .replace(/[\s\u00a0\u2000-\u200d\u2028\u2029\u202f\u205f\u3000\ufeff]/g, '')
+    .replace(/["'`^´‘’‚‛“”„‟«»「」『』【】\[\](){}<>〈〉《》]/g, '')
+    .toLowerCase();
+}
 const OP_EVENTS = [
   { id: 'luck', name: '🌟 전설/신화 확률 UP', dur: 120000, toast: '🌟 전설/신화 확률 UP 이벤트 발동!' },
   { id: 'fossil', name: '🦴 화석 확률 UP', dur: 120000, toast: '🦴 화석 확률 UP 이벤트 발동!' },
@@ -212,15 +220,6 @@ async function boot() {
     preTankMgr = createPrehistoricFishManager(world.preTank);
     preTankMgr.sync(save.prehistoricTank.fish);
     world.preTank.inner.userData.update = (t) => preTankMgr.update(t, tankDt);
-  }
-  // 2세계 전용 아쿠아리움 2종
-  if (world.realm2 && world.realm2.tanks) {
-    for (const t of world.realm2.tanks) {
-      const mgr = createTankFishManager(t.tank);
-      realmTankMgrs[t.id] = mgr;
-      t.tank.inner.userData.update = (tNow) => mgr.update(tNow, tankDt);
-      syncRealmTank(t.id, true);
-    }
   }
 
   // 내 캐릭터 (3인칭·탑승·1인칭 몸통)
@@ -415,6 +414,15 @@ function initAudio() {
   sfx.setEnabled(save.settings.sound !== false);
 }
 function vibrate(ms) { try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) { /* noop */ } }
+// 입력 중인 칸(텍스트 상자·검색창 등)인지 — 이때는 스페이스·WASD 같은 게임 키를 가로채지 않는다.
+function isTypingTarget(t) {
+  if (!t) return false;
+  const el = t.nodeType === 3 ? t.parentElement : t;
+  if (!el || !el.tagName) return false;
+  const tag = el.tagName.toUpperCase();
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable) return true;
+  return !!(el.closest && el.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""]'));
+}
 
 /* ────────────────────────────── 입력 ────────────────────────────── */
 function bindInputs() {
@@ -425,6 +433,7 @@ function bindInputs() {
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
   window.addEventListener('keydown', (e) => {
+    if (isTypingTarget(e.target) || e.isComposing) return; // 입력칸에서 글자를 칠 때는 게임 단축키를 먹지 않는다
     const k = e.key.toLowerCase();
     if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'shift'].includes(k)) {
       keys.add(k); e.preventDefault();
@@ -441,6 +450,7 @@ function bindInputs() {
   });
   window.addEventListener('keyup', (e) => {
     const k = e.key.toLowerCase();
+    if (isTypingTarget(e.target) || e.isComposing) return;
     keys.delete(k);
     if (e.code === 'Space') opSpaceHeld = false;
     if (k === 'f' && mode === 'fishing') actionUp();
@@ -1054,11 +1064,6 @@ function handleCatchChoice(kind) {
         r = addDinoToFarm(save, idx, nowMs());
         where = '공룡 농장';
         if (r.ok) syncFarm();
-      } else if (def && (def.biome === 'blood' || def.biome === 'magma')) {
-        const tk = realmTankForBiome(def.biome);
-        r = addToRealmTank(save, tk.id, idx, nowMs());
-        where = tk.name;
-        if (r.ok) syncRealmTank(tk.id, true);
       } else {
         r = addToAquarium(save, idx, nowMs());
         if (r.ok) syncTank(true);
@@ -1071,8 +1076,7 @@ function handleCatchChoice(kind) {
       } else {
         const msg = r.reason === 'full' ? '수조가 가득 찼어요'
           : r.reason === 'dino' ? '공룡은 3세계 공룡 농장에 넣어 주세요'
-            : r.reason === 'wrongTank' ? '2세계 전용 아쿠아리움에 넣어 주세요'
-              : '수조에 넣지 못했어요';
+            : '수조에 넣지 못했어요';
         ui.toast(msg, 'warn');
       }
     }
@@ -1147,7 +1151,6 @@ function interactables() {
   if (realmOf() === 'realm2') {
     list.push({ kind: 'portal', id: 'return', name: '1세계 귀환 포탈', icon: '🌀', x: REALM2.returnPortal.x, z: REALM2.returnPortal.z, r: 9 });
     list.push({ kind: 'portal3', id: 'realm3', name: '선사시대 포탈', icon: '🦕', x: REALM2.realm3Portal.x, z: REALM2.realm3Portal.z, r: 10 });
-    for (const tk of REALM_TANKS) list.push({ kind: 'realmTank', id: tk.id, name: tk.name, icon: tk.icon, x: tk.x, z: tk.z, r: 11 });
     list.push({ kind: 'shop2', id: 'r2market', name: '이계 마을 판매대', icon: '🐟', x: REALM2.village.x, z: REALM2.village.z + 22, r: 8 });
     return list;
   }
@@ -1183,7 +1186,6 @@ function interact() {
   if (it.kind === 'shop') openShop(it.id);
   else if (it.kind === 'shop3' || it.kind === 'shop2') openShop(it.id);
   else if (it.kind === 'tank') openAquarium();
-  else if (it.kind === 'realmTank') openRealmTank(it.id);
   else if (it.kind === 'pre') openPrehistoric();
   else if (it.kind === 'boats') openBoatDock();
   else if (it.kind === 'car') boardVehicle(car);
@@ -1215,14 +1217,6 @@ function openShop(id) {
   else if (shop.kind === 'fossil') ui.renderFossil(ctx());
   else if (shop.kind === 'prehistoric') openPrehistoric();
   else if (shop.kind === 'trapshop') ui.renderTrapShop(ctx());
-}
-
-function openRealmTank(tankId) {
-  const tankDef = REALM_TANK_BY_ID[tankId];
-  if (!tankDef) return;
-  initAudio();
-  syncRealmTank(tankId);
-  ui.renderRealmTank({ ...ctx(), tankDef });
 }
 
 function openDinoFarm() {
@@ -1332,7 +1326,6 @@ function handleAction(act, data) {
     else if (ui.sheetKind === 'map') ui.renderMap(ctx());
     else if (ui.sheetKind === 'portal') ui.renderPortal(ctx());
     else if (ui.sheetKind === 'codex') ui.renderCodex(ctx());
-    else if (ui.sheetKind === 'realmTank') { const tankDef = REALM_TANK_BY_ID[data && data.tank] || REALM_TANKS[0]; ui.renderRealmTank({ ...ctx(), tankDef }); }
     else if (ui.sheetKind === 'trapshop') ui.renderTrapShop(ctx());
     else if (ui.sheetKind === 'dinoFarm') ui.renderDinoFarm(ctx());
     else if (ui.sheetKind === 'sampleView') ui.renderSampleView({ ...ctx(), sampleError });
@@ -1400,7 +1393,7 @@ function handleAction(act, data) {
     }
     case 'sample-submit': {
       const inp = document.getElementById('sample-input');
-      submitSampleCode(inp ? inp.value : '');
+      submitSampleCode(data && data.value != null ? data.value : (inp ? inp.value : ''));
       break;
     }
     case 'op-event': {
@@ -1434,24 +1427,8 @@ function handleAction(act, data) {
     case 'tank-add': {
       const r = addToAquarium(save, Number(data.i), nowMs());
       if (r.ok) { syncTank(true); sfx.upgrade(); ui.toast(`${fishOf(r.item.id)?.name}을(를) 수조에 넣었어요`, 'good'); saveNow(); ref(); }
-      else if (r.reason === 'wrongTank') ui.toast(`${fishOf(save.bag[Number(data.i)]?.id)?.name || '이 물고기'}은(는) ${r.tank ? r.tank.name : '2세계 전용 아쿠아리움'}에 넣어 주세요`, 'warn');
       else if (r.reason === 'dino') ui.toast('공룡은 3세계 공룡 농장에 넣어 주세요', 'warn');
       else ui.toast(r.reason === 'full' ? '수조가 가득 찼어요' : '넣지 못했어요', 'warn');
-      break;
-    }
-    case 'realm-tank-add': {
-      const tankId = data.tank;
-      const r = addToRealmTank(save, tankId, Number(data.i), nowMs());
-      if (r.ok) { syncRealmTank(tankId, true); sfx.upgrade(); ui.toast(`${fishOf(r.item.id)?.name}을(를) ${r.tank.name}에 넣었어요`, 'good'); saveNow(); ref(); }
-      else if (r.reason === 'wrongBiome') ui.toast('이 수조에는 해당 지형 물고기만 넣을 수 있어요', 'warn');
-      else ui.toast(r.reason === 'full' ? '수조가 가득 찼어요' : '넣지 못했어요', 'warn');
-      break;
-    }
-    case 'realm-tank-remove': {
-      const tankId = data.tank;
-      const r = removeFromRealmTank(save, tankId, Number(data.i));
-      if (r.ok) { syncRealmTank(tankId, true); sfx.click(); ui.toast('가방으로 꺼내어요', 'good'); saveNow(); ref(); }
-      else ui.toast(r.reason === 'bagFull' ? '가방이 가득 찼어요' : '꺼내지 못했어요', 'warn');
       break;
     }
     case 'buy-trap': {
@@ -1645,16 +1622,6 @@ function syncTank(force = false) {
   tankLastSig = sig;
   tankMgr.sync(save.aquarium.fish);
   if (world && world.setTankLevel) world.setTankLevel(save.aquarium.level || 1);
-}
-
-function syncRealmTank(tankId, force = false) {
-  const mgr = realmTankMgrs[tankId];
-  if (!mgr) return;
-  const fish = realmTankFish(save, tankId);
-  const sig = fish.map((f) => f.id + f.cm.toFixed(1)).join('|');
-  if (!force && sig === realmTankSig[tankId]) return;
-  realmTankSig[tankId] = sig;
-  mgr.sync(fish);
 }
 
 // 3세계 공룡 농장 — 세이브의 공룡 목록을 3D 울타리 목장의 공룡들과 맞춘다
@@ -1994,12 +1961,6 @@ function drawMinimap() {
       const [px, py] = toMap(s.x, s.z);
       g.fillStyle = 'rgba(255,207,90,0.9)';
       g.beginPath(); g.arc(px, py, 2.6, 0, Math.PI * 2); g.fill();
-    }
-  } else if (view.r2) {
-    for (const tk of REALM_TANKS) {
-      const [px, py] = toMap(tk.x, tk.z);
-      g.fillStyle = 'rgba(255,207,90,0.9)';
-      g.beginPath(); g.arc(px, py, 2.8, 0, Math.PI * 2); g.fill();
     }
   } else if (view.r3) {
     for (const s of REALM3_SHOPS) {
@@ -2351,9 +2312,14 @@ function openSampleView() {
   sampleError = '';
   ui.renderSampleView({ ...ctx(), sampleError });
 }
+let sampleLastSubmit = { key: '', at: 0 };
 function submitSampleCode(raw) {
-  const code = String(raw || '').trim();
-  if (code === OP_CODE) { sampleError = ''; activateOperator(); return true; }
+  const code = normalizeSampleCode(raw);
+  // 폼 제출과 Enter 키가 같은 순간에 두 번 들어와도 한 번만 처리한다
+  const stamp = nowMs();
+  if (code && code === sampleLastSubmit.key && stamp - sampleLastSubmit.at < 250) return op.active;
+  sampleLastSubmit = { key: code, at: stamp };
+  if (code === OP_CODE_KEY) { sampleError = ''; activateOperator(); return true; }
   sampleError = '문구가 일치하지 않아요. 다시 확인해 주세요';
   ui.toast(sampleError, 'warn');
   try { ui.renderSampleView({ ...ctx(), sampleError }); } catch (e) { /* noop */ }
@@ -2623,6 +2589,7 @@ if (typeof window !== 'undefined') {
     deactivateOperator,
     openSampleView,
     submitSampleCode,
+    normalizeSampleCode,
     triggerOperatorEvent,
     setOpFly(up, down) { opTouchUp = !!up; opTouchDown = !!down; },
     get tank() { return tankMgr; },

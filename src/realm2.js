@@ -1,7 +1,7 @@
 // 🌋 2세계 — 용암 · 핏물호수 · 전설의강이 있는 이계의 바다
 // 지형 함수(realm2HeightAt / realm2BiomeAt)는 THREE 없이도 동작한다 (테스트용).
 import * as THREE from '../vendor/three.module.js';
-import { REALM2, BIOMES, REALM_TANKS } from './config.js';
+import { REALM2, BIOMES } from './config.js';
 import { buildPortalGate, buildAvatar, buildSignpost, buildAquariumTank } from './props.js';
 import { glowTexture, groundDetail } from './textures.js';
 
@@ -909,25 +909,8 @@ export function buildRealm2({ shadows = true, isTouchLike = false } = {}) {
     for (const n of npcs) n.av.position.y = n.baseY + Math.sin(t * 1.4 + n.phase) * 0.05 + 0.02;
   });
 
-  /* ── 2세계 전용 아쿠아리움 2종 (핏물 / 용암) ── */
+  /* ── 2세계 전용 아쿠아리움은 없앴다 (모두 섬의 일반 아쿠아리움으로) ── */
   const tanks = [];
-  for (const def of REALM_TANKS) {
-    const tank = buildAquariumTank();
-    const ty = realm2HeightAt(def.x, def.z) + 0.02;
-    tank.group.position.set(def.x, ty, def.z);
-    tank.group.rotation.y = def.rot;
-    group.add(tank.group);
-    const sign = buildSignpost(def.name, def.biome === 'blood' ? '핏물호수 물고기 전용' : '용암 지대 물고기 전용', def.icon);
-    sign.position.set(def.x + 6.5, realm2HeightAt(def.x + 6.5, def.z + 4) + 0.02, def.z + 5.2);
-    sign.rotation.y = def.rot + 0.3;
-    group.add(sign);
-    const pl = new THREE.PointLight(def.biome === 'blood' ? 0xff5a70 : 0xff8a3a, 1.3, 40, 1.7);
-    pl.position.set(def.x, ty + 4.5, def.z);
-    group.add(pl);
-    tanks.push({ id: def.id, def, tank, update: tank.update });
-    updates.push((t, dt) => { if (tank.update) tank.update(dt, t); });
-    villageColliders.push({ x: def.x, z: def.z, hw: 9.6, hd: 5.4, rot: def.rot });
-  }
 
   /* ── 선사시대(3세계)로 가는 포탈 ── */
   const portal3 = buildPortalGate({ mode: 'realm2', active: true });

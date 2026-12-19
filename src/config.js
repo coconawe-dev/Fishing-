@@ -353,63 +353,63 @@ export const FISH = [
     MODEL('whale', '#f2b91c', '#fff0a8', '#c98a00', { len: 3.0, height: 0.66, width: 0.6, tail: 'fan', tailSize: 1.7, dorsal: 'sail', pattern: 'scales', patternColor: '#a86e00', glow: 0.95, extras: ['horns', 'whiskers', 'sparkle', 'mane'] })),
 
   /* ══════════ 2세계 · 용암 지대 ══════════ */
-  F('firepiranha', '불꽃피라냐', 'magma', 'rare', 40, 120, 3, 24, 2400, 0.62, '끓는 용암 가장자리에서 불티를 튀기며 무리를 짓는 사나운 입.',
+  F('firepiranha', '불꽃피라냐', 'magma', 'rare', 40, 120, 3, 24, 1300, 0.62, '끓는 용암 가장자리에서 불티를 튀기며 무리를 짓는 사나운 입.',
     MODEL('fish', '#e8442a', '#ffd08a', '#ff7a35', { len: 0.9, height: 0.42, width: 0.26, tail: 'fork', pattern: 'stripes', patternColor: '#7a1408', glow: 0.5, extras: ['teeth'] })),
-  F('magmaeel', '마그마장어', 'magma', 'epic', 280, 700, 80, 520, 6200, 0.86, '용암 속을 헤엄쳐도 타지 않는 몸. 손을 대면 지글지글 끓는다.',
+  F('magmaeel', '마그마장어', 'magma', 'epic', 280, 700, 80, 520, 3000, 0.86, '용암 속을 헤엄쳐도 타지 않는 몸. 손을 대면 지글지글 끓는다.',
     MODEL('eel', '#ff6a1a', '#ffe0a0', '#c22a00', { len: 2.4, height: 0.18, width: 0.18, pattern: 'bands', patternColor: '#8a1a00', glow: 0.75, extras: ['sparkle'] })),
-  F('lavasalamander', '화산도롱뇽', 'magma', 'epic', 180, 460, 120, 900, 7200, 0.9, '화산재를 뒤집어쓴 네 발 달린 도롱뇽. 등에서 연기가 피어오른다.',
+  F('lavasalamander', '화산도롱뇽', 'magma', 'epic', 180, 460, 120, 900, 3500, 0.9, '화산재를 뒤집어쓴 네 발 달린 도롱뇽. 등에서 연기가 피어오른다.',
     MODEL('croc', '#a83212', '#ffb060', '#6b1a06', { len: 2.0, height: 0.3, width: 0.34, pattern: 'spots', patternColor: '#ff8a2a', glow: 0.45, extras: ['spines', 'spike'] })),
-  F('obsidianshark', '흑요석상어', 'magma', 'legendary', 400, 980, 4000, 26000, 28000, 1.0, '검은 유리 같은 비늘로 용암빛을 반사하는 상어. 이빨이 흑요석이다.',
+  F('obsidianshark', '흑요석상어', 'magma', 'legendary', 400, 980, 4000, 26000, 15000, 1.0, '검은 유리 같은 비늘로 용암빛을 반사하는 상어. 이빨이 흑요석이다.',
     MODEL('shark', '#1a1a22', '#5a5a6a', '#0a0a10', { len: 2.6, height: 0.42, width: 0.46, pattern: 'grad', patternColor: '#ff6a1a', glow: 0.35, extras: ['teeth', 'scar'] })),
-  F('infernoleviathan', '인페르노 리바이어던', 'magma', 'mythic', 1400, 3200, 90000, 420000, 120000, 1.15, '용암 바다의 밑바닥을 기어다니는 불의 고대수. 지나가면 물이 끓는다.',
+  F('infernoleviathan', '인페르노 리바이어던', 'magma', 'mythic', 1400, 3200, 90000, 420000, 45000, 1.15, '용암 바다의 밑바닥을 기어다니는 불의 고대수. 지나가면 물이 끓는다.',
     MODEL('whale', '#c22a08', '#ffb040', '#5a0a00', { len: 3.2, height: 0.72, width: 0.66, tail: 'sail', tailSize: 1.6, dorsal: 'sail', pattern: 'scales', patternColor: '#ff7a1a', glow: 0.95, extras: ['horns', 'spikes', 'sparkle', 'mane'] }), { requires: { rodPower: 0.45 } }),
 
   /* ══════════ 2세계 · 핏물호수 ══════════ */
-  F('bloodpiranha', '블러드피라냐', 'blood', 'rare', 60, 150, 8, 60, 2800, 0.7, '핏물에 잠긴 이빨. 떼로 몰려들면 배를 반나절 만에 발라낸다.',
+  F('bloodpiranha', '블러드피라냐', 'blood', 'rare', 60, 150, 8, 60, 1400, 0.7, '핏물에 잠긴 이빨. 떼로 몰려들면 배를 반나절 만에 발라낸다.',
     MODEL('fish', '#a80a1a', '#ff8a8a', '#6b0008', { len: 0.95, height: 0.46, width: 0.26, tail: 'fork', pattern: 'stripes', patternColor: '#4a0006', glow: 0.25, extras: ['teeth'] })),
-  F('scarletangler', '심홍아귀', 'blood', 'epic', 150, 380, 90, 700, 6800, 0.88, '진홍빛 덩굴미끼를 달고 호수 밑바닥에서 기다리는 아귀.',
+  F('scarletangler', '심홍아귀', 'blood', 'epic', 150, 380, 90, 700, 3300, 0.88, '진홍빛 덩굴미끼를 달고 호수 밑바닥에서 기다리는 아귀.',
     MODEL('angler', '#7a0612', '#ff6a6a', '#3a0008', { len: 1.8, height: 0.62, width: 0.44, glow: 0.6, extras: ['teeth', 'spines'] })),
-  F('vampireray', '뱀파이어가오리', 'blood', 'legendary', 380, 860, 2200, 14000, 26000, 0.98, '홍조를 두른 날개를 펼쳐 핏물을 미끄러지는 거대한 가오리.',
+  F('vampireray', '뱀파이어가오리', 'blood', 'legendary', 380, 860, 2200, 14000, 15000, 0.98, '홍조를 두른 날개를 펼쳐 핏물을 미끄러지는 거대한 가오리.',
     MODEL('ray', '#5a0410', '#e04a5a', '#2a0006', { len: 2.6, height: 0.2, width: 1.5, pattern: 'spots', patternColor: '#ff2a4a', glow: 0.5, extras: ['tailwhip', 'sparkle'] })),
-  F('crimsonoctopus', '핏빛문어', 'blood', 'epic', 260, 520, 300, 1800, 7800, 0.92, '붉은 먹물을 뿜어 호수를 통째로 물들인다는 여덟 팔의 사냥꾼.',
+  F('crimsonoctopus', '핏빛문어', 'blood', 'epic', 260, 520, 300, 1800, 3700, 0.92, '붉은 먹물을 뿜어 호수를 통째로 물들인다는 여덟 팔의 사냥꾼.',
     MODEL('squid', '#8a0616', '#ff7a86', '#3a0008', { len: 2.0, height: 0.6, width: 0.6, glow: 0.4 })),
-  F('crimsonshark', '크림슨상어', 'blood', 'mythic', 1200, 2600, 60000, 260000, 110000, 1.12, '핏물호수의 지배자. 등지느러미가 수면을 가르면 호수가 조용해진다.',
+  F('crimsonshark', '크림슨상어', 'blood', 'mythic', 1200, 2600, 60000, 260000, 42000, 1.12, '핏물호수의 지배자. 등지느러미가 수면을 가르면 호수가 조용해진다.',
     MODEL('shark', '#8a0010', '#ff5a6a', '#3a0006', { len: 2.8, height: 0.46, width: 0.5, pattern: 'grad', patternColor: '#ff8a96', glow: 0.5, extras: ['teeth', 'megatooth', 'scar'] }), { requires: { rodPower: 0.38 } }),
 
   /* ══════════ 2세계 · 전설의강 ══════════ */
-  F('galaxysalmon', '은하연어', 'legendriver', 'rare', 70, 180, 12, 90, 3000, 0.68, '별가루를 비늘에 머금고 강을 거스르 오르는 은하빛 연어.',
+  F('galaxysalmon', '은하연어', 'legendriver', 'rare', 70, 180, 12, 90, 1500, 0.68, '별가루를 비늘에 머금고 강을 거스르 오르는 은하빛 연어.',
     MODEL('fish', '#8fd8ff', '#ffffff', '#5aa8e0', { len: 1.0, height: 0.3, width: 0.2, tail: 'fork', pattern: 'scales', patternColor: '#d8f0ff', glow: 0.55, extras: ['sparkle', 'finlets'] })),
-  F('goldendragoncarp', '황금용잉어', 'legendriver', 'epic', 220, 520, 260, 1600, 7400, 0.9, '용으로 승천하기 전의 모습이라는 황금 잉어. 수염이 은빛이다.',
+  F('goldendragoncarp', '황금용잉어', 'legendriver', 'epic', 220, 520, 260, 1600, 3600, 0.9, '용으로 승천하기 전의 모습이라는 황금 잉어. 수염이 은빛이다.',
     MODEL('fish', '#ffcc33', '#fff6c0', '#e09a00', { len: 1.7, height: 0.5, width: 0.34, tail: 'fan', tailSize: 1.4, dorsal: 'large', pattern: 'scales', patternColor: '#b87808', glow: 0.6, extras: ['whiskers', 'sparkle'] })),
-  F('steelsturgeon', '신수철갑상어', 'legendriver', 'legendary', 420, 900, 3000, 18000, 30000, 1.0, '쇠비늘로 온몸을 감은 강의 수호자. 화살도 튕겨 낸다.',
+  F('steelsturgeon', '신수철갑상어', 'legendriver', 'legendary', 420, 900, 3000, 18000, 16000, 1.0, '쇠비늘로 온몸을 감은 강의 수호자. 화살도 튕겨 낸다.',
     MODEL('long', '#6f8f9a', '#cfe8f0', '#3a5560', { len: 2.6, height: 0.34, width: 0.36, pattern: 'scales', patternColor: '#a8c8d8', glow: 0.3, extras: ['armor', 'spines', 'whiskers'] })),
-  F('galaxyarowana', '성광아로와나', 'legendriver', 'legendary', 300, 700, 1500, 9000, 24000, 0.96, '별자리처럼 빛나는 비늘을 흘리며 강 위를 나는 아로와나.',
+  F('galaxyarowana', '성광아로와나', 'legendriver', 'legendary', 300, 700, 1500, 9000, 15000, 0.96, '별자리처럼 빛나는 비늘을 흘리며 강 위를 나는 아로와나.',
     MODEL('fish', '#5ac8ff', '#e8f8ff', '#2a7ac0', { len: 2.2, height: 0.32, width: 0.24, tail: 'fan', tailSize: 1.5, dorsal: 'sail', pattern: 'grad', patternColor: '#c8f0ff', glow: 0.8, extras: ['sparkle', 'finlets', 'scale_sheen'] })),
-  F('legenddragonfish', '전설의 용왕어', 'legendriver', 'mythic', 1600, 3600, 120000, 520000, 140000, 1.18, '전설의강이 태어날 때부터 강바닥을 지켜 온 용의 왕. 눈길에 강물이 빛난다.',
+  F('legenddragonfish', '전설의 용왕어', 'legendriver', 'mythic', 1600, 3600, 120000, 520000, 55000, 1.18, '전설의강이 태어날 때부터 강바닥을 지켜 온 용의 왕. 눈길에 강물이 빛난다.',
     MODEL('whale', '#3aa8d8', '#f0f8ff', '#1a5a8a', { len: 3.4, height: 0.7, width: 0.62, tail: 'fan', tailSize: 1.8, dorsal: 'sail', pattern: 'scales', patternColor: '#ffd34d', glow: 1.0, extras: ['horns', 'whiskers', 'sparkle', 'mane'] }), { requires: { rodPower: 0.54 } }),
 
   /* ══════════ 2세계 · 벚꽃 연못 ══════════ */
-  F('cherrykoi', '벚꽃비단잉어', 'cherry', 'rare', 35, 95, 0.6, 5.5, 3200, 0.62, '분홍 비단을 두른 잉어. 헤엄칠 때마다 꽃잎이 따라 떠오른다.',
+  F('cherrykoi', '벚꽃비단잉어', 'cherry', 'rare', 35, 95, 0.6, 5.5, 1600, 0.62, '분홍 비단을 두른 잉어. 헤엄칠 때마다 꽃잎이 따라 떠오른다.',
     MODEL('fish', '#ff9ec4', '#fff0f6', '#ff6fa8', { len: 1.2, height: 0.42, width: 0.28, tail: 'fan', tailSize: 1.6, dorsal: 'large', pattern: 'spots', patternColor: '#ff5c9a', glow: 0.45, extras: ['whiskers', 'sparkle'] })),
-  F('petalray', '꽃잎가오리', 'cherry', 'epic', 90, 220, 4, 28, 6600, 0.82, '넓은 날개가 흩날리는 꽃잎처럼 보이는 연못의 우아한 사냥꾼.',
+  F('petalray', '꽃잎가오리', 'cherry', 'epic', 90, 220, 4, 28, 3200, 0.82, '넓은 날개가 흩날리는 꽃잎처럼 보이는 연못의 우아한 사냥꾼.',
     MODEL('ray', '#ffb3d1', '#fff5fa', '#ff7fb0', { len: 1.6, height: 0.18, width: 1.7, pattern: 'spots', patternColor: '#ff5c9a', glow: 0.5, extras: ['tailwhip', 'sparkle'] })),
-  F('blossomdragon', '꽃바람룡', 'cherry', 'legendary', 260, 560, 40, 220, 26000, 0.96, '봄바람과 함께 연못 위를 나는 분홍 비늘의 용. 지나간 자리에 꽃잎이 흩날린다.',
+  F('blossomdragon', '꽃바람룡', 'cherry', 'legendary', 260, 560, 40, 220, 15000, 0.96, '봄바람과 함께 연못 위를 나는 분홍 비늘의 용. 지나간 자리에 꽃잎이 흩날린다.',
     MODEL('whale', '#ff9cc8', '#fff0f8', '#ff6aa8', { len: 2.4, height: 0.5, width: 0.46, tail: 'fan', tailSize: 1.6, dorsal: 'sail', pattern: 'scales', patternColor: '#ffe0ee', glow: 0.7, extras: ['whiskers', 'sparkle', 'mane'] }), { requires: { rodPower: 0.3 } }),
 
   /* ══════════ 2세계 · 수정 호수 ══════════ */
-  F('crystaltrout', '수정송어', 'crystal', 'rare', 40, 100, 1, 8, 3400, 0.6, '유리처럼 맑은 비늘에 수정빛이 흐르는 송어.',
+  F('crystaltrout', '수정송어', 'crystal', 'rare', 40, 100, 1, 8, 1700, 0.6, '유리처럼 맑은 비늘에 수정빛이 흐르는 송어.',
     MODEL('fish', '#9fe8ff', '#ffffff', '#6ac8e8', { len: 1.1, height: 0.32, tail: 'fork', pattern: 'scales', patternColor: '#e8fbff', glow: 0.65, extras: ['sparkle'] })),
-  F('gemray', '보석가오리', 'crystal', 'epic', 120, 280, 10, 70, 7000, 0.86, '보랏빛 날개에 수정 가루가 박힌 가오리. 호수 밑바닥을 유영한다.',
+  F('gemray', '보석가오리', 'crystal', 'epic', 120, 280, 10, 70, 3400, 0.86, '보랏빛 날개에 수정 가루가 박힌 가오리. 호수 밑바닥을 유영한다.',
     MODEL('ray', '#b088ff', '#f0e8ff', '#7a5ae0', { len: 1.8, height: 0.2, width: 1.9, pattern: 'spots', patternColor: '#8fe8ff', glow: 0.62, extras: ['tailwhip', 'sparkle'] })),
-  F('crystaldragon', '수정 호수룡', 'crystal', 'legendary', 300, 640, 60, 280, 29000, 1.0, '수정 호수 깊은 곳에 잠든 용. 비늘 하나하나가 영롱한 수정이다.',
+  F('crystaldragon', '수정 호수룡', 'crystal', 'legendary', 300, 640, 60, 280, 16000, 1.0, '수정 호수 깊은 곳에 잠든 용. 비늘 하나하나가 영롱한 수정이다.',
     MODEL('whale', '#7ad8f0', '#eafcff', '#4aa8d0', { len: 2.6, height: 0.56, width: 0.52, tail: 'sail', tailSize: 1.6, dorsal: 'sail', pattern: 'scales', patternColor: '#d8f8ff', glow: 0.85, extras: ['horns', 'sparkle', 'mane'] }), { requires: { rodPower: 0.32 } }),
 
   /* ══════════ 2세계 · 고대 폭포 계곡 ══════════ */
-  F('rainbowtrout', '무지개송어', 'waterfall', 'rare', 30, 90, 0.8, 7, 3000, 0.62, '폭포 물보라 속에서 무지개빛 옆줄을 번뜩이는 송어.',
+  F('rainbowtrout', '무지개송어', 'waterfall', 'rare', 30, 90, 0.8, 7, 1500, 0.62, '폭포 물보라 속에서 무지개빛 옆줄을 번뜩이는 송어.',
     MODEL('fish', '#7fd8ff', '#fff6e0', '#ff9ab8', { len: 1.05, height: 0.3, tail: 'fork', pattern: 'stripes', patternColor: '#ff8aa8', glow: 0.4, extras: ['sparkle'] })),
-  F('valleycarp', '계곡 붉은잉어', 'waterfall', 'epic', 110, 260, 8, 55, 6800, 0.84, '거센 물살을 거슬러 오르는 붉은 비늘의 잉어. 수염이 길다.',
+  F('valleycarp', '계곡 붉은잉어', 'waterfall', 'epic', 110, 260, 8, 55, 3300, 0.84, '거센 물살을 거슬러 오르는 붉은 비늘의 잉어. 수염이 길다.',
     MODEL('fish', '#e8654a', '#ffe0c8', '#b8402a', { len: 1.7, height: 0.44, width: 0.3, tail: 'fan', tailSize: 1.4, dorsal: 'large', pattern: 'scales', patternColor: '#ffb090', glow: 0.35, extras: ['whiskers'] })),
-  F('waterfallserpent', '폭포의 수호룡', 'waterfall', 'legendary', 320, 700, 80, 320, 31000, 1.02, '고대 폭포 뒤에 둥지를 튼 청록빛 수호룡. 폭포가 우렁차게 울리면 모습을 드러낸다.',
+  F('waterfallserpent', '폭포의 수호룡', 'waterfall', 'legendary', 320, 700, 80, 320, 17000, 1.02, '고대 폭포 뒤에 둥지를 튼 청록빛 수호룡. 폭포가 우렁차게 울리면 모습을 드러낸다.',
     MODEL('whale', '#3ab8a8', '#e0fff8', '#1a8a80', { len: 2.8, height: 0.58, width: 0.54, tail: 'sail', tailSize: 1.6, dorsal: 'sail', pattern: 'scales', patternColor: '#b8fff0', glow: 0.75, extras: ['horns', 'whiskers', 'sparkle', 'mane'] }), { requires: { rodPower: 0.34 } }),
 
   /* ══════════ 3세계 · 태고의 호수 ══════════ */
@@ -464,7 +464,7 @@ export const PARTS = [
   { id: 'rod9', slot: 'rod', tier: 9, name: '용왕의 황금대', cost: 600000, affinity: 'all', power: 0.45, big: 0.76, maxKg: 380000, desc: '황금 용왕의 비늘을 감은 대 · 380톤까지' },
   { id: 'rod10', slot: 'rod', tier: 10, name: '태초의 신화대', cost: 1200000, affinity: 'all', power: 0.54, big: 0.9, maxKg: 550000, desc: '태초의 바다를 잠재운 신화의 대 · 550톤까지' },
   // 화석 전용 — 다른 성능은 중급 수준이고, 장착하면 화석이 훨씬 자주 올라온다
-  { id: 'rod11', slot: 'rod', tier: 11, name: '고대 화석 발굴대', cost: 12000, affinity: 'all', power: 0.17, big: 0.31, maxKg: 36000, fossilBoost: 5.0, desc: '화석 전용 · 화석 발견 ×5.0 · 36톤까지 · 중급 성능' },
+  { id: 'rod11', slot: 'rod', tier: 11, name: '고대 화석 발굴대', cost: 12000, affinity: 'all', power: 0.17, big: 0.31, maxKg: 36000, fossilBoost: 4.0, desc: '화석 전용 · 화석 발견 ×4.0 · 36톤까지 · 중급 성능' },
   // 릴
   { id: 'reel1', slot: 'reel', tier: 1, name: '기본 릴', cost: 0, affinity: 'all', speed: 1.0, control: 0.0, desc: '손맛 그대로의 기본 릴' },
   { id: 'reel2', slot: 'reel', tier: 2, name: '호수 스피닝릴', cost: 160, affinity: ['lake', 'river'], speed: 1.1, control: 0.06, desc: '호수·강에서 부드럽게 감긴다' },
@@ -651,8 +651,8 @@ export const FOSSILS = [
 ];
 export const FOSSIL_BY_ID = Object.fromEntries(FOSSILS.map((f) => [f.id, f]));
 export const fossilOf = (id) => FOSSIL_BY_ID[id] || null;
-// 한 번 던질 때 화석이 걸릴 확률 (아주 드물게). 깊은 바다일수록 조금 더 잘 나온다.
-export const FOSSIL_CHANCE = 0.014;
+// 한 번 던질 때 화석이 걸릴 확률 (기본 5%). 깊은 바다일수록 조금 더 잘 나온다.
+export const FOSSIL_CHANCE = 0.05;
 export const FOSSIL_CHANCE_BY_BIOME = { lake: 1, river: 1.05, swamp: 1.1, coral: 0.95, offshore: 1.25, deep: 1.6, magma: 1.15, blood: 1.2, legendriver: 1.1, cherry: 1.1, crystal: 1.15, waterfall: 1.1, primordial: 1.3, canyon: 1.25 };
 
 /* ────────────────────────────── 선사시대 동물 ────────────────────────────── */
@@ -871,13 +871,11 @@ export const PORTAL_DROP = {
   realm2Bonus: 1.3,  // 2세계에서는 조금 더 잘 나온다
 };
 
-/* ────────────────────────────── 2세계 전용 아쿠아리움 2종 ────────────────────────────── */
-export const REALM_TANKS = [
-  { id: 'blood', name: '2세계 핏물 아쿠아리움', icon: '🩸', biome: 'blood', x: 208, z: -60, rot: -0.9, capacity: 20, desc: '핏물호수 물고기만 전시하는 붉은 수조' },
-  { id: 'magma', name: '2세계 용암 아쿠아리움', icon: '🌋', biome: 'magma', x: -92, z: -116, rot: 0.7, capacity: 20, desc: '용암 지대 물고기만 전시하는 화산 수조' },
-];
-export const REALM_TANK_BY_ID = Object.fromEntries(REALM_TANKS.map((t) => [t.id, t]));
-export function realmTankForBiome(biome) { return REALM_TANKS.find((t) => t.biome === biome) || null; }
+/* ── 2세계 전용 아쿠아리움은 없앴다 — 2세계 물고기도 섬의 일반 아쿠아리움에 넣는다 ── */
+// (예전 세이브 호환을 위해 이름만 남겨 둔다)
+export const REALM_TANKS = [];
+export const REALM_TANK_BY_ID = {};
+export function realmTankForBiome() { return null; }
 
 /* ────────────────────────────── 3세계 · 베이스캠프 상점 ────────────────────────────── */
 export const REALM3_SHOPS = [

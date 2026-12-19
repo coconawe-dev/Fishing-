@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<title>공룡 렌더</title>
+<style>
+  html, body { margin: 0; background: #17221c; overflow: hidden; }
+  canvas { display: block; }
+</style>
+</head>
+<body>
+<script type="module">
+import * as THREE from '../vendor/three.module.js';
+import { DINOSAURS } from '../src/config.js';
+import { buildDino } from '../src/models.js';
+
+const params = new URLSearchParams(location.search);
+const only = params.get('id') || 'velociraptor';
+const tParam = Number(params.get('t') || 1.2);
+const def = DINOSAURS.find((d) => d.id === only) || DINOSAURS[0];
+
+const W = 1600, H = 1000;
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(W, H);
+renderer.setPixelRatio(1);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.setScissorTest(true);
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#20302a');
+scene.add(new THREE.HemisphereLight(0xdfeeff, 0x44503a, 1.5));
+const sun = new THREE.DirectionalLight(0xfff3de, 2.6);
+sun.position.set(9, 14, 11);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = -14; sun.shadow.camera.right = 14;
+sun.shadow.camera.top = 14; sun.shadow.camera.bottom = -14;
+sun.shadow.camera.near = 1; sun.shadow.camera.far = 60;
+sun.shadow.bias = -0.0015;
+scene.add(sun);
+const fill = new THREE.DirectionalLight(0xbfdcff, 1.1); fill.position.set(-10, 8, 6); scene.add(fill);
+const rim = new THREE.DirectionalLight(0xffe4bd, 0.7); rim.position.set(2, 6, -12); scene.add(rim);
+
+// 바닥 (접지·그림자 확인)
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(120, 120), new THREE.MeshStandardMaterial({ color: '#4c5a44', roughness: 1 }));
+ground.rotation.x = -Math.PI / 2; ground.position.y = 0; ground.receiveShadow = true; scene.add(ground);
+const grid = new THREE.GridHelper(60, 60, 0x6a7a60, 0x55634c);
+grid.position.y = 0.004; scene.add(grid);
+
+const model = buildDino(def);
+const s = def.scale || 1;
+model.scale.setScalar(s);
+if (model.userData.update) model.userData.update(tParam, 1);
+model.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+scene.add(model);
+model.updateMatrixWorld(true);
+
+const box = new THREE.Box3().setFromObject(model);
+const size = box.getSize(new THREE.Vector3());
+const center = box.getCenter(new THREE.Vector3());
+const groundY = box.min.y;
+const radius = Math.max(size.x, size.y, size.z) * 0.62;
+
+// 뷰 4개 (측면 / 정면 / 3·4분면 / 위) — 한 장에 2x2로 렌더
+const views = [
+  { name: 'side', pos: [center.x + radius * 2.9, center.y + radius * 0.35, center.z], up: [0, 1, 0] },
+  { name: 'front', pos: [center.x, center.y + radius * 0.45, center.z + radius * 3.0], up: [0, 1, 0] },
+  { name: 'q34', pos: [center.x + radius * 2.1, center.y + radius * 1.35, center.z + radius * 2.2], up: [0, 1, 0] },
+  { name: 'top', pos: [center.x + 0.001, center.y + radius * 3.3, center.z + 0.02], up: [0, 0, -1] },
+];
+const halfW = W / 2, halfH = H / 2;
+const cams = views.map((v) => {
+  const cam = new THREE.PerspectiveCamera(34, halfW / halfH, 0.1, 400);
+  cam.position.set(v.pos[0], v.pos[1], v.pos[2]);
+  cam.up.set(v.up[0], v.up[1], v.up[2]);
+  cam.lookAt(center.x, center.y, center.z);
+  // 모델이 화면에 꽉 차게 거리 보정
+  const dist = cam.position.distanceTo(new THREE.Vector3(center.x, center.y, center.z));
+  const fit = radius / (Math.tan((34 * Math.PI) / 360) * Math.min(0.92, 1));
+  cam.position.sub(new THREE.Vector3(center.x, center.y, center.z)).multiplyScalar(Math.max(1, fit / dist)).add(new THREE.Vector3(center.x, center.y, center.z));
+  cam.updateProjectionMatrix();
+  return cam;
+});
+
+// 패널별 렌더
+views.forEach((v, i) => {
+  const col = i % 2, row = Math.floor(i / 2);
+  const x = col * halfW;
+  const y = H - (row + 1) * halfH;
+  renderer.setViewport(x, y, halfW, halfH);
+  renderer.setScissor(x, y, halfW, halfH);
+  renderer.render(scene, cams[i]);
+});
+
+// 패널 경계선
+const ctx2d = document.createElement('canvas');
+ctx2d.width = W; ctx2d.height = H;
+ctx2d.style.position = 'absolute'; ctx2d.style.left = '0'; ctx2d.style.top = '0'; ctx2d.style.pointerEvents = 'none';
+const c2 = ctx2d.getContext('2d');
+c2.strokeStyle = 'rgba(160,220,190,0.35)'; c2.lineWidth = 2;
+c2.beginPath(); c2.moveTo(halfW, 0); c2.lineTo(halfW, H); c2.moveTo(0, halfH); c2.lineTo(W, halfH); c2.stroke();
+c2.fillStyle = 'rgba(210,240,220,0.9)';
+c2.font = '700 22px system-ui, sans-serif';
+['측면 side', '정면 front', '3·4분면', '위 top'].forEach((label, i) => {
+  const col = i % 2, row = Math.floor(i / 2);
+  c2.fillText(label, col * halfW + 16, row * halfH + 34);
+});
+c2.fillStyle = 'rgba(255,255,255,0.95)';
+c2.font = '700 26px system-ui, sans-serif';
+c2.fillText(`${def.name}  ${size.x.toFixed(1)} × ${size.y.toFixed(1)} × ${size.z.toFixed(1)} m · 발 y=${groundY.toFixed(2)}`, 16, H - 18);
+document.body.appendChild(ctx2d);
+window.__done = true;
+</script>
+</body>
+</html>

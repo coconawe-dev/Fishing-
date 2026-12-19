@@ -24,7 +24,7 @@ globalThis.Node = dom.window.Node;
 
 const { UI } = await import('../src/ui.js');
 const { defaultSave, addCatch, PHASE, aquariumMaxSlots } = await import('../src/sim.js');
-const { FISH, BIOMES, PARTS, BOATS, BAITS, FEEDS, SHOPS, FOSSILS, PREHISTORIC, AQUARIUM, POIS, REALM2_POIS, PORTAL_PARTS, TRAPS, REALM_TANKS } = await import('../src/config.js');
+const { FISH, BIOMES, PARTS, BOATS, BAITS, FEEDS, SHOPS, FOSSILS, PREHISTORIC, AQUARIUM, POIS, REALM2_POIS, PORTAL_PARTS, TRAPS } = await import('../src/config.js');
 
 let pass = 0;
 const fails = [];
@@ -166,7 +166,7 @@ const topCard = $$('#sheet-body .card.top-tier').pop();
 check(topCard.className.includes('tier-max'), '최상위 카드 강조');
 check(topCard.textContent.includes('고대 화석 발굴대'), '화석 전용 로드 이름');
 check(topCard.textContent.includes('36톤'), '화석 전용 로드 버팀 표시');
-check(topCard.textContent.includes('화석 ×5.0'), '화석 전용 효과 표시');
+check(topCard.textContent.includes('화석 ×4.0'), '화석 전용 효과 표시');
 check(topCard.textContent.includes('화석 전용'), '화석 전용 라벨');
 const topBuy = $('[data-act="buy-part"][data-id="rod11"]');
 check(!!topBuy && !topBuy.disabled, '12,000G 화석 전용 로드 구매 버튼 활성');
@@ -381,15 +381,15 @@ check($('#sheet-title').textContent.includes('덫 상점'), '덫 상점 제목')
 check($$('#sheet-body .card').length === TRAPS.length, `덫 ${TRAPS.length}종 카드`);
 check(!!$('[data-act="buy-trap"][data-id="trap1"]'), '덫 구매 버튼');
 check($('[data-act="buy-trap"][data-id="trap4"]').disabled, '골드 부족 시 고급 덫 구매 잠김');
-const saveEx = { ...save, gold: 200000, traps: { trap1: 1, trap2: 0, trap3: 0, trap4: 1 }, equipTrap: 'trap1', realmTanks: { blood: { fish: [] }, magma: { fish: [] } },
+const saveEx = { ...save, gold: 200000, traps: { trap1: 1, trap2: 0, trap3: 0, trap4: 1 }, equipTrap: 'trap1',
   codex: { ...save.codex, tyrannosaurus: { n: 1, maxCm: 1200, maxKg: 7000, firstAt: 1, lastAt: 1 } },
   bag: [{ id: 'crimsonshark', cm: 1800, kg: 120000, value: 100000, rarity: 'mythic', at: 1 }, { id: 'tyrannosaurus', cm: 1200, kg: 7000, value: 280000, rarity: 'mythic', at: 2 }] };
 ui.renderTrapShop({ ...ctx, save: saveEx });
 check($('[data-act="buy-trap"][data-id="trap4"]').disabled === false, '골드 충분 시 덫 구매 버튼 활성');
 check($('[data-act="equip-trap"][data-id="trap1"]') === null, '이미 장착 중인 덫은 장착 버튼 없음');
-ui.renderRealmTank({ ...ctx, save: saveEx, tankDef: REALM_TANKS.find((t) => t.id === 'blood') });
-check($('#sheet-title').textContent.includes('핏물 아쿠아리움'), '2세계 핏물 아쿠아리움 시트');
-check(!!$('[data-act="realm-tank-add"][data-tank="blood"]'), '핏물 물고기 수조에 넣기 버튼');
+ui.renderAquarium({ ...ctx, save: saveEx });
+check($$('#sheet-body [data-act="tank-add"]').length >= 1, '2세계 물고기도 일반 아쿠아리움에 넣는 버튼이 보인다');
+check(!$('#sheet-body').textContent.includes('핏물 아쿠아리움'), '2세계 전용 아쿠아리움 안내 없음');
 ui.renderCodex({ ...ctx, save: saveEx });
 check($('#sheet-body').textContent.includes('선사시대 · 공룡'), '도감 공룡 섹션');
 check($('#sheet-body').textContent.includes('티라노사우루스'), '도감 티라노사우루스 등록 표시');

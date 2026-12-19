@@ -54,7 +54,7 @@ const shop = await p.evaluate(() => {
 });
 check(shop.count === 11, `상점 로드 11종 (${shop.count})`);
 check(shop.topTier === 5 && shop.tierMax === 1, `상위 카드 강조 ${shop.topTier}/${shop.tierMax}`);
-check(shop.lastText.includes('고대 화석 발굴대') && shop.lastText.includes('화석 ×5.0') && shop.lastText.includes('12,000') && shop.lastText.includes('36톤'), '화석 전용 로드 카드(이름·효과·가격·버팀)');
+check(shop.lastText.includes('고대 화석 발굴대') && shop.lastText.includes('화석 ×4.0') && shop.lastText.includes('12,000') && shop.lastText.includes('36톤'), '화석 전용 로드 카드(이름·효과·가격·버팀)');
 await shot(p, 'r2-fossil-rod-shop');
 const bought = await p.evaluate(() => {
   document.querySelector('[data-act="buy-part"][data-id="rod11"]').click();
@@ -168,20 +168,20 @@ const catch2 = await p.evaluate(async () => {
   const sold = S.sellFromBag(f.save, f.save.bag.length - 1);
   const r2 = f.forceCatch('crimsonshark');
   const aqGeneral = S.addToAquarium(f.save, f.save.bag.length - 1, Date.now());
-  const aqBlood = S.addToRealmTank(f.save, 'blood', f.save.bag.length - 1, Date.now());
   return {
     ok: !!r && r.ok, name: bagItem && bagItem.id, value: bagItem && bagItem.value,
     soldGold: sold ? sold.value : 0, aqGeneral: !!aqGeneral && aqGeneral.ok, aqReason: aqGeneral && aqGeneral.reason,
-    aqBlood: !!aqBlood && aqBlood.ok, aqBloodCount: S.realmTankFish(f.save, 'blood').length,
+    aqHasMythic: f.save.aquarium.fish.some((x) => x.id === 'crimsonshark'),
+    realmTanks: !!f.save.realmTanks,
     codex: !!f.save.codex.infernoleviathan,
   };
 });
 console.log(JSON.stringify(catch2));
 check(catch2.ok && catch2.name === 'infernoleviathan', '2세계 신화어 포획');
-check(catch2.value >= 100000 && catch2.value <= 300000, `판매가 ${catch2.value}G (하향된 2세계 가격)`);
+check(catch2.value >= 25000 && catch2.value <= 90000, `판매가 ${catch2.value}G (하향된 2세계 가격 — 인페르노 리바이어던 45,000 G 기준 27,000~78,750 G)`);
 check(catch2.soldGold > 0, '2세계 어종을 판매대에서 판매');
-check(!catch2.aqGeneral && catch2.aqReason === 'wrongTank', '핏물 어종은 일반 아쿠아리움에 못 들어감');
-check(catch2.aqBlood && catch2.aqBloodCount === 1, '핏물 어종은 2세계 핏물 아쿠아리움에 전시');
+check(catch2.aqGeneral && catch2.aqHasMythic, '핏물 어종도 1세계 일반 아쿠아리움에 전시');
+check(!catch2.realmTanks, '2세계 전용 아쿠아리움은 사라졌다');
 check(catch2.codex, '도감 등록');
 
 // 8) 2세계 낚시에서 화석 확률(화석 로드 장착 상태)
@@ -195,7 +195,7 @@ const fossilRun = await p.evaluate(async () => {
   }
   return { n };
 });
-check(fossilRun.n > 10, `화석 로드로 400회 중 화석 ${fossilRun.n}개 (기대 32)`);
+check(fossilRun.n > 40, `화석 로드로 400회 중 화석 ${fossilRun.n}개 (기대 92 · 기본 5% × 4배 = 약 23%)`);
 
 // 9) 귀환
 await p.evaluate(() => window.fishing.ui.h.onAction('return-island', {}));

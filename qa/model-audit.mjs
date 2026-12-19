@@ -2,7 +2,7 @@
 // 실행: node qa/model-audit.mjs
 import * as THREE from '../vendor/three.module.js';
 import * as CFG from '../src/config.js';
-import { buildFish } from '../src/models.js';
+import { buildFish, buildDino } from '../src/models.js';
 
 const list = CFG.SPECIES || CFG.FISH;
 
@@ -77,3 +77,35 @@ for (const def of list) {
   if (nan) { console.log(`   NaN 정점: ${def.id}`); bad.push(def.id + ':nan'); }
 }
 console.log(`\n총 ${list.length}종 중 몸통과 떨어진 파츠가 있는 종 ${bad.length}개: ${bad.join(', ')}`);
+
+/* ── 공룡 6종: NaN 0 · 멀리 떨어진 파츠 0 · 발이 땅에 닿는지 ── */
+let dinoBad = [];
+for (const def of CFG.DINOSAURS) {
+  const g = buildDino(def);
+  if (g.userData.update) g.userData.update(0, 0.2);
+  g.updateMatrixWorld(true);
+  let nan = false;
+  const meshes = [];
+  const center = new THREE.Box3().setFromObject(g).getCenter(new THREE.Vector3());
+  const box = new THREE.Box3().setFromObject(g);
+  const size = box.getSize(new THREE.Vector3());
+  const reach = Math.max(size.x, size.z) * 0.75 + 0.2;
+  g.traverse((o) => {
+    if (!o.isMesh) return;
+    meshes.push(o);
+    const pa = o.geometry && o.geometry.attributes && o.geometry.attributes.position;
+    if (!pa) return;
+    for (let i = 0; i < pa.count; i++) {
+      if (!Number.isFinite(pa.getX(i)) || !Number.isFinite(pa.getY(i)) || !Number.isFinite(pa.getZ(i))) { nan = true; break; }
+    }
+    const b = new THREE.Box3().setFromObject(o);
+    const c = b.getCenter(new THREE.Vector3());
+    if (Math.hypot(c.x - center.x, c.z - center.z) > reach) dinoBad.push(`${def.id}:${o.geometry.type} 떨어짐`);
+  });
+  if (nan) dinoBad.push(`${def.id}:NaN`);
+  const grounded = def.dinoKind !== 'ptero';
+  const minY = new THREE.Box3().setFromObject(g).min.y;
+  if (grounded && (minY < -0.02 || minY > 0.06)) dinoBad.push(`${def.id}:발 y=${minY.toFixed(3)}`);
+  console.log(`· ${def.name}(${def.dinoKind}) 파츠 ${meshes.length}개 · 크기 ${size.x.toFixed(1)}×${size.y.toFixed(1)}×${size.z.toFixed(1)} · 발 y=${minY.toFixed(2)}${nan ? ' · NaN!' : ''}`);
+}
+console.log(`공룡 6종 점검: 문제 ${dinoBad.length}개 ${dinoBad.length ? dinoBad.join(', ') : '(이탈 0 · NaN 0 · 접지 정상)'}`);
