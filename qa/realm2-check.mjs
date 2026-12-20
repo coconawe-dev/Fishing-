@@ -43,18 +43,22 @@ await p.evaluate(() => { window.fishing.setGold(4000000); window.fishing.openSho
 await p.waitForTimeout(600);
 const shop = await p.evaluate(() => {
   const cards = [...document.querySelectorAll('#sheet-body .card')];
-  const last = cards[cards.length - 1];
+  const titleOf = (c) => c.querySelector('.card-title b').textContent;
+  const fossilCard = cards.find((c) => titleOf(c) === '고대 화석 발굴대');
   return {
     count: cards.length,
-    lastText: last ? last.textContent : '',
+    fossilText: fossilCard ? fossilCard.textContent : '',
     buy12: !!document.querySelector('[data-act="buy-part"][data-id="rod11"]'),
     topTier: document.querySelectorAll('#sheet-body .card.top-tier').length,
     tierMax: document.querySelectorAll('#sheet-body .card.tier-max').length,
+    special: document.querySelectorAll('#sheet-body .card.special-rod').length,
+    fossil: document.querySelectorAll('#sheet-body .card.fossil-rod').length,
   };
 });
-check(shop.count === 11, `상점 로드 11종 (${shop.count})`);
-check(shop.topTier === 5 && shop.tierMax === 1, `상위 카드 강조 ${shop.topTier}/${shop.tierMax}`);
-check(shop.lastText.includes('고대 화석 발굴대') && shop.lastText.includes('화석 ×4.0') && shop.lastText.includes('12,000') && shop.lastText.includes('36톤'), '화석 전용 로드 카드(이름·효과·가격·버팀)');
+check(shop.count === 21, `상점 로드 21종 (${shop.count})`);
+check(shop.topTier === 15 && shop.tierMax === 2, `상위 카드 강조 ${shop.topTier}/${shop.tierMax}`);
+check(shop.special === 5 && shop.fossil === 3, `지역 특화 ${shop.special} · 화석 전용 ${shop.fossil} 카드`);
+check(shop.fossilText.includes('고대 화석 발굴대') && shop.fossilText.includes('화석 ×4.0') && shop.fossilText.includes('12,000') && shop.fossilText.includes('36톤'), '화석 전용 로드 카드(이름·효과·가격·버팀)');
 await shot(p, 'r2-fossil-rod-shop');
 const bought = await p.evaluate(() => {
   document.querySelector('[data-act="buy-part"][data-id="rod11"]').click();

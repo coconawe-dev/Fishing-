@@ -104,6 +104,7 @@ export function normalizeSave(raw, now = 0) {
   };
 
   // 부품 (예전 세이브 호환: 화석 전용 로드가 rod11 1종으로 정리되며 rod12 → rod11로 옮긴다)
+  // 새 로드는 rod13부터 시작하므로 새 rod12와 충돌하지 않는다.
   const PART_ALIAS = { rod12: 'rod11' };
   const aliasPart = (id) => PART_ALIAS[id] || id;
   const owned = Array.isArray(raw.parts) ? raw.parts.map(aliasPart).filter((id) => PART_BY_ID[id]) : [];
@@ -939,14 +940,17 @@ export function portalProgress(save) {
 
 // 낚시 한 번에 포탈 부품이 함께 올라올지 — 못 건질수록 확률이 올라간다(피티)
 // 이미 가진 부품은 다시 나오지 않으므로 항상 3종을 차례로 모은다.
-export function rollPortalPart(save, rng = Math.random, realm = 'island') {
+// boost: 화석·보물 전용 상위 낚싯대의 포탈 부품 확률 배율(기본 1)
+export function rollPortalPart(save, rng = Math.random, realm = 'island', { boost = 1 } = {}) {
   if (!save || !save.portal) return null;
   if (portalUnlocked(save)) return null;
   const missing = PORTAL_PARTS.filter((p) => portalPartCount(save, p.id) < 1);
   if (!missing.length) return null;
   const dry = Math.max(0, save.portal.dry || 0);
+  const mul = Math.max(1, boost || 1);
   let chance = Math.min(PORTAL_DROP.max, PORTAL_DROP.base + dry * PORTAL_DROP.pityStep);
   if (realm === 'realm2') chance = Math.min(PORTAL_DROP.max, chance * PORTAL_DROP.realm2Bonus);
+  if (mul > 1) chance = Math.min(0.5, chance * mul);
   if (rng() >= chance) {
     save.portal.dry = dry + 1;
     return null;
@@ -1339,9 +1343,10 @@ export class FishingSession {
     this.reelOn = false;
     this.emit('land', this.result);
     if (this.result.fossil) this.emit('fossil', this.result.fossil);
-    // 함께 올라온 포탈 부품 (2세계 포탈)
+    // 함께 올라온 포탈 부품 (2세계 포탈) — 상위 화석·보물 낚싯대는 배율만큼 더 잘 나온다
     const realm = (this.biome && this.biome.realm) === 'realm2' ? 'realm2' : 'island';
-    const partDef = rollPortalPart(this.save, this.rng, realm);
+    const portalBoost = (this.parts.rod && this.parts.rod.portalBoost) || 1;
+    const partDef = rollPortalPart(this.save, this.rng, realm, { boost: portalBoost });
     if (partDef) {
       const pr = addPortalPart(this.save, partDef.id, this.now());
       if (pr.ok) {

@@ -32,7 +32,7 @@ import { UI } from './ui.js';
 import { Sfx } from './audio.js';
 import { buildFossil, buildHeldCreature, isDinoDef } from './models.js';
 import { buildAvatar, buildNameTag, buildCar, buildBoatModel, buildRodProp, poseAvatar, buildFirstPersonBody, buildPortalPart } from './props.js';
-import { RodView, makeLine, updateLine, buildBobberView, rodColorOf } from './rod.js';
+import { RodView, makeLine, updateLine, buildBobberView, rodColorOf, rodStyleOf } from './rod.js';
 import { FishHoldView } from './hold.js';
 import { VFX } from './vfx.js';
 import { skyEnvironmentTexture, setMaxAnisotropy } from './textures.js';
@@ -1103,10 +1103,10 @@ function handleCatchChoice(kind) {
 function refreshTackle() {
   if (rod) rod.setEquipped(save.equipped);
   if (avatarRod && avatarRod.children[0] && avatarRod.children[0].material) {
-    avatarRod.children[0].material.color.set(rodColorOf(save.equipped.rod));
-    const high = /\d+$/.test(save.equipped.rod || '') && Number(/(\d+)$/.exec(save.equipped.rod)[1]) >= 7;
-    avatarRod.children[0].material.metalness = high ? 0.7 : 0.2;
-    avatarRod.children[0].material.roughness = high ? 0.22 : 0.5;
+    const st = rodStyleOf(save.equipped.rod);
+    avatarRod.children[0].material.color.set(st.color);
+    avatarRod.children[0].material.metalness = st.metalness >= 0.8 ? 0.7 : st.metalness >= 0.5 ? 0.5 : 0.2;
+    avatarRod.children[0].material.roughness = st.roughness <= 0.2 ? 0.22 : 0.5;
   }
   if (bobberState !== 'off') resetBobber();
   buildBobber();

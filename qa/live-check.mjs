@@ -4,7 +4,7 @@ import fs from 'node:fs';
 
 const OUT = `/workspace/render-local/live${Date.now()}`;
 fs.mkdirSync(OUT, { recursive: true });
-const URL = 'https://coconawe-dev.github.io/Fishing-/?v=25';
+const URL = 'https://coconawe-dev.github.io/Fishing-/?v=26';
 const b = await chromium.launch({ args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-dev-shm-usage'] });
 const p = await b.newPage({ viewport: { width: 1100, height: 720 } });
 const errs = [];
@@ -30,16 +30,50 @@ check(boot.errors.length === 0, `부팅 오류 ${boot.errors.length}건`);
 const cfg = await p.evaluate(async () => {
   const C = await import(new URL('src/config.js', location.href).href);
   const r2 = C.FISH.filter((f) => ['magma', 'blood', 'legendriver', 'cherry', 'crystal', 'waterfall'].includes(f.biome));
+  const rods = C.PARTS.filter((x) => x.slot === 'rod');
+  const byId = Object.fromEntries(rods.map((r) => [r.id, r]));
   return {
     realm2: r2.length, maxPrice: Math.max(...r2.map((f) => f.price)), minPrice: Math.min(...r2.map((f) => f.price)),
-    fossilChance: C.FOSSIL_CHANCE, fossilBoost: C.PARTS.find((x) => x.id === 'rod11').fossilBoost,
+    fossilChance: C.FOSSIL_CHANCE, fossilBoost: byId.rod11.fossilBoost,
     realmTanks: C.REALM_TANKS.length,
+    rodCount: rods.length,
+    newRods: ['rod13', 'rod14', 'rod15', 'rod16', 'rod17', 'rod18', 'rod19', 'rod20', 'rod21', 'rod22'].map((id) => byId[id] ? `${id}:${byId[id].cost}:${byId[id].fossilBoost || 0}:${byId[id].portalBoost || 0}` : `MISSING:${id}`),
+    rod22: byId.rod22 && { cost: byId.rod22.cost, rareBoost: byId.rod22.rareBoost, maxKg: byId.rod22.maxKg },
+    rod17: byId.rod17 && { affinity: byId.rod17.affinity, cost: byId.rod17.cost },
+    rod21: byId.rod21 && { fossilBoost: byId.rod21.fossilBoost, portalBoost: byId.rod21.portalBoost },
   };
 });
 console.log('[cfg]', JSON.stringify(cfg));
 check(cfg.realm2 === 24 && cfg.maxPrice === 55000, `2세계 24종 · 최고가 ${cfg.maxPrice}G`);
 check(Math.abs(cfg.fossilChance - 0.05) < 1e-9 && cfg.fossilBoost === 4, `화석 ${(cfg.fossilChance * 100).toFixed(0)}% · 로드 ×${cfg.fossilBoost}`);
 check(cfg.realmTanks === 0, '2세계 전용 아쿠아리움 없음');
+check(cfg.rodCount === 21, `라이브 로드 21종 (${cfg.rodCount})`);
+check(cfg.newRods.length === 10 && !cfg.newRods.some((x) => x.startsWith('MISSING')), `확장 로드 10종(rod13~rod22) 라이브 반영: ${cfg.newRods.map((x) => x.split(':')[0]).join(',')}`);
+check(cfg.rod22 && cfg.rod22.cost === 10000000 && cfg.rod22.rareBoost === 0.35 && cfg.rod22.maxKg === 2000000, '창세의 궁극대 1,000만 G · 희귀 +35% · 2,000톤 라이브 반영');
+check(cfg.rod17 && cfg.rod17.affinity && cfg.rod17.affinity.join(',') === 'magma' && cfg.rod17.cost === 680000, '용암심장 내열대 용암 특화 · 680,000G 라이브 반영');
+check(cfg.rod21 && cfg.rod21.fossilBoost === 12 && cfg.rod21.portalBoost === 3, '시공 화석 발굴함 화석 ×12 · 포탈 ×3 라이브 반영');
+const liveShop = await p.evaluate(() => {
+  const f = window.fishing;
+  f.setGold(12000000);
+  f.openShop('rodshop');
+  const cards = [...document.querySelectorAll('#sheet-body .card')];
+  const text = document.querySelector('#sheet-body').textContent;
+  const out = {
+    cards: cards.length,
+    special: document.querySelectorAll('#sheet-body .card.special-rod').length,
+    fossil: document.querySelectorAll('#sheet-body .card.fossil-rod').length,
+    topTier: document.querySelectorAll('#sheet-body .card.top-tier').length,
+    tierMax: document.querySelectorAll('#sheet-body .card.tier-max').length,
+    hasUlt: text.includes('창세의 궁극대') && text.includes('10,000,000') && text.includes('희귀 +35%'),
+    hasMagma: text.includes('용암심장 내열대') && text.includes('◎ 용암') && text.includes('480톤'),
+    hasTreasure: text.includes('시공 화석 발굴함') && text.includes('포탈 부품 ×3.0'),
+  };
+  f.ui.closeSheet();
+  return out;
+});
+console.log('[liveShop]', JSON.stringify(liveShop));
+check(liveShop.cards === 21 && liveShop.special === 5 && liveShop.fossil === 3 && liveShop.topTier === 15 && liveShop.tierMax === 2, `라이브 낚싯대 상점 카드 21장 · 특화 5 · 화석 3 · 최상위 2`);
+check(liveShop.hasUlt && liveShop.hasMagma && liveShop.hasTreasure, '라이브 상점에 새 낚싯대 특징(특화 지역·화석/포탈 배율·희귀 보너스) 표시');
 
 // 3세계 선사시대 2.4배 확장 · 34종 공룡 농장이 라이브에 반영됐는지
 const r3 = await p.evaluate(async () => {

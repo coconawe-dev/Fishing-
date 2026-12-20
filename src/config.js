@@ -111,42 +111,42 @@ export const BIOMES = {
     desc: '끓어오르는 용암 웅덩이. 마그마장어부터 인페르노 리바이어던까지.',
     wait: 3.4, water: '#c8360a',
     weights: { common: 8, rare: 20, epic: 30, legendary: 26, mythic: 16 },
-    tip: '모든 지역에 맞는 상위 낚싯대가 유리해요',
+    tip: '용암 특화 낚싯대(용암심장 내열대)가 잘 맞아요',
   },
   blood: {
     id: 'blood', name: '핏물호수', short: '핏물', icon: '🩸', realm: 'realm2',
     desc: '붉게 고인 핏빛 호수. 블러드피라냐부터 크림슨상어까지.',
     wait: 3.2, water: '#4a0710',
     weights: { common: 10, rare: 22, epic: 28, legendary: 24, mythic: 16 },
-    tip: '모든 지역에 맞는 상위 낚싯대가 유리해요',
+    tip: '핏물 특화 낚싯대(핏물 혈홍 작살대)가 잘 맞아요',
   },
   legendriver: {
     id: 'legendriver', name: '전설의강', short: '전설의강', icon: '✨', realm: 'realm2',
     desc: '별빛이 흐르는 강. 황금용잉어부터 전설의 용왕어까지.',
     wait: 2.8, water: '#4fc8ff',
     weights: { common: 6, rare: 20, epic: 28, legendary: 28, mythic: 18 },
-    tip: '모든 지역에 맞는 상위 낚싯대가 유리해요',
+    tip: '전설의강 특화 낚싯대(전설강 성운대)가 잘 맞아요',
   },
   cherry: {
     id: 'cherry', name: '벚꽃 연못', short: '벚꽃', icon: '🌸', realm: 'realm2',
     desc: '꽃잎이 떠다니는 분홍빛 연못. 벚꽃비단잉어부터 꽃바람룡까지.',
     wait: 2.6, water: '#f08ab4',
     weights: { common: 10, rare: 28, epic: 30, legendary: 24, mythic: 8 },
-    tip: '모든 지역에 맞는 상위 낚싯대가 유리해요',
+    tip: '환상의 오로라대가 벚꽃·수정·폭포에 잘 맞아요',
   },
   crystal: {
     id: 'crystal', name: '수정 호수', short: '수정', icon: '💎', realm: 'realm2',
     desc: '수정이 빛을 굴절시키는 에메랄드빛 호수. 수정송어부터 수정호수룡까지.',
     wait: 2.7, water: '#6fd8f0',
     weights: { common: 10, rare: 26, epic: 30, legendary: 24, mythic: 10 },
-    tip: '모든 지역에 맞는 상위 낚싯대가 유리해요',
+    tip: '환상의 오로라대가 벚꽃·수정·폭포에 잘 맞아요',
   },
   waterfall: {
     id: 'waterfall', name: '고대 폭포 계곡', short: '폭포', icon: '🏞️', realm: 'realm2',
     desc: '거대한 폭포가 떨어지는 초록 계곡. 무지개송어부터 폭포의 수호룡까지.',
     wait: 2.5, water: '#3fb8c8',
     weights: { common: 12, rare: 28, epic: 28, legendary: 24, mythic: 8 },
-    tip: '모든 지역에 맞는 상위 낚싯대가 유리해요',
+    tip: '환상의 오로라대가 벚꽃·수정·폭포에 잘 맞아요',
   },
   /* ── 3세계 (선사시대) ── */
   primordial: {
@@ -154,14 +154,14 @@ export const BIOMES = {
     desc: '공룡들이 물을 마시는 원시 호수. 고대폐어부터 태고의 수장룡까지.',
     wait: 2.4, water: '#2f9a8a',
     weights: { common: 12, rare: 30, epic: 30, legendary: 22, mythic: 6 },
-    tip: '모든 지역에 맞는 상위 낚싯대가 유리해요',
+    tip: '선사시대 태고대가 태고의 호수·붉은 협곡에 잘 맞아요',
   },
   canyon: {
     id: 'canyon', name: '붉은 협곡', short: '협곡', icon: '🏜️', realm: 'realm3',
     desc: '붉은 절벽 사이로 흐르는 협곡의 강. 협곡철갑상어부터 붉은바위 용까지.',
     wait: 2.2, water: '#b85a2a',
     weights: { common: 12, rare: 28, epic: 30, legendary: 24, mythic: 6 },
-    tip: '모든 지역에 맞는 상위 낚싯대가 유리해요',
+    tip: '선사시대 태고대가 태고의 호수·붉은 협곡에 잘 맞아요',
   },
 };
 export const BIOME_IDS = ['lake', 'river', 'swamp', 'coral', 'offshore', 'deep', 'magma', 'blood', 'legendriver', 'cherry', 'crystal', 'waterfall', 'primordial', 'canyon'];
@@ -465,6 +465,19 @@ export const PARTS = [
   { id: 'rod10', slot: 'rod', tier: 10, name: '태초의 신화대', cost: 1200000, affinity: 'all', power: 0.54, big: 0.9, maxKg: 550000, desc: '태초의 바다를 잠재운 신화의 대 · 550톤까지' },
   // 화석 전용 — 다른 성능은 중급 수준이고, 장착하면 화석이 훨씬 자주 올라온다
   { id: 'rod11', slot: 'rod', tier: 11, name: '고대 화석 발굴대', cost: 12000, affinity: 'all', power: 0.17, big: 0.31, maxKg: 36000, fossilBoost: 4.0, desc: '화석 전용 · 화석 발견 ×4.0 · 36톤까지 · 중급 성능' },
+  // ── 확장 낚싯대(12~21등급) ──
+  // 예전 세이브의 rod12(구 화석 탐사대)는 rod11로 호환되므로 새 로드는 rod13부터 쓴다.
+  // 12~17등급: 화석 상위 라인 + 2·3세계 지역 특화 로드(affinity), 18~21등급: 초월 엔드게임·최상급 발굴함
+  { id: 'rod13', slot: 'rod', tier: 12, name: '왕실 화석 탐사대', icon: '🦴', cost: 160000, affinity: 'all', power: 0.38, big: 0.68, maxKg: 280000, fossilBoost: 6.5, portalBoost: 1.5, desc: '상위 화석 발굴대 · 화석 ×6.5 · 포탈 부품 ×1.5 · 280톤까지' },
+  { id: 'rod14', slot: 'rod', tier: 13, name: '선사시대 태고대', icon: '🦕', cost: 240000, affinity: ['primordial', 'canyon'], power: 0.40, big: 0.72, maxKg: 320000, desc: '3세계 특화(태고의 호수·붉은 협곡) · 320톤까지' },
+  { id: 'rod15', slot: 'rod', tier: 14, name: '환상의 오로라대', icon: '💎', cost: 420000, affinity: ['cherry', 'crystal', 'waterfall'], power: 0.44, big: 0.78, maxKg: 360000, desc: '2세계 환상 지역 특화(벚꽃·수정·폭포) · 360톤까지' },
+  { id: 'rod16', slot: 'rod', tier: 15, name: '핏물 혈홍 작살대', icon: '🩸', cost: 560000, affinity: ['blood'], power: 0.47, big: 0.82, maxKg: 430000, desc: '핏물호수 특화 · 크림슨상어급 대어용 · 430톤까지' },
+  { id: 'rod17', slot: 'rod', tier: 16, name: '용암심장 내열대', icon: '🌋', cost: 680000, affinity: ['magma'], power: 0.50, big: 0.86, maxKg: 480000, desc: '용암 지대 특화 내열 로드 · 480톤까지' },
+  { id: 'rod18', slot: 'rod', tier: 17, name: '전설강 성운대', icon: '✨', cost: 960000, affinity: ['legendriver'], power: 0.58, big: 0.94, maxKg: 640000, desc: '전설의강 특화 · 전설의 용왕어(520톤)를 버틴다' },
+  { id: 'rod19', slot: 'rod', tier: 18, name: '성운의 초월대', icon: '🌌', cost: 2500000, affinity: 'all', power: 0.63, big: 1.00, maxKg: 720000, desc: '태초의 신화대를 넘어선 초월 로드 · 720톤까지' },
+  { id: 'rod20', slot: 'rod', tier: 19, name: '차원의 지배자대', icon: '🏆', cost: 4800000, affinity: 'all', power: 0.73, big: 1.12, maxKg: 920000, desc: '차원을 가르는 지배자의 로드 · 920톤까지' },
+  { id: 'rod21', slot: 'rod', tier: 20, name: '시공 화석 발굴함', icon: '🦴', cost: 7500000, affinity: 'all', power: 0.82, big: 1.22, maxKg: 1250000, fossilBoost: 12.0, portalBoost: 3.0, desc: '최상급 화석·보물 전용 · 화석 ×12.0 · 포탈 부품 ×3.0 · 1,250톤까지' },
+  { id: 'rod22', slot: 'rod', tier: 21, name: '창세의 궁극대', icon: '👑', cost: 10000000, affinity: 'all', power: 0.95, big: 1.40, maxKg: 2000000, rareBoost: 0.35, desc: '모든 것을 넘어선 궁극의 로드 · 희귀 확률 +35% · 2,000톤까지' },
   // 릴
   { id: 'reel1', slot: 'reel', tier: 1, name: '기본 릴', cost: 0, affinity: 'all', speed: 1.0, control: 0.0, desc: '손맛 그대로의 기본 릴' },
   { id: 'reel2', slot: 'reel', tier: 2, name: '호수 스피닝릴', cost: 160, affinity: ['lake', 'river'], speed: 1.1, control: 0.06, desc: '호수·강에서 부드럽게 감긴다' },
@@ -1055,7 +1068,9 @@ export function rarityWeights(biomeId, { parts = null, baitId = 'worm', score = 
   const biome = biomeOf(biomeId);
   const bait = baitOf(baitId);
   const fl = (parts && parts.float) || partOf(DEFAULT_PARTS.float);
-  const rareBonus = (bait.rare - 1) + (fl ? fl.rare || 0 : 0) + Math.max(0, score) * 0.07;
+  const rd = (parts && parts.rod) || null;
+  // 낚싯대 자체의 희귀 확률 보너스(창세의 궁극대 등)
+  const rareBonus = (bait.rare - 1) + (fl ? fl.rare || 0 : 0) + Math.max(0, score) * 0.07 + (rd && rd.rareBoost ? rd.rareBoost : 0);
   const out = {};
   for (const r of RARITY_ORDER) {
     let w = biome.weights[r] || 0;

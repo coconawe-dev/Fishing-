@@ -141,33 +141,33 @@ for (const slot of PART_SLOTS) {
   }
 }
 const rods = partsOfSlot('rod');
-const plainRods = rods.filter((r) => !r.fossilBoost);   // 화석 전용 로드는 중급 성능의 별도 라인이므로 제외
-const capacities = plainRods.map((r) => r.maxKg);
-check(capacities.every((v) => v > 0), '모든 로드에 버팀 무게');
-check(capacities.every((v, i) => i === 0 || v > capacities[i - 1]), '로드 등급이 오르면 버팀 무게 증가');
-check(plainRods[plainRods.length - 1].maxKg >= 80000, '최고 로드가 대왕고래(80톤)를 감당');
+// 기본 만능 라인 = rod1~rod10, 화석·지역 특화·엔드게임 라인은 별도로 검증한다
+const standardRods = ['rod1', 'rod2', 'rod3', 'rod4', 'rod5', 'rod6', 'rod7', 'rod8', 'rod9', 'rod10'].map(partOf);
+const capacities = standardRods.map((r) => r.maxKg);
+check(capacities.every((v) => v > 0), '모든 기본 로드에 버팀 무게');
+check(capacities.every((v, i) => i === 0 || v > capacities[i - 1]), '기본 로드 등급이 오르면 버팀 무게 증가');
+check(standardRods[standardRods.length - 1].maxKg >= 80000, '최고 기본 로드가 대왕고래(80톤)를 감당');
 check(rodCapacity(rods[0], partOf('line1')) === 30, '기본 로드 버팀 30kg');
 check(rodCapacity(rods[5], partOf('line6')) > 120000, '전설 로드+줄 버팀 상승');
 check(canHandle(rods[5], partOf('line6'), 40000), '전설 장비로 40톤 감당');
 check(!canHandle(rods[0], partOf('line1'), 200), '기본 장비로 200kg 불가');
 
 /* 상위 등급 낚싯대 (7~10등급) */
-check(rods.length === 11, `로드 11종 (실제 ${rods.length})`);
-check(rods.every((r, i) => r.tier === i + 1), '로드 등급 1~11 연속');
-check(plainRods.every((r, i) => i === 0 || r.cost > plainRods[i - 1].cost), '로드 등급이 오르면 가격 상승');
-check(plainRods.every((r, i) => i === 0 || r.power > plainRods[i - 1].power), '로드 등급이 오르면 캐스팅 힘 상승');
-check(plainRods.every((r, i) => i === 0 || r.big > plainRods[i - 1].big), '로드 등급이 오르면 대어 확률 상승');
+check(rods.length === 21, `로드 21종 (실제 ${rods.length})`);
+check(rods.every((r, i) => r.tier === i + 1), '로드 등급 1~21 연속');
+check(standardRods.every((r, i) => i === 0 || r.cost > standardRods[i - 1].cost), '기본 로드 등급이 오르면 가격 상승');
+check(standardRods.every((r, i) => i === 0 || r.power > standardRods[i - 1].power), '기본 로드 등급이 오르면 캐스팅 힘 상승');
+check(standardRods.every((r, i) => i === 0 || r.big > standardRods[i - 1].big), '기본 로드 등급이 오르면 대어 확률 상승');
 const rodTop = partOf('rod10');
-check(rodTop && rodTop.tier === 10, '최상위 로드 = 10등급');
-check(rodTop.cost === 1200000, `최상위 로드 가격 ${rodTop.cost}G`);
-check(rodTop.cost >= partOf('rod6').cost * 20, '최상위 로드는 전설 대비 20배 이상 비싸다');
+check(rodTop && rodTop.tier === 10, '기본 라인 최상위 로드 = 10등급 태초의 신화대');
+check(rodTop.cost === 1200000, `최상위 기본 로드 가격 ${rodTop.cost}G`);
+check(rodTop.cost >= partOf('rod6').cost * 20, '최상위 기본 로드는 전설 대비 20배 이상 비싸다');
 for (const id of ['rod7', 'rod8', 'rod9', 'rod10']) {
   const p = partOf(id);
-  check(!!p, `${id} 존재`);
-  check(p.slot === 'rod' && p.affinity === 'all', `${id} 모든 지역 상성`);
+  check(!!p && p.slot === 'rod' && p.affinity === 'all', `${id} 모든 지역 상성`);
   check(p.maxKg >= 180000, `${id} 버팀 ${p.maxKg}kg`);
 }
-check(rodTop.maxKg >= 550000, '최상위 로드 550톤 버팀');
+check(rodTop.maxKg >= 550000, '최상위 기본 로드 550톤 버팀');
 check(rodCapacity(rodTop, partOf('line8')) > 1000000, '최상위 로드+줄 버팀 1000톤 초과');
 check(canHandle(rodTop, partOf('line8'), 550000), '최상위 장비로 550톤 감당');
 check(!canHandle(partOf('rod6'), partOf('line6'), 550000), '전설 장비로는 550톤 불가');
@@ -187,13 +187,13 @@ check(!buyPoor.ok && buyPoor.reason === 'gold', '최상위 로드 골드 부족 
 check(buyPoor.need === 1, '부족 골드 = 1G');
 check(!poorSave.parts.includes('rod10'), '골드 부족 시 미보유 유지');
 
-/* 화석 전용 낚싯대 */
+/* 화석·보물 전용 낚싯대 */
 const fossilRods = rods.filter((r) => r.fossilBoost);
-check(fossilRods.length === 1, `화석 전용 로드 1종 (${fossilRods.length})`);
-check(fossilRods[0].id === 'rod11' && fossilRods[0].name === '고대 화석 발굴대', '화석 로드 = rod11 고대 화석 발굴대');
-check(fossilRods[0].cost === 12000, `화석 로드 가격 ${fossilRods[0].cost}G`);
-check(!partOf('rod12'), '예전 화석 탐사대(rod12)는 판매 목록에서 제거');
-const fr = fossilRods[0];
+check(fossilRods.length === 3, `화석·보물 전용 로드 3종 (${fossilRods.length})`);
+const fr = partOf('rod11');
+check(fr && fr.id === 'rod11' && fr.name === '고대 화석 발굴대', '기본 화석 로드 = rod11 고대 화석 발굴대');
+check(fr.cost === 12000, `화석 로드 가격 ${fr.cost}G`);
+check(!partOf('rod12'), '예전 화석 탐사대(rod12)는 판매 목록에 없다 (새 로드는 rod13부터)');
 check(fr.power > partOf('rod4').power && fr.power < partOf('rod5').power, `화석 로드 캐스팅 ${fr.power} — rod4·rod5 사이`);
 check(fr.big > partOf('rod4').big && fr.big < partOf('rod5').big, `화석 로드 대어 ${fr.big} — rod4·rod5 사이`);
 check(fr.maxKg >= 30000 && fr.maxKg <= 40000, `화석 로드 버팀 ${fr.maxKg / 1000}톤 (30~40톤)`);
@@ -206,6 +206,78 @@ check(legacyRod.parts.includes('rod11') && !legacyRod.parts.includes('rod12'), '
 check(legacyRod.equipped.rod === 'rod11', '예전 rod12 장착 → rod11 호환');
 check(legacyRod.parts.filter((id) => id === 'rod11').length === 1, '예전 rod12 중복 없이 1개');
 
+/* ── 확장 낚싯대 10종 (12~21등급, rod13~rod22) ── */
+const NEW_ROD_IDS = ['rod13', 'rod14', 'rod15', 'rod16', 'rod17', 'rod18', 'rod19', 'rod20', 'rod21', 'rod22'];
+check(NEW_ROD_IDS.length >= 8, `새 낚싯대 ${NEW_ROD_IDS.length}종 (6~8종 이상)`);
+const newRods = NEW_ROD_IDS.map(partOf);
+check(newRods.every((r) => !!r && r.slot === 'rod'), '새 낚싯대 10종 모두 존재');
+check(newRods.every((r, i) => r.tier === 12 + i), '새 낚싯대 등급 12~21 연속');
+check(newRods.every((r, i) => i === 0 || r.cost > newRods[i - 1].cost), '새 낚싯대 가격 상승');
+check(newRods.every((r, i) => i === 0 || r.power > newRods[i - 1].power), '새 낚싯대 캐스팅 힘 상승');
+check(newRods.every((r, i) => i === 0 || r.big > newRods[i - 1].big), '새 낚싯대 대어 확률 상승');
+check(newRods.every((r, i) => i === 0 || r.maxKg > newRods[i - 1].maxKg), '새 낚싯대 버팀 무게 상승');
+check(newRods.every((r) => typeof r.name === 'string' && r.name.length >= 4 && typeof r.desc === 'string' && r.desc.length > 6), '새 낚싯대 이름·설명');
+
+// 2·3세계 지역 특화 로드 — affinity 상성 보너스
+const SPEC_RODS = [
+  ['rod14', ['primordial', 'canyon']],
+  ['rod15', ['cherry', 'crystal', 'waterfall']],
+  ['rod16', ['blood']],
+  ['rod17', ['magma']],
+  ['rod18', ['legendriver']],
+];
+for (const [id, biomes] of SPEC_RODS) {
+  const p = partOf(id);
+  check(Array.isArray(p.affinity) && p.affinity.length === biomes.length && biomes.every((b) => p.affinity.includes(b)), `${p.name} 특화 지역 ${biomes.join('·')}`);
+  for (const b of biomes) {
+    check(partAffinity(p, b) === 'good', `${p.name} ${BIOMES[b].short} 상성 good`);
+    check(!!BIOMES[b].realm, `${p.name} 특화 지역 ${b}는 2·3세계`);
+  }
+  check(partAffinity(p, 'lake') === 'bad', `${p.name} 호수 상성 bad`);
+  const eqSpec = { rod: id, reel: 'reel1', line: 'line1', float: 'float1' };
+  const eqPlain = { rod: 'rod1', reel: 'reel1', line: 'line1', float: 'float1' };
+  check(affinityScore(eqSpec, biomes[0]) > affinityScore(eqPlain, biomes[0]), `${p.name} ${biomes[0]} 상성 점수 우위`);
+}
+check(canHandle(partOf('rod18'), partOf('line8'), fishOf('legenddragonfish').maxKg) && partOf('rod18').power >= fishOf('legenddragonfish').requires.rodPower, '전설강 성운대로 전설의 용왕어(520톤) 감당');
+check(canHandle(partOf('rod17'), partOf('line8'), fishOf('infernoleviathan').maxKg) && partOf('rod17').power >= fishOf('infernoleviathan').requires.rodPower, '용암심장 내열대로 인페르노 리바이어던(420톤) 감당');
+check(canHandle(partOf('rod16'), partOf('line8'), fishOf('crimsonshark').maxKg) && partOf('rod16').power >= fishOf('crimsonshark').requires.rodPower, '핏물 혈홍 작살대로 크림슨상어(260톤) 감당');
+
+// 초상위 엔드게임 로드 (18~21등급) — 250만~1,000만 G
+const endgameRods = rods.filter((r) => r.tier >= 18 && r.affinity === 'all');
+check(endgameRods.length === 4, `초월 엔드게임 로드 4종 (${endgameRods.length})`);
+check(endgameRods[0].cost >= 2500000 && endgameRods[endgameRods.length - 1].cost >= 10000000, `엔드게임 로드 가격 ${endgameRods[0].cost.toLocaleString()}~${endgameRods[endgameRods.length - 1].cost.toLocaleString()}G`);
+for (const id of ['rod19', 'rod20', 'rod22']) {
+  const r = partOf(id);
+  check(r.power > rodTop.power && r.big > rodTop.big && r.maxKg > rodTop.maxKg, `${r.name} 스탯 > 태초의 신화대`);
+  check(rodCapacity(r, partOf('line8')) > rodCapacity(rodTop, partOf('line8')), `${r.name}+성운줄 버팀 > 신화대`);
+}
+check(partOf('rod22').cost === 10000000 && partOf('rod22').rareBoost === 0.35, '창세의 궁극대 1,000만 G · 희귀 확률 +35%');
+const wBase = rarityWeights('deep', { parts: equippedParts({ equipped: DEFAULT_PARTS }), baitId: 'worm' });
+const wUlt = rarityWeights('deep', { parts: { ...equippedParts({ equipped: DEFAULT_PARTS }), rod: partOf('rod22') }, baitId: 'worm' });
+check(wUlt.legendary > wBase.legendary * 1.15 && wUlt.mythic > wBase.mythic * 1.2, `궁극대 희귀 가중치 상승 (전설 ×${(wUlt.legendary / wBase.legendary).toFixed(2)})`);
+
+// 상위 화석·보물 전용 로드 — rod11보다 비싸고 성능·화석·포탈 배율이 높다
+const treasureRods = ['rod13', 'rod21'].map(partOf);
+check(treasureRods.every((r) => r.cost > fr.cost && r.power > fr.power && r.big > fr.big && r.maxKg > fr.maxKg), '상위 발굴대는 rod11보다 비싸고 낚시 성능이 높다');
+check(treasureRods.every((r) => r.fossilBoost > fr.fossilBoost), `상위 발굴대 화석 배율 > ×${fr.fossilBoost}`);
+check(treasureRods.every((r) => r.portalBoost > 1), '상위 발굴대 포탈 부품 확률 배율 > ×1');
+check(partOf('rod13').fossilBoost === 6.5 && partOf('rod13').portalBoost === 1.5, '왕실 화석 탐사대 화석 ×6.5 · 포탈 ×1.5');
+check(partOf('rod21').fossilBoost === 12 && partOf('rod21').portalBoost === 3, '시공 화석 발굴함 화석 ×12.0 · 포탈 ×3.0');
+check(partOf('rod22').fossilBoost === undefined, '궁극대는 화석 전용이 아니라 만능 엔드게임');
+
+// 확장 로드 구매·장착·세이브 호환
+const richUlt = { ...defaultSave(), gold: 10000000, parts: ['rod1'], equipped: { ...DEFAULT_PARTS } };
+const buyUlt = buyPart(richUlt, 'rod22');
+check(buyUlt.ok && richUlt.equipped.rod === 'rod22' && richUlt.gold === 0, '창세의 궁극대 1,000만 G 구매·자동 장착');
+const richSpec = { ...defaultSave(), gold: 680000, parts: ['rod1'], equipped: { ...DEFAULT_PARTS } };
+const buySpec = buyPart(richSpec, 'rod17');
+check(buySpec.ok && richSpec.equipped.rod === 'rod17' && richSpec.gold === 0, '용암심장 내열대 구매·자동 장착');
+check(equipPart(richSpec, 'rod1').ok && richSpec.equipped.rod === 'rod1', '특화 로드 ↔ 기본 로드 교체');
+const poorSpec = { ...defaultSave(), gold: 679999, parts: ['rod1'] };
+check(buyPart(poorSpec, 'rod17').reason === 'gold' && !poorSpec.parts.includes('rod17'), '확장 로드 골드 부족 거부');
+const keptSave = normalizeSave({ parts: ['rod1', 'rod17', 'rod22'], equipped: { rod: 'rod17', reel: 'reel1', line: 'line1', float: 'float1' } }, 1000);
+check(keptSave.parts.includes('rod17') && keptSave.parts.includes('rod22') && keptSave.equipped.rod === 'rod17', '새 확장 로드 세이브 유지 (rod12 별칭과 무관)');
+
 // 화석 드롭 확률이 실제로 올라가는지 (같은 난수 시퀀스 비교)
 function fossilHits(boost, rolls = 20000) {
   const rng = mulberry32(4242);
@@ -216,6 +288,10 @@ function fossilHits(boost, rolls = 20000) {
 const hitBase = fossilHits(1);
 const hitRod11 = fossilHits(5);
 check(hitBase > 0 && hitRod11 > hitBase * 3.5 && hitRod11 < hitBase * 6.5, `화석 ×5 → ${hitBase} → ${hitRod11}회`);
+const hitRod13 = fossilHits(6.5);
+const hitRod21 = fossilHits(12);
+check(hitRod13 > hitRod11 * 1.1, `화석 ×6.5 → ${hitRod13}회 > ×5 ${hitRod11}회`);
+check(hitRod21 > hitRod13 * 1.5, `화석 ×12 → ${hitRod21}회 > ×6.5 ${hitRod13}회`);
 
 // 화석 로드를 장착하면 세션 낚시에서도 화석이 잘 나오는지 (실제 장착 경로)
 {
@@ -234,6 +310,31 @@ check(hitBase > 0 && hitRod11 > hitBase * 3.5 && hitRod11 < hitBase * 6.5, `화�
   }
   check(fossils >= 70, `화석 발굴대로 600회 낚시 중 화석 ${fossils}개 (기대 120 · 20%)`);
   check(totalFossils(fs) === fossils, '화석 개수 저장');
+}
+// 시공 화석 발굴함(rod21) — 세션에서 화석 ×12 + 포탈 부품 ×3 이 실제로 적용된다
+{
+  const fs21 = defaultSave();
+  fs21.parts.push('rod21');
+  fs21.equipped.rod = 'rod21';
+  const sess21 = new FishingSession({ save: fs21, biome: 'lake', rng: () => 0.05, now: () => 3 });
+  check(sess21.parts.rod.fossilBoost === 12 && sess21.parts.rod.portalBoost === 3, '세션 장비에 화석 ×12 · 포탈 ×3 반영');
+  sess21.fish = { def: fishOf('bungeo'), sizeT: 0.5 };
+  sess21.pending = { cm: 20, kg: 0.4, value: 30 };
+  sess21.land();
+  check(!!sess21.result.fossil, '시공 화석 발굴함 장착 시 화석 드롭 (확률 60%)');
+  check(!!sess21.result.portalPart, '시공 화석 발굴함 장착 시 포탈 부품 배율 적용 (난수 5% < 9%)');
+  // 같은 난수에서 기본 로드는 포탈 부품이 나오지 않는다 (확률 3%)
+  const fs1 = defaultSave();
+  const sess1 = new FishingSession({ save: fs1, biome: 'lake', rng: () => 0.05, now: () => 3 });
+  sess1.fish = { def: fishOf('bungeo'), sizeT: 0.5 };
+  sess1.pending = { cm: 20, kg: 0.4, value: 30 };
+  sess1.land();
+  check(!sess1.result.portalPart, '기본 로드는 같은 난수(5%)에서 포탈 부품 미획득');
+  // rollPortalPart 직접 확인 (기본 3% · ×3 → 9%)
+  const pSave1 = defaultSave();
+  check(rollPortalPart(pSave1, () => 0.05, 'island') === null, 'rollPortalPart 기본 배율: 난수 5% 실패');
+  const pSave3 = defaultSave();
+  check(rollPortalPart(pSave3, () => 0.05, 'island', { boost: 3 }) !== null, 'rollPortalPart ×3 배율: 난수 5% 성공');
 }
 
 /* ── 2세계·3세계 어종·지형·포탈 ── */

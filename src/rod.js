@@ -2,20 +2,54 @@
 import * as THREE from '../vendor/three.module.js';
 import { mat, basicMat } from './models.js';
 
-const ROD_COLORS = ['#8a6a44', '#2f6d86', '#8a5a2f', '#2f8fab', '#3b5a6b', '#c9a227', '#8fb4c6', '#3a4fa0', '#ffc72c', '#f4f0ff', '#b07a3a', '#e8e2d0'];
-const ROD_ACCENTS = ['#b08a5c', '#8fc0d8', '#a87a3c', '#7fd0ec', '#7f9ab0', '#ffe07a', '#d7ecf7', '#8fa8ff', '#ffd75e', '#ffffff', '#ffb84a', '#a8f0ff'];
+// 등급(rod 번호)별 기본 색 — rod1~rod22
+const ROD_COLORS = ['#8a6a44', '#2f6d86', '#8a5a2f', '#2f8fab', '#3b5a6b', '#c9a227', '#8fb4c6', '#3a4fa0', '#ffc72c', '#f4f0ff', '#b07a3a', '#e8e2d0',
+  '#c9a24a', '#8f6b3a', '#d678b8', '#8a0f1e', '#d84a12', '#3a7fd8', '#4a3aa8', '#1e3050', '#d8c08a', '#f0e6ff'];
+const ROD_ACCENTS = ['#b08a5c', '#8fc0d8', '#a87a3c', '#7fd0ec', '#7f9ab0', '#ffe07a', '#d7ecf7', '#8fa8ff', '#ffd75e', '#ffffff', '#ffb84a', '#a8f0ff',
+  '#ffe9a8', '#ffb56a', '#9fe8ff', '#ff5a6a', '#ffb03a', '#ffe066', '#b8a0ff', '#7fe8ff', '#fff2c0', '#ff9cf0'];
 const REEL_COLORS = ['#7a8288', '#8fa0a8', '#9a7f4a', '#8a4a6a', '#3f5a6b', '#d4b12a', '#9fc8e0', '#c7b3ff'];
 const LINE_COLORS = ['#e8f6ff', '#dff0ff', '#cfe8ff', '#bfe0ff', '#a8d4ff', '#ffe9a0', '#f2e4b8', '#e8dcff'];
 export const FLOAT_COLORS = ['#ff5a4a', '#ff8a3c', '#4fd6c0', '#4f9fff', '#b06bff', '#ffd34d', '#ff6bd6', '#f4f0ff'];
-export const MAX_PART_TIER = 12;
+export const MAX_PART_TIER = 22;
 
-export function rodColorOf(rodId) {
-  return ROD_COLORS[tierOf(rodId) - 1];
-}
+// 확장 낚싯대(rod13~rod22)는 등급 색과 별개로 저마다의 색·광택·초리끝 발광을 가진다.
+export const ROD_STYLES = {
+  rod13: { color: '#c9a24a', accent: '#ffe9a8', metalness: 0.80, roughness: 0.22, glow: 0.55, orb: 1.50, orbGlow: 0.85 }, // 왕실 화석 탐사대
+  rod14: { color: '#8f6b3a', accent: '#ffb56a', metalness: 0.55, roughness: 0.34, glow: 0.45, orb: 1.35, orbGlow: 0.80 }, // 선사시대 태고대
+  rod15: { color: '#d678b8', accent: '#9fe8ff', metalness: 0.68, roughness: 0.20, glow: 0.75, orb: 1.55, orbGlow: 0.95 }, // 환상의 오로라대
+  rod16: { color: '#8a0f1e', accent: '#ff5a6a', metalness: 0.78, roughness: 0.18, glow: 0.92, orb: 1.80, orbGlow: 1.10 }, // 핏물 혈홍 작살대
+  rod17: { color: '#d84a12', accent: '#ffb03a', metalness: 0.72, roughness: 0.24, glow: 1.00, orb: 1.90, orbGlow: 1.15 }, // 용암심장 내열대
+  rod18: { color: '#3a7fd8', accent: '#ffe066', metalness: 0.86, roughness: 0.16, glow: 0.98, orb: 2.00, orbGlow: 1.15 }, // 전설강 성운대
+  rod19: { color: '#4a3aa8', accent: '#b8a0ff', metalness: 0.90, roughness: 0.14, glow: 1.06, orb: 2.10, orbGlow: 1.20 }, // 성운의 초월대
+  rod20: { color: '#1e3050', accent: '#7fe8ff', metalness: 0.95, roughness: 0.10, glow: 1.16, orb: 2.20, orbGlow: 1.25 }, // 차원의 지배자대
+  rod21: { color: '#d8c08a', accent: '#fff2c0', metalness: 0.88, roughness: 0.16, glow: 1.05, orb: 2.25, orbGlow: 1.25 }, // 시공 화석 발굴함
+  rod22: { color: '#f0e6ff', accent: '#ff9cf0', metalness: 0.98, roughness: 0.08, glow: 1.32, orb: 2.45, orbGlow: 1.40 }, // 창세의 궁극대
+};
 
 export function tierOf(id, fallback = 1) {
   const m = /(\d+)$/.exec(id || '');
   return m ? Math.max(1, Math.min(MAX_PART_TIER, Number(m[1]))) : fallback;
+}
+
+// 1인칭·3인칭 낚싯대의 색·재질·발광 스타일 (새 로드는 전용 스타일, 기존 로드는 등급 규칙)
+export function rodStyleOf(rodId) {
+  const st = ROD_STYLES[rodId];
+  if (st) return { ...st, orbVisible: true };
+  const t = tierOf(rodId);
+  return {
+    color: ROD_COLORS[t - 1] || ROD_COLORS[0],
+    accent: ROD_ACCENTS[t - 1] || ROD_ACCENTS[0],
+    metalness: t >= 9 ? 0.92 : t >= 7 ? 0.72 : t >= 5 ? 0.55 : 0.25,
+    roughness: t >= 9 ? 0.14 : t >= 7 ? 0.21 : t >= 5 ? 0.28 : 0.45,
+    glow: t >= 9 ? 0.95 : t >= 7 ? 0.5 : t >= 5 ? 0.14 : 0,
+    orb: t >= 12 ? 1.9 : t >= 11 ? 1.75 : t >= 10 ? 1.7 : t >= 9 ? 1.4 : t >= 8 ? 1.15 : 1,
+    orbGlow: 0.85,
+    orbVisible: t >= 7,
+  };
+}
+
+export function rodColorOf(rodId) {
+  return rodStyleOf(rodId).color;
 }
 
 export class RodView {
@@ -156,28 +190,32 @@ export class RodView {
     this.prevPhase = null;
     this.reelSpin = 0;
     this.bend = 0;
+    this.tipGlowBase = 0.85;
     this.setEquipped({ rod: 'rod1', reel: 'reel1', line: 'line1', float: 'float1' });
   }
 
   setEquipped(eq = {}) {
-    const rt = tierOf(eq.rod);
+    const rodId = eq.rod || 'rod1';
+    const rt = tierOf(rodId);
     const lt = tierOf(eq.reel);
+    const style = rodStyleOf(rodId);
     this.rodTier = rt;
-    this.rodMat.color.set(ROD_COLORS[rt - 1]);
+    this.rodMat.color.set(style.color);
     this.reelMat.color.set(REEL_COLORS[lt - 1]);
     this.lineMat.color.set(LINE_COLORS[tierOf(eq.line) - 1]);
-    this.rodMat.metalness = rt >= 9 ? 0.92 : rt >= 7 ? 0.72 : rt >= 5 ? 0.55 : 0.25;
-    this.rodMat.roughness = rt >= 9 ? 0.14 : rt >= 7 ? 0.21 : rt >= 5 ? 0.28 : 0.45;
+    this.rodMat.metalness = style.metalness;
+    this.rodMat.roughness = style.roughness;
     this.reelMat.metalness = lt >= 7 ? 0.9 : 0.7;
     this.reelMat.roughness = lt >= 7 ? 0.12 : 0.3;
-    const accent = ROD_ACCENTS[rt - 1];
+    const accent = style.accent;
     this.accentMat.color.set(accent);
     this.accentMat.emissive.set(accent);
-    this.accentMat.emissiveIntensity = rt >= 9 ? 0.95 : rt >= 7 ? 0.5 : rt >= 5 ? 0.14 : 0;
-    this.tipOrb.visible = rt >= 7;
+    this.accentMat.emissiveIntensity = style.glow;
+    this.tipOrb.visible = style.orbVisible;
     this.tipOrbMat.color.set(accent);
     this.tipOrbMat.emissive.set(accent);
-    this.tipOrb.scale.setScalar(rt >= 12 ? 1.9 : rt >= 11 ? 1.75 : rt >= 10 ? 1.7 : rt >= 9 ? 1.4 : rt >= 8 ? 1.15 : 1);
+    this.tipOrb.scale.setScalar(style.orb);
+    this.tipGlowBase = style.orbGlow;
     this.floatTier = tierOf(eq.float);
   }
 
@@ -247,7 +285,7 @@ export class RodView {
     this.sec2.rotation.z = Math.sin(t * 2.1) * 0.006;
     this.reelHandle.rotation.x = this.reelSpin;
     // 상위 등급 초리끝 발광 숨쉬기
-    if (this.tipOrb.visible) this.tipOrbMat.emissiveIntensity = 0.85 + Math.sin(t * 3.2) * 0.35;
+    if (this.tipOrb.visible) this.tipOrbMat.emissiveIntensity = this.tipGlowBase + Math.sin(t * 3.2) * 0.35;
     // 캐스팅 중 릴 스풀 살짝 회전
     if (phase === 'wait' || phase === 'bite') this.reelSpin += dt * 0.4;
 

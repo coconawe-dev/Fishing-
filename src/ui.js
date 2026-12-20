@@ -516,8 +516,10 @@ export class UI {
     if (part.slot === 'rod') {
       if (part.power) s.push(`캐스팅 <b>+${Math.round(part.power * 100)}%</b>`);
       if (part.big) s.push(`대어 <b>+${Math.round(part.big * 100)}%</b>`);
-      if (part.maxKg) s.push(`버팀 <b>${part.maxKg >= 1000 ? (part.maxKg / 1000) + '톤' : part.maxKg + 'kg'}</b>`);
+      if (part.maxKg) s.push(`버팀 <b>${part.maxKg >= 1000 ? (part.maxKg / 1000).toLocaleString('ko-KR') + '톤' : part.maxKg + 'kg'}</b>`);
       if (part.fossilBoost) s.push(`화석 <b>×${part.fossilBoost.toFixed(1)}</b>`);
+      if (part.portalBoost) s.push(`포탈 부품 <b>×${part.portalBoost.toFixed(1)}</b>`);
+      if (part.rareBoost) s.push(`희귀 <b>+${Math.round(part.rareBoost * 100)}%</b>`);
     } else if (part.slot === 'reel') {
       s.push(`감기 <b>×${part.speed.toFixed(2)}</b>`);
       s.push(`장력 제어 <b>${Math.round(part.control * 100)}%</b>`);
@@ -548,15 +550,21 @@ export class UI {
       const equipped = save.equipped[p.slot] === p.id;
       const can = save.gold >= p.cost;
       const aff = this.affBadge(p, biome);
+      // 한눈에 보이는 역할 배지: 화석 전용 / 지역 특화 / 초월 엔드게임
+      const isSpecial = Array.isArray(p.affinity) && p.tier >= 12;
+      const role = p.fossilBoost ? '🦴 화석 전용' : isSpecial ? '◎ 지역 특화' : p.tier >= 18 ? '★ 초월 엔드게임' : '';
+      const icon = p.icon || (p.fossilBoost ? '🦴' : PART_SLOTS.find((s) => s.id === p.slot).icon);
+      const cls = ['card', owned ? 'owned' : '', equipped ? 'equipped' : '', p.tier >= 7 ? 'top-tier' : '',
+        p.tier >= 20 ? 'tier-max' : '', p.fossilBoost ? 'fossil-rod' : '', isSpecial ? 'special-rod' : ''].filter(Boolean).join(' ');
       const btn = equipped
         ? '<button class="btn" disabled>장착 중</button>'
         : owned
           ? `<button class="btn primary" data-act="equip-part" data-id="${p.id}">장착</button>`
           : `<button class="btn gold" data-act="buy-part" data-id="${p.id}" ${can ? '' : 'disabled'}>구매</button>`;
-      return `<div class="card ${owned ? 'owned' : ''} ${equipped ? 'equipped' : ''} ${p.tier >= 7 ? 'top-tier' : ''} ${p.tier >= 11 ? 'tier-max' : ''}">
+      return `<div class="${cls}">
         <div class="card-head">
-          <div class="card-icon">${p.fossilBoost ? '🦴' : PART_SLOTS.find((s) => s.id === p.slot).icon}</div>
-          <div class="card-title"><b>${esc(p.name)}</b><small>${p.tier}등급${p.fossilBoost ? ' · 화석 전용' : ''} · ${esc(p.desc)}</small></div>
+          <div class="card-icon">${icon}</div>
+          <div class="card-title"><b>${esc(p.name)}</b><small>${p.tier}등급${role ? ` · ${role}` : ''} · ${esc(p.desc)}</small></div>
           ${aff}
         </div>
         <div class="card-stats">${this.statLine(p)}</div>
@@ -568,7 +576,7 @@ export class UI {
     }).join('');
     this.openSheet('parts', `🎣 낚싯대 상점`, `
       <div class="tabs">${tabs}</div>
-      <div class="note">지역 상성 합계 <b style="color:#fff">${score > 0 ? '+' : ''}${score}</b> · ${SCORE_LABEL(score)} — 지금 서 있는 지역(${BIOMES[biome].name}) 기준이에요. 부품을 지역에 맞추면 입질이 빨라지고 장력이 안정됩니다.<br>현재 로드+줄 버팀: <b style="color:#fff">${capLabel}</b> · 큰 물고기일수록 로드의 '버팀(kg)'과 낚싯줄이 중요합니다. 힘이 부족하면 줄이 끊어져요.</div>
+      <div class="note">지역 상성 합계 <b style="color:#fff">${score > 0 ? '+' : ''}${score}</b> · ${SCORE_LABEL(score)} — 지금 서 있는 지역(${BIOMES[biome].name}) 기준이에요. 부품을 지역에 맞추면 입질이 빨라지고 장력이 안정됩니다.<br>현재 로드+줄 버팀: <b style="color:#fff">${capLabel}</b> · 큰 물고기일수록 로드의 '버팀(kg)'과 낚싯줄이 중요합니다. 힘이 부족하면 줄이 끊어져요.<br>◎ 특화 지역 · 🦴 화석/보물 배율 · ★ 초월 엔드게임은 카드에 한눈에 표시됩니다.</div>
       <div class="grid">${list}</div>
     `, '로드·릴·줄·찌를 지역 상성에 맞춰 장착하세요');
   }
