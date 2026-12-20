@@ -6,6 +6,7 @@ import {
   FOSSILS, PREHISTORIC, PREHISTORIC_TANK, FOSSIL_BY_ID, prehistoricOf, aquariumLevelDef,
   REALM2, REALM2_POIS, PORTAL_PARTS, PORTAL_PART_BY_ID, PORTAL_NEED, POIS_OF_REALM,
   REALM3, REALM3_POIS, REALM3_SHOPS, SHOP3_BY_ID,
+  REALM4, REALM4_POIS, REALM4_SHOPS, SHOP4_BY_ID, PORTAL4_PARTS, PORTAL4_PART_BY_ID, PORTAL4_NEED,
   TRAPS, TRAP_BY_ID, trapOf, DINOSAURS, DINOSAUR_BY_ID, dinosaurOf, DINO_FARM, isFlyerDino, ISLAND_FARM,
 } from './config.js';
 import {
@@ -17,7 +18,9 @@ import {
   reviveFossil, buyPrehistoric, addToPrehistoricTank, removeFromPrehistoricTank,
   updatePrehistoricTank, collectPrehistoricTank, feedPrehistoricTank, prehistoricTankRate,
   fossilCount, totalFossils, portalProgress, portalUnlocked, travelToRealm,
+  portal4Progress, portal4Unlocked, portal4OwnedCount,
   buyTrap, equipTrap, consumeTrap, trapCount, ownedTrapCount,
+  DINO_RIDE_MIN_CM, isDinoRideable, dinoRideable, rideableDinos,
   resolveDinoTrap, addDinoToFarm, removeDinoFromFarm, feedDinoFarm, updateDinoFarm, dinoFarmFull,
 } from './sim.js';
 import {
@@ -30,7 +33,7 @@ import { Vehicle } from './vehicles.js';
 import { Net, MemoryHub } from './net.js';
 import { UI } from './ui.js';
 import { Sfx } from './audio.js';
-import { buildFossil, buildHeldCreature, isDinoDef } from './models.js';
+import { buildFossil, buildHeldCreature, isDinoDef, buildDino } from './models.js';
 import { buildAvatar, buildNameTag, buildCar, buildBoatModel, buildRodProp, poseAvatar, buildFirstPersonBody, buildPortalPart } from './props.js';
 import { RodView, makeLine, updateLine, buildBobberView, rodColorOf, rodStyleOf } from './rod.js';
 import { FishHoldView } from './hold.js';
@@ -38,6 +41,7 @@ import { VFX } from './vfx.js';
 import { skyEnvironmentTexture, setMaxAnisotropy } from './textures.js';
 import { realm2IsLava, R2_HALF } from './realm2.js';
 import { R3_HALF, R3_FARM, R3_FENCE_R, realm3CanSpawnAt, R3_WILD_MAX, R3_WILD_MIN_GAP, R3_WILD_SPAWN_MIN, R3_WILD_SPAWN_MAX, R3_WILD_DESPAWN } from './realm3.js';
+import { R4_HALF } from './realm4.js';
 
 const nowMs = () => Date.now();
 const logger = console;
@@ -80,6 +84,8 @@ let lastTs = 0;
 let frameCount = 0;
 
 let car = null;
+let realm4Car = null;       // 새 3세계(천공 마을)에 세워 둔 성운 탐사차
+let mount = null;           // 탄 공룡 { def, cm, source, index, model, seatY, seatZ, yaw, radius, walk, run, speed }
 const boats = new Map();
 let riding = null;          // Vehicle | null
 let rideAlong = null;       // 친구 보트 동승 — { pid, nick, vehicle } | null (riding === vehicle, vehicle.remote === true)
@@ -136,8 +142,14 @@ const OP_EVENTS = [
   { id: 'fossil', name: '🦴 화석 확률 UP', dur: 120000, toast: '🦴 화석 확률 UP 이벤트 발동!' },
   { id: 'gold', name: '💰 골드 2배 이벤트', dur: 180000, toast: '💰 골드 2배 이벤트 발동!' },
   { id: 'fever', name: '⛈️ 폭풍/황금 물고기 피버', dur: 90000, toast: '⛈️ 폭풍/황금 물고기 피버 발동!' },
+  { id: 'rush', name: '⛏️ 화석 발굴 러시', dur: 120000, toast: '⛏️ 화석 발굴 러시 발동! 화석 확률이 6배로 치솟아요!' },
+  { id: 'portal', name: '🌀 차원 포탈 광풍', dur: 150000, toast: '🌀 차원 포탈 광풍 발동! 포탈 부품 확률이 3배로 올라요!' },
+  { id: 'giant', name: '🐋 거대화 대풍년', dur: 150000, toast: '🐋 거대화 대풍년 발동! 대어가 훨씬 크고 무겁게 올라와요!' },
+  { id: 'legend', name: '🐉 전설 출몰', dur: 120000, toast: '🐉 전설 출몰 이벤트 발동! 전설·신화 어종이 몰려옵니다!' },
+  { id: 'dino', name: '🦖 공룡 대이동', dur: 180000, toast: '🦖 공룡 대이동 발동! 희귀 공룡이 몰려오고 덫 성공률이 올라요!' },
+  { id: 'fastbite', name: '⚡ 초고속 입질', dur: 120000, toast: '⚡ 초고속 입질 발동! 입질 대기가 확 줄어듭니다!' },
 ];
-const op = { active: false, buffs: { luck: 0, fossil: 0, gold: 0, fever: 0 } };
+const op = { active: false, buffs: Object.fromEntries(OP_EVENTS.map((e) => [e.id, 0])) };
 // 다른 플레이어(운영자)가 켠 이벤트 — pid별 { exp: { luck: 만료시각… }, nick, at }
 // state.opEv 로 계속 동기화되고, op-event 로 켜고 끄는 순간을 즉시 알린다.
 const remoteOps = new Map();
@@ -208,8 +220,9 @@ async function boot() {
   } catch (e) { logger.warn('환경맵 생략', e); }
   vfx = new VFX(scene, { isMobile: isTouch });
 
-  // 저장된 세계(1세계 / 2세계 / 3세계)에 맞춰 지형을 먼저 갈아 둔다 — 플레이어를 세우기 전에
-  if (save.realm === 'realm3' && save.realm3Seen && portalUnlocked(save)) world.setRealm('realm3');
+  // 저장된 세계(1세계 / 2세계 / 선사시대 / 새 3세계)에 맞춰 지형을 먼저 갈아 둔다 — 플레이어를 세우기 전에
+  if (save.realm === 'realm4' && save.realm4Seen && portal4Unlocked(save)) world.setRealm('realm4');
+  else if (save.realm === 'realm3' && save.realm3Seen && portalUnlocked(save)) world.setRealm('realm3');
   else if (save.realm === 'realm2' && portalUnlocked(save)) world.setRealm('realm2');
   else { save.realm = 'island'; world.setRealm('island'); }
   if (world.setPortalActive) world.setPortalActive(portalUnlocked(save));
@@ -254,6 +267,9 @@ async function boot() {
   // 차·보트
   const carDef = CARS[0];
   car = new Vehicle({ kind: 'car', id: carDef.id, def: carDef, model: world.carGroup, x: world.carGroup.position.x, z: world.carGroup.position.z, yaw: Math.PI });
+  if (world.realm4 && world.realm4.car) {
+    realm4Car = new Vehicle({ kind: 'car', id: 'realm4car', def: { id: 'realm4car', name: '성운 탐사차', speed: 27, accel: 11 }, model: world.realm4.car, x: REALM4.car.x, z: REALM4.car.z, yaw: REALM4.car.yaw });
+  }
   for (const b of BOATS) {
     const model = world.boatGroups[b.id];
     if (!model) continue;
@@ -268,6 +284,8 @@ async function boot() {
   rod.setEquipped(save.equipped);
   hold = new FishHoldView(camera);  const putBtn = document.getElementById('btn-hold-put');
   if (putBtn) putBtn.addEventListener('click', () => putAwayHeldFish());
+  const rideOffBtn = document.getElementById('btn-ride-off');
+  if (rideOffBtn) rideOffBtn.addEventListener('click', () => dismountDino());
   drawMinimap();
   ui.setPlace(placeNameAt(player.pos.x, player.pos.z), null, null, 0);
 
@@ -302,7 +320,8 @@ let tankDt = 1 / 60;
 
 function cullSpawn() {
   if (player.canStandAt(player.pos.x, player.pos.z, world.colliders)) return;
-  if (save.realm === 'realm3') player.teleport(REALM3.spawn.x, REALM3.spawn.z, REALM3.spawn.yaw);
+  if (save.realm === 'realm4') player.teleport(REALM4.spawn.x, REALM4.spawn.z, REALM4.spawn.yaw);
+  else if (save.realm === 'realm3') player.teleport(REALM3.spawn.x, REALM3.spawn.z, REALM3.spawn.yaw);
   else if (save.realm === 'realm2') player.teleport(REALM2.spawn.x, REALM2.spawn.z, REALM2.spawn.yaw);
   else player.teleport(SPAWN_X, SPAWN_Z, Math.PI);
 }
@@ -311,7 +330,7 @@ const SPAWN_X = 30, SPAWN_Z = 52;
 // 빠른 이동·세계 전환 착지 가드: 지형 높이 위에 세우고 충돌체·용암 밖으로 밀어낸다
 function spotBlocked(px, pz) {
   if (Math.abs(px) > (WORLD_SIZE / 2 - 24) || Math.abs(pz) > (WORLD_SIZE / 2 - 24)) {
-    if (realmOf() !== 'realm2' && realmOf() !== 'realm3') return true;
+    if (realmOf() !== 'realm2' && realmOf() !== 'realm3' && realmOf() !== 'realm4') return true;
   }
   const h = groundHeightAt(px, pz);
   if (!Number.isFinite(h) || h < -1.15) return true;
@@ -588,7 +607,7 @@ function ctx() {
   const realm = realmOf();
   return {
     save, biome: biome ? biome.id : defaultBiomeForRealm(), world, player, ui,
-    realm, portal: portalProgress(save), pois: POIS_OF_REALM(realm),
+    realm, portal: portalProgress(save), portal4: portal4Progress(save), pois: POIS_OF_REALM(realm),
     drawMap: drawFullMap,
     operator: operatorInfo(),
     sampleError,
@@ -656,6 +675,7 @@ function actionDown() {
   if (ui.isSheetOpen() || catchOpen) return;
   initAudio();
   if (op.active) { ui.toast('운영자 모드에서는 낚시를 할 수 없습니다', 'warn'); return; }
+  if (mode === 'dino') { ui.toast('공룡을 탄 채로는 낚시할 수 없어요 — 내리기 버튼으로 내린 뒤 낚시하세요', 'warn'); return; }
   if (hold && hold.holding) putAwayHeldFish();
   if (mode === 'foot' || mode === 'boat') {
     if (!canFishHere()) { ui.toast('물가에 가까이 가야 낚시할 수 있어요', 'warn'); sfx.click(); return; }
@@ -684,6 +704,7 @@ function actionUp() {
 
 function enterFishing() {
   if (op.active) { ui.toast('운영자 모드에서는 낚시를 할 수 없습니다', 'warn'); return; }
+  if (mode === 'dino' && mount) dismountDino(true);
   if (hold && hold.holding) putAwayHeldFish();
   const fromBoat = mode === 'boat' && riding && riding.kind === 'boat';
   if (!fromBoat) riding = null;
@@ -694,7 +715,7 @@ function enterFishing() {
     player.pitch = -0.05;
   }
   mode = 'fishing';
-  session = new FishingSession({ save, biome: currentBiome() ? currentBiome().id : defaultBiomeForRealm(), now: nowMs, opLuck: opLuck(), opFossil: opFossil(), opGold: opGold() });
+  session = new FishingSession({ save, biome: currentBiome() ? currentBiome().id : defaultBiomeForRealm(), now: nowMs, opLuck: opLuck(), opFossil: opFossil(), opGold: opGold(), opPortal: opPortal(), opGiant: opGiant(), opFast: opFast() });
   lastPhase = null;
   ui.setMode('fishing');
   ui.setPhase(PHASE.IDLE);
@@ -893,9 +914,16 @@ function goRealm(realm, { silent = false, at = null } = {}) {
     ui.toast('포탈이 잠겨 있어요 — 차원 부품 3개가 필요합니다', 'warn');
     return false;
   }
+  if (realm === 'realm4' && !portal4Unlocked(save)) {
+    ui.toast('3세계 포탈이 잠겨 있어요 — 별빛 부품 10개가 필요합니다', 'warn');
+    return false;
+  }
+  if (mount) dismountDino(true);
   if (realm === 'realm3') save.realm3Seen = true;
+  if (realm === 'realm4') save.realm4Seen = true;
   save.realm = realm;
   world.setRealm(realm);
+  if (realm4Car) realm4Car.model.visible = realm === 'realm4';
   for (const r of remotes.values()) r.group.visible = (r.realm || 'island') === realm;
   if (world.setPortalActive) world.setPortalActive(portalUnlocked(save));
   if (mode === 'fishing') exitFishing();
@@ -903,7 +931,9 @@ function goRealm(realm, { silent = false, at = null } = {}) {
   rideAlong = null;
   mode = 'foot';
   ui.setMode('foot');
-  const dest = at || (realm === 'realm3'
+  const dest = at || (realm === 'realm4'
+    ? REALM4.spawn
+    : realm === 'realm3'
     ? REALM3.spawn
     : realm === 'realm2'
       ? REALM2.spawn
@@ -919,7 +949,10 @@ function goRealm(realm, { silent = false, at = null } = {}) {
   ui.setTrapVisible(realm === 'realm3');
   updateTrapHud();
   if (!silent) {
-    ui.toast(realm === 'realm3' ? '🦕 선사시대 세계에 도착했어요 — 덫을 설치해 공룡을 잡아 보세요!' : realm === 'realm2' ? '🌀 2세계에 도착했어요 — 초록 대지와 용암 · 핏물 · 전설 · 벚꽃 · 수정 · 폭포' : '🏝️ 1세계 섬 마을로 돌아왔어요', 'good');
+    ui.toast(realm === 'realm4' ? '🌌 3세계 천공의 성운에 도착했어요 — 성운 호수 · 오로라 강 · 천공 산호초 · 별똥별 연못!'
+      : realm === 'realm3' ? '🦕 선사시대 세계에 도착했어요 — 덫을 설치해 공룡을 잡아 보세요!'
+        : realm === 'realm2' ? '🌀 2세계에 도착했어요 — 초록 대지와 용암 · 핏물 · 전설 · 벚꽃 · 수정 · 폭포'
+          : '🏝️ 1세계 섬 마을로 돌아왔어요', 'good');
     sfx.upgrade();
     vibrate([20, 40, 20]);
   }
@@ -943,7 +976,8 @@ function openPortalSheet() {
 function showFishJump(def, cm) {
   if (fishShow) { scene.remove(fishShow.group); fishShow = null; }
   const g = buildHeldCreature(def);
-  const s = (Math.min(2.4, Math.max(0.7, cm / Math.max(20, def.maxCm) * 1.8))) * (isDinoDef(def) ? 1.6 : 1);
+  const bigRealm = !!(def.biome && BIOMES[def.biome] && BIOMES[def.biome].realm === 'realm4');
+  const s = (Math.min(bigRealm ? 2.9 : 2.4, Math.max(0.7, cm / Math.max(20, def.maxCm) * (bigRealm ? 2.2 : 1.8)))) * (isDinoDef(def) ? 1.6 : 1);
   g.scale.setScalar(s);
   g.position.copy(bobber.position);
   g.rotation.y = player ? player.yaw + Math.PI : 0;
@@ -1011,6 +1045,16 @@ function handleEvents(events) {
           if (world && world.setPortalActive) world.setPortalActive(true);
           setTimeout(() => ui.toast('🌀 차원 부품 3개 완성 — 2세계 포탈이 열렸습니다!', 'good'), 1400);
           sceneShake(0.1);
+        }
+        break;
+      case 'portal4Part':
+        ui.toast(`🌌 ${ev.icon} ${ev.name} 획득! (${ev.count}/${ev.need})`, 'good');
+        showPortalPartPop(ev.id);
+        sfx.upgrade();
+        vibrate([25, 60, 25]);
+        if (ev.unlocked) {
+          setTimeout(() => ui.toast('🌌 별빛 부품 10개 완성 — 3세계 포탈이 열렸습니다! 이제 2세계의 3세계 포탈이나 포탈 화면에서 바로 들어갈 수 있어요', 'good'), 1400);
+          sceneShake(0.12);
         }
         break;
       case 'autoSold': ui.toast(`가방이 가득 차 자동 판매 +${formatGold(ev.value)} G`, 'warn'); sfx.coin(); break;
@@ -1167,6 +1211,12 @@ function holdBagFish(i) {
 /* ────────────────────────────── 상호작용 ────────────────────────────── */
 function interactables() {
   const list = [];
+  if (realmOf() === 'realm4') {
+    list.push({ kind: 'portal4back', id: 'return4', name: '2세계 귀환 포탈', icon: '🌀', x: REALM4.returnPortal.x, z: REALM4.returnPortal.z, r: 9 });
+    for (const s of REALM4_SHOPS) list.push({ kind: 'shop4', id: s.id, name: s.name, icon: s.icon, x: s.x, z: s.z, r: 9 });
+    if (realm4Car) list.push({ kind: 'car', id: 'realm4car', name: '성운 탐사차', icon: '🚗', x: realm4Car.pos.x, z: realm4Car.pos.z, r: 5.5 });
+    return list;
+  }
   if (realmOf() === 'realm3') {
     list.push({ kind: 'portal3back', id: 'return3', name: '2세계 귀환 포탈', icon: '🌀', x: REALM3.returnPortal.x, z: REALM3.returnPortal.z, r: 9 });
     for (const s of REALM3_SHOPS) list.push({ kind: 'shop3', id: s.id, name: s.name, icon: s.icon, x: s.x, z: s.z, r: 9 });
@@ -1176,6 +1226,7 @@ function interactables() {
   if (realmOf() === 'realm2') {
     list.push({ kind: 'portal', id: 'return', name: '1세계 귀환 포탈', icon: '🌀', x: REALM2.returnPortal.x, z: REALM2.returnPortal.z, r: 9 });
     list.push({ kind: 'portal3', id: 'realm3', name: '선사시대 포탈', icon: '🦕', x: REALM2.realm3Portal.x, z: REALM2.realm3Portal.z, r: 10 });
+    list.push({ kind: 'portal4', id: 'realm4', name: '3세계 포탈', icon: '🌌', x: REALM2.realm4Portal.x, z: REALM2.realm4Portal.z, r: 10 });
     list.push({ kind: 'shop2', id: 'r2market', name: '이계 마을 판매대', icon: '🐟', x: REALM2.village.x, z: REALM2.village.z + 22, r: 8 });
     return list;
   }
@@ -1216,15 +1267,20 @@ function interact() {
   if (!it) { ui.toast('가까이에 상호작용할 것이 없어요', 'warn'); return; }
   sfx.click();
   if (it.kind === 'shop') openShop(it.id);
-  else if (it.kind === 'shop3' || it.kind === 'shop2') openShop(it.id);
+  else if (it.kind === 'shop3' || it.kind === 'shop2' || it.kind === 'shop4') openShop(it.id);
   else if (it.kind === 'tank') openAquarium();
   else if (it.kind === 'pre') openPrehistoric();
   else if (it.kind === 'boats') openBoatDock();
-  else if (it.kind === 'car') boardVehicle(car);
+  else if (it.kind === 'car') boardVehicle(carOf(it.id));
   else if (it.kind === 'boat') boardVehicle(boats.get(it.id));
   else if (it.kind === 'deck') boardDeck(it.id);
   else if (it.kind === 'portal3') { goRealm('realm3'); }
   else if (it.kind === 'portal3back') { goRealm('realm2'); }
+  else if (it.kind === 'portal4') {
+    if (portal4Unlocked(save)) goRealm('realm4');
+    else openPortalSheet();
+  }
+  else if (it.kind === 'portal4back') { goRealm('realm2'); }
   else if (it.kind === 'dinoFarm') { openDinoFarm(); }
   else if (it.kind === 'portal') {
     if (realmOf() === 'realm2') goRealm('island');
@@ -1232,8 +1288,13 @@ function interact() {
   }
 }
 
+function carOf(id) {
+  if (id === 'realm4car' && realm4Car) return realm4Car;
+  return realmOf() === 'realm4' && realm4Car ? realm4Car : car;
+}
+
 function openShop(id) {
-  const shop = SHOP_BY_ID[id] || SHOP3_BY_ID[id];
+  const shop = SHOP_BY_ID[id] || SHOP3_BY_ID[id] || SHOP4_BY_ID[id];
   if (id === 'r2market') {
     initAudio();
     ui.renderMarket(ctx());
@@ -1287,6 +1348,7 @@ function openBoatDock() {
 /* ────────────────────────────── 탑승 ────────────────────────────── */
 function boardVehicle(v) {
   if (!v) return;
+  if (mode === 'dino') dismountDino(true);
   if (hold && hold.holding) putAwayHeldFish();
   if (v.kind === 'boat' && !ownsBoat(save, v.id)) { ui.toast('아직 보유하지 않은 보트예요', 'warn'); return; }
   riding = v;
@@ -1304,10 +1366,11 @@ function boardVehicle(v) {
 function vehicleToggle() {
   if (ui.isSheetOpen() || catchOpen) return;
   if (op.active) { ui.toast('운영자 모드에서는 탈 것을 탈 수 없어요', 'warn'); return; }
+  if (mode === 'dino') { dismountDino(); return; }
   if (mode === 'fishing') { exitFishing(); return; }
   if (mode === 'car' || mode === 'boat') { exitVehicle(); return; }
   const it = findNear() || near;
-  if (it && it.kind === 'car') boardVehicle(car);
+  if (it && it.kind === 'car') boardVehicle(carOf(it.id));
   else if (it && it.kind === 'boat') boardVehicle(boats.get(it.id));
   else if (it && it.kind === 'deck') boardDeck(it.id);
   else {
@@ -1315,7 +1378,7 @@ function vehicleToggle() {
     const deckHost = nearestDeck(12);
     if (deckHost) { boardDeck(deckHost.pid); return; }
     // 가까운 차/보트 자동 탐색
-    const cands = [car, ...boats.values()].filter((v) => v && (v.kind === 'car' || ownsBoat(save, v.id)));
+    const cands = [car, ...(realmOf() === 'realm4' && realm4Car ? [realm4Car] : []), ...boats.values()].filter((v) => v && (v.kind === 'car' || ownsBoat(save, v.id)));
     let best = null, bd = 9;
     for (const v of cands) {
       const d = Math.hypot(player.pos.x - v.pos.x, player.pos.z - v.pos.z);
@@ -1371,7 +1434,7 @@ function nearestShoreSpot(x, z, maxR = 460) {
       if (ok(px, pz)) return { x: +px.toFixed(2), z: +pz.toFixed(2) };
     }
   }
-  const fb = realmOf() === 'realm2' ? REALM2.spawn : realmOf() === 'realm3' ? REALM3.spawn : { x: SPAWN_X, z: SPAWN_Z };
+  const fb = realmOf() === 'realm4' ? REALM4.spawn : realmOf() === 'realm2' ? REALM2.spawn : realmOf() === 'realm3' ? REALM3.spawn : { x: SPAWN_X, z: SPAWN_Z };
   return { x: fb.x, z: fb.z };
 }
 
@@ -1687,8 +1750,10 @@ function handleAction(act, data) {
       const r = travelToPOI(save, data.id, nowMs());
       if (r.ok) {
         const realmChanged = (r.realm || 'island') !== realmOf();
+        if (mount) dismountDino(true);
         if (realmChanged) {
           world.setRealm(r.realm);
+          if (realm4Car) realm4Car.model.visible = r.realm === 'realm4';
           if (world.setPortalActive) world.setPortalActive(portalUnlocked(save));
           for (const rm of remotes.values()) rm.group.visible = (rm.realm || 'island') === r.realm;
           resetHp();
@@ -1721,6 +1786,28 @@ function handleAction(act, data) {
       if (goRealm('realm2')) ui.closeSheet(true);
       break;
     }
+    case 'enter-realm4': {
+      if (!portal4Unlocked(save)) {
+        const pr4 = portal4Progress(save);
+        ui.toast(`별빛 부품이 ${pr4.need - pr4.owned}개 더 필요해요 (${pr4.owned}/${pr4.need})`, 'warn');
+        break;
+      }
+      if (goRealm('realm4')) ui.closeSheet(true);
+      break;
+    }
+    case 'return-realm2': {
+      if (goRealm('realm2')) ui.closeSheet(true);
+      break;
+    }
+    case 'ride-bag': {
+      if (mountDino({ source: 'bag', index: Number(data.i) })) ui.closeSheet(true);
+      break;
+    }
+    case 'ride-farm': {
+      if (mountDino({ source: 'farm', index: Number(data.i) })) ui.closeSheet(true);
+      break;
+    }
+    case 'ride-off': dismountDino(); break;
     case 'return-island': {
       if (goRealm('island')) ui.closeSheet(true);
       break;
@@ -1979,8 +2066,9 @@ function syncRemotePeers(peers) {
       r.target.set(p.state.x || 0, p.state.y || 0, p.state.z || 0);
       r.yawTarget = p.state.yaw || 0;
       r.mode = p.state.mode || 'foot';
-      r.realm = p.state.realm === 'realm2' ? 'realm2' : 'island';
+      r.realm = ['realm2', 'realm3', 'realm4'].includes(p.state.realm) ? p.state.realm : 'island';
       r.group.visible = r.realm === realmOf();
+      r.rideDino = p.state.rideDino || null;
       r.fishing = !!p.state.fish;
       r.holdId = p.state.hold || null;
       r.running = !!p.state.run;
@@ -2047,6 +2135,7 @@ function createRemote(pid, nick) {
     holdId: null, holdShown: null, target: new THREE.Vector3(), lastPos: new THREE.Vector3(),
     yawTarget: 0, mode: 'foot', fishing: false, hasState: false, walking: 0, running: false, realm: 'island',
     ridingId: null, rideKind: null, deck: null, onBoat: false, speed: 0,
+    rideDino: null, dinoModel: null, dinoId: null, dinoSeat: null,
   };
 }
 
@@ -2084,8 +2173,38 @@ function updateRemotes(dt) {
     }
     const inCar = r.mode === 'car' && !r.deck;
     const inBoat = r.onBoat && !r.deck;
-    r.carModel.visible = inCar;
-    r.boatModel.visible = inBoat;
+    const onDino = r.mode === 'dino' && !!r.rideDino;
+    if (onDino) {
+      // 친구가 탄 공룡 — 같은 종 모델을 만들어 등에 태운다
+      if (r.dinoId !== r.rideDino) {
+        if (r.dinoModel) r.group.remove(r.dinoModel);
+        const ddef = DINOSAUR_BY_ID[r.rideDino];
+        if (ddef) {
+          const dm = buildDino(ddef);
+          const sc = (ddef.scale || 1) * 1.15;
+          dm.scale.setScalar(sc);
+          const mt = measureDinoBack(ddef);
+          r.dinoSeat = { y: mt.backY * sc / sc, z: mt.centerZ * sc / sc };
+          r.group.add(dm);
+          r.dinoModel = dm;
+        } else r.dinoModel = null;
+        r.dinoId = r.rideDino;
+      }
+    }
+    if (r.dinoModel) r.dinoModel.visible = onDino;
+    r.carModel.visible = inCar && !onDino;
+    r.boatModel.visible = inBoat && !onDino;
+    if (onDino && r.dinoModel) {
+      if (r.avatar.parent !== r.dinoModel) { r.dinoModel.add(r.avatar); r.avatar.rotation.set(0, 0, 0); }
+      r.avatar.position.set(0, (r.dinoSeat ? r.dinoSeat.y : 2.0) + 0.02, r.dinoSeat ? r.dinoSeat.z : 0);
+      r.avatar.visible = true;
+      r.tag.position.y = 4.2;
+      poseAvatar(r.avatar, performance.now() / 1000, { seated: true });
+      r.rodProp.visible = false;
+      r.heldGroup.visible = false;
+      if (r.dinoModel.userData.update) r.dinoModel.userData.update(performance.now() / 1000, moved > 0.01 ? 1.0 : 0.3);
+      continue;
+    }
     r.tag.position.y = inCar ? 2.9 : inBoat ? 3.2 : 2.15;
     const vehicle = inCar ? r.carModel : inBoat ? r.boatModel : null;
     if (vehicle) {
@@ -2133,9 +2252,10 @@ function mapView() {
   const realm = realmOf();
   const r2 = realm === 'realm2';
   const r3 = realm === 'realm3';
-  const img = r2 ? (world && world.minimapRealm2) : r3 ? (world && world.minimapRealm3) : (world && world.minimap);
-  const span = r2 ? R2_HALF * 2 : r3 ? R3_HALF * 2 : WORLD_SIZE;
-  return { img, span, half: span / 2, pts: r2 ? REALM2_POIS : r3 ? REALM3_POIS : POIS, r2, r3, realm };
+  const r4 = realm === 'realm4';
+  const img = r4 ? (world && world.minimapRealm4) : r2 ? (world && world.minimapRealm2) : r3 ? (world && world.minimapRealm3) : (world && world.minimap);
+  const span = r4 ? R4_HALF * 2 : r2 ? R2_HALF * 2 : r3 ? R3_HALF * 2 : WORLD_SIZE;
+  return { img, span, half: span / 2, pts: r4 ? REALM4_POIS : r2 ? REALM2_POIS : r3 ? REALM3_POIS : POIS, r2, r3, r4, realm };
 }
 
 function drawMinimap() {
@@ -2150,7 +2270,7 @@ function drawMinimap() {
   g.drawImage(view.img, 0, 0, S, S);
   const toMap = (x, z) => [((x + view.half) / view.span) * S, ((z + view.half) / view.span) * S];
   // 상점은 세계별로
-  if (!view.r2 && !view.r3) {
+  if (!view.r2 && !view.r3 && !view.r4) {
     for (const s of SHOPS) {
       const [px, py] = toMap(s.x, s.z);
       g.fillStyle = 'rgba(255,207,90,0.9)';
@@ -2174,13 +2294,25 @@ function drawMinimap() {
       g.fillStyle = 'rgba(255,207,90,0.9)';
       g.beginPath(); g.arc(px, py, 2.8, 0, Math.PI * 2); g.fill();
     }
+  } else if (view.r4) {
+    for (const s of REALM4_SHOPS) {
+      const [px, py] = toMap(s.x, s.z);
+      g.fillStyle = 'rgba(255,232,138,0.95)';
+      g.beginPath(); g.arc(px, py, 2.8, 0, Math.PI * 2); g.fill();
+    }
   }
   // 포탈
-  const portalPts = view.r3 ? [REALM3.returnPortal] : view.r2 ? [REALM2.returnPortal, REALM2.realm3Portal] : [REALM2.islandPortal];
+  const portalPts = view.r4 ? [REALM4.returnPortal] : view.r3 ? [REALM3.returnPortal] : view.r2 ? [REALM2.returnPortal, REALM2.realm3Portal, REALM2.realm4Portal] : [REALM2.islandPortal];
   for (const portalPt of portalPts) {
     const [qx, qy] = toMap(portalPt.x, portalPt.z);
     g.fillStyle = portalUnlocked(save) ? '#c8a4ff' : 'rgba(200,164,255,0.45)';
     g.beginPath(); g.arc(qx, qy, 3.2, 0, Math.PI * 2); g.fill();
+  }
+  // 3세계 포탈이 열렸으면 반짝이는 표시
+  if (view.r2 && portal4Unlocked(save)) {
+    const [qx, qy] = toMap(REALM2.realm4Portal.x, REALM2.realm4Portal.z);
+    g.strokeStyle = '#ffe88a'; g.lineWidth = 1.6;
+    g.beginPath(); g.arc(qx, qy, 6, 0, Math.PI * 2); g.stroke();
   }
   // 친구 (같은 세계에 있는 사람만)
   for (const r of remotes.values()) {
@@ -2301,6 +2433,11 @@ function frame(ts) {
     }
     ui.setVehicle(isDeck ? `${rideAlong.nick}의 보트 · 동승` : riding.def.name, riding.speedKmh());
     if (!isDeck) save.pos = { x: +riding.pos.x.toFixed(2), z: +riding.pos.z.toFixed(2), yaw: +riding.yaw.toFixed(3) };
+  } else if (mode === 'dino' && mount) {
+    player.yaw -= (input.lookX || 0) * 0.0026;
+    player.pitch = Math.max(-1.0, Math.min(0.9, player.pitch - (input.lookY || 0) * 0.0024));
+    input.lookX = 0; input.lookY = 0;
+    updateMount(dt, mx, my, t);
   } else if (mode === 'fishing' && player) {
     if (riding && riding.kind === 'boat') {
       if (riding.remote) camera.position.set(player.pos.x, player.camY, player.pos.z);
@@ -2316,6 +2453,7 @@ function frame(ts) {
   if (mode === 'fishing' && session && !catchOpen && !ui.isSheetOpen()) {
     // 운영자 이벤트(내 것·같이하기로 전달받은 것)는 낚시 중에도 바로 반영된다
     session.opLuck = opLuck(); session.opFossil = opFossil(); session.opGold = opGold();
+    session.opPortal = opPortal(); session.opGiant = opGiant(); session.opFast = opFast();
     session.update(dt);
     handleEvents(session.drain());
     const snap = session.snapshot();
@@ -2405,7 +2543,7 @@ function frame(ts) {
     near = findNear();
     if (mode === 'foot' && near) {
       const key = isTouch ? '✋' : 'E';
-      const verb = near.kind === 'shop' || near.kind === 'shop2' || near.kind === 'shop3' ? '열기' : near.kind === 'dinoFarm' ? '열기' : near.kind === 'car' || near.kind === 'boat' ? '타기' : near.kind === 'deck' ? '🚤 같이 타기' : near.kind === 'tank' ? '수조 보기' : near.kind === 'pre' ? '전시관 보기' : near.kind === 'portal' ? (realmOf() === 'realm2' ? '1세계로 귀환' : (portalUnlocked(save) ? '2세계로 들어가기' : `차원 부품 ${portalProgress(save).owned}/3 · 포탈 보기`)) : near.kind === 'portal3' ? '선사시대 포탈' : near.kind === 'portal3back' ? '2세계로 귀환' : '보트 고르기';
+      const verb = near.kind === 'shop' || near.kind === 'shop2' || near.kind === 'shop3' || near.kind === 'shop4' ? '열기' : near.kind === 'dinoFarm' ? '열기' : near.kind === 'car' || near.kind === 'boat' ? '타기' : near.kind === 'deck' ? '🚤 같이 타기' : near.kind === 'tank' ? '수조 보기' : near.kind === 'pre' ? '전시관 보기' : near.kind === 'portal' ? (realmOf() === 'realm2' ? '1세계로 귀환' : (portalUnlocked(save) ? '2세계로 들어가기' : `차원 부품 ${portalProgress(save).owned}/3 · 포탈 보기`)) : near.kind === 'portal3' ? '선사시대 포탈' : near.kind === 'portal3back' ? '2세계로 귀환' : near.kind === 'portal4' ? (portal4Unlocked(save) ? '🌌 3세계로 들어가기' : `별빛 부품 ${portal4Progress(save).owned}/10 · 포탈 보기`) : near.kind === 'portal4back' ? '2세계로 귀환' : '보트 고르기';
       ui.setPrompt(`${near.name} · ${verb}`, key);
     } else if (!ui.isSheetOpen()) ui.setPrompt(null);
   }
@@ -2423,6 +2561,7 @@ function frame(ts) {
       fish: mode === 'fishing' && session ? session.phase : null,
       riding: riding ? riding.id : null,
       rideKind: riding ? riding.kind : null,
+      rideDino: mount ? mount.def.id : null,
       deck: rideAlong ? rideAlong.pid : null,     // 친구 보트 동승 중이면 보트 주인의 pid
       speed: +(riding && riding.speed ? riding.speed : 0).toFixed(1),
       hold: heldFish ? heldFish.id : null,
@@ -2451,6 +2590,17 @@ function frame(ts) {
 // 내 캐릭터 — 3인칭·탑승석·낚시 자세
 function updateAvatar(dt, t) {
   if (!avatar || !player) return;
+  if (mode === 'dino' && mount) {
+    if (avatar.parent !== mount.model) { mount.model.add(avatar); avatar.rotation.set(0, 0, 0); }
+    avatar.position.set(0, mount.seatY / mount.scale + 0.02, mount.seatZ / mount.scale);
+    avatar.rotation.set(0, 0, 0);
+    avatar.visible = true;
+    poseAvatar(avatar, t, { seated: true });
+    if (avatarRod) avatarRod.visible = false;
+    if (avatarFish) avatarFish.visible = false;
+    if (fpsBody) fpsBody.visible = false;
+    return;
+  }
   const inVehicle = (mode === 'car' || mode === 'boat') && riding;
   const deckRide = !!(rideAlong && riding && riding.remote);
   if (deckRide) {
@@ -2548,13 +2698,39 @@ function opRemoteActive(now = nowMs()) {
   return false;
 }
 function opLocalActive(now = nowMs()) { return OP_EVENTS.some((e) => (op.buffs[e.id] || 0) > now); }
-function opLuck() { const now = nowMs(); return (opUntil('luck', now) > now ? 1 : 0) + (opUntil('fever', now) > now ? 0.8 : 0); }
-function opFossil() { return opUntil('fossil') > nowMs() ? 3 : 1; }
-function opGold() { const now = nowMs(); let m = 1; if (opUntil('gold', now) > now) m *= 2; if (opUntil('fever', now) > now) m *= 1.5; return m; }
+function opLuck() {
+  const now = nowMs();
+  return (opUntil('luck', now) > now ? 1 : 0)
+    + (opUntil('fever', now) > now ? 0.8 : 0)
+    + (opUntil('legend', now) > now ? 2.6 : 0);
+}
+function opFossil() {
+  const now = nowMs();
+  let m = 1;
+  if (opUntil('fossil', now) > now) m *= 3;
+  if (opUntil('rush', now) > now) m *= 6;
+  return m;
+}
+function opGold() {
+  const now = nowMs();
+  let m = 1;
+  if (opUntil('gold', now) > now) m *= 2;
+  if (opUntil('fever', now) > now) m *= 1.5;
+  if (opUntil('giant', now) > now) m *= 1.25;
+  return m;
+}
+function opPortal() { return opUntil('portal') > nowMs() ? 3 : 1; }
+function opGiant() { return opUntil('giant') > nowMs() ? 1.9 : 1; }
+function opFast() { return opUntil('fastbite') > nowMs() ? 0.28 : 1; }
+function opDinoActive() { return opUntil('dino') > nowMs(); }
 function operatorInfo() {
   const now = nowMs();
   const buffs = OP_EVENTS.map((e) => ({ id: e.id, name: e.name, remain: Math.max(0, opUntil(e.id, now) - now) })).filter((b) => b.remain > 0);
-  return { active: op.active, buffs, luck: opLuck(), fossil: opFossil(), gold: opGold(), remote: opRemoteActive(now), local: opLocalActive(now) };
+  return {
+    active: op.active, buffs, luck: opLuck(), fossil: opFossil(), gold: opGold(),
+    portal: opPortal(), giant: opGiant(), fast: opFast(), dino: opDinoActive(),
+    remote: opRemoteActive(now), local: opLocalActive(now),
+  };
 }
 // 지금 켜져 있는 내 이벤트를 state 패킷에 실을 형태로 { 이벤트id: 남은ms }
 function opEvPayload() {
@@ -2635,7 +2811,8 @@ function submitSampleCode(raw) {
 }
 function activateOperator() {
   op.active = true;
-  op.buffs = { luck: 0, fossil: 0, gold: 0, fever: 0 };
+  op.buffs = Object.fromEntries(OP_EVENTS.map((e) => [e.id, 0]));
+  if (mount) dismountDino(true);
   if (mode === 'fishing') exitFishing();
   if (riding) { riding.speed = 0; riding = null; ui.setVehicle('', 0); }
   if (rideAlong) { rideAlong = null; const sh = nearestShoreSpot(player.pos.x, player.pos.z); landAt(sh.x, sh.z, player.yaw); }
@@ -2661,7 +2838,7 @@ function deactivateOperator() {
   // 지형 위로 안전 착지 (물·용암·충돌체 위였다면 가까운 안전한 땅으로)
   const p = safeSpotNear(player.pos.x, player.pos.z, player.yaw);
   if (spotBlocked(p.x, p.z)) {
-    const fb = realmOf() === 'realm2' ? REALM2.spawn : realmOf() === 'realm3' ? REALM3.spawn : { x: SPAWN_X, z: SPAWN_Z, yaw: Math.PI };
+    const fb = realmOf() === 'realm4' ? REALM4.spawn : realmOf() === 'realm2' ? REALM2.spawn : realmOf() === 'realm3' ? REALM3.spawn : { x: SPAWN_X, z: SPAWN_Z, yaw: Math.PI };
     landAt(fb.x, fb.z, fb.yaw);
   } else {
     player.teleport(p.x, p.z, p.yaw);
@@ -2708,7 +2885,7 @@ function updateOperatorFlight(dt, mx, my) {
   const up = (opTouchUp || opSpaceHeld) ? 1 : 0, down = (keys.has('shift') || opTouchDown) ? 1 : 0;
   player.pos.y += (up - down) * vSpeed * dt;
   const realm = realmOf();
-  const half = realm === 'realm2' ? R2_HALF : realm === 'realm3' ? R3_HALF : WORLD_SIZE / 2;
+  const half = realm === 'realm2' ? R2_HALF : realm === 'realm3' ? R3_HALF : realm === 'realm4' ? R4_HALF : WORLD_SIZE / 2;
   const lim = half - 28;
   player.pos.x = Math.max(-lim, Math.min(lim, player.pos.x));
   player.pos.z = Math.max(-lim, Math.min(lim, player.pos.z));
@@ -2724,11 +2901,198 @@ function updateOperatorFlight(dt, mx, my) {
   save.pos = { x: +player.pos.x.toFixed(2), z: +player.pos.z.toFixed(2), yaw: +player.yaw.toFixed(3) };
 }
 
+/* ────────────────────────────── 공룡 탑승 (2m 이상만) ────────────────────────────── */
+const _dinoMetricsCache = new Map();
+// 공룡 모델의 등 높이·몸통 중심을 잡는다 (등에 앉을 자리 계산)
+function measureDinoBack(def) {
+  if (_dinoMetricsCache.has(def.id)) return _dinoMetricsCache.get(def.id);
+  const g = buildDino(def);
+  if (g.userData.update) g.userData.update(0, 0.2);
+  g.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(g);
+  const size = box.getSize(new THREE.Vector3());
+  const center = box.getCenter(new THREE.Vector3());
+  let backY = box.min.y + size.y * 0.62;
+  let best = -Infinity;
+  const v = new THREE.Vector3();
+  const xr = Math.max(0.2, size.x * 0.28), zr = Math.max(0.25, size.z * 0.16);
+  g.traverse((o) => {
+    if (!o.isMesh || !o.geometry || !o.geometry.attributes || !o.geometry.attributes.position) return;
+    const pa = o.geometry.attributes.position;
+    const step = Math.max(1, Math.floor(pa.count / 300));
+    for (let i = 0; i < pa.count; i += step) {
+      v.fromBufferAttribute(pa, i).applyMatrix4(o.matrixWorld);
+      if (Math.abs(v.x - center.x) <= xr && Math.abs(v.z - center.z) <= zr && v.y > best) best = v.y;
+    }
+  });
+  if (Number.isFinite(best) && best > box.min.y) backY = best;
+  const out = { backY, centerZ: center.z, len: size.z, height: size.y };
+  _dinoMetricsCache.set(def.id, out);
+  return out;
+}
+
+function mountBlockedAt(x, z) {
+  const realm = realmOf();
+  const lim = (realm === 'realm2' ? R2_HALF : realm === 'realm3' ? R3_HALF : realm === 'realm4' ? R4_HALF : WORLD_SIZE / 2) - 18;
+  if (Math.abs(x) > lim || Math.abs(z) > lim) return true;
+  const g = groundHeightAt(x, z);
+  if (!Number.isFinite(g) || g < -0.95) return true;
+  if (realm === 'realm2' && realm2IsLava(x, z)) return true;
+  for (const c of (world && world.colliders) || []) {
+    if (c.hw != null && c.hd != null) {
+      const dx = x - c.x, dz = z - c.z;
+      const co = Math.cos(c.rot || 0), si = Math.sin(c.rot || 0);
+      const lx = dx * co - dz * si, lz = dx * si + dz * co;
+      if (Math.abs(lx) < c.hw + 1.0 && Math.abs(lz) < c.hd + 1.0) return true;
+    } else if (Math.hypot(x - c.x, z - c.z) < (c.r || 1) + 1.0) return true;
+  }
+  return false;
+}
+
+function mountDino({ source = 'bag', index = 0 } = {}) {
+  if (op.active) { ui.toast('운영자 모드에서는 공룡을 탈 수 없어요', 'warn'); return false; }
+  const list = source === 'farm' ? ((save.dinoFarm && save.dinoFarm.dinos) || []) : save.bag;
+  const it = list[index];
+  const def = it && DINOSAUR_BY_ID[it.id];
+  if (!def) { ui.toast('탈 공룡을 찾지 못했어요', 'warn'); return false; }
+  if (!isDinoRideable(it.cm)) {
+    ui.toast(`🐾 ${def.name}(${(it.cm / 100).toFixed(1)}m)는 2m 미만이라 탈 수 없어요 — 2m 이상만 탑승 가능!`, 'warn');
+    return false;
+  }
+  if (mode === 'fishing') exitFishing();
+  if (riding) { riding.speed = 0; riding = null; ui.setVehicle('', 0); }
+  rideAlong = null;
+  if (mount) dismountDino(true);
+  if (hold && hold.holding) putAwayHeldFish();
+  const model = buildDino(def);
+  const sizeT = Math.max(0, Math.min(1, (it.cm - def.minCm) / Math.max(1, def.maxCm - def.minCm)));
+  const sc = (def.scale || 1) * 1.15 * (0.86 + sizeT * 0.28);
+  model.scale.setScalar(sc);
+  const mt = measureDinoBack(def);
+  const seatY = mt.backY * sc;
+  const seatZ = mt.centerZ * sc;
+  const g0 = groundHeightAt(player.pos.x, player.pos.z);
+  const startY = Number.isFinite(g0) ? g0 : 0;
+  model.position.set(player.pos.x, Math.max(startY, 0) + 0.02, player.pos.z);
+  model.rotation.y = player.yaw + Math.PI;
+  scene.add(model);
+  const sauropod = ['brachio', 'apato', 'diplo', 'argentino'].includes(def.dinoKind);
+  const speedBase = sauropod ? 6.2 : (def.requiredTrap >= 4 ? 7.6 : 5.8);
+  mount = {
+    def, cm: it.cm, source, index, model, scale: sc, seatY, seatZ,
+    x: player.pos.x, z: player.pos.z, yaw: model.rotation.y,
+    walk: speedBase, run: speedBase * 1.75,
+    radius: Math.max(1.3, Math.min(2.8, sc * 0.55)),
+    moving: 0, speedNow: 0,
+  };
+  mode = 'dino';
+  ui.setMode('dino');
+  ui.setVehicle(`${def.name} · ${(it.cm / 100).toFixed(1)}m`, 0);
+  ui.setRideBar(true, `${def.icon || '🦖'} ${def.name}(${(it.cm / 100).toFixed(1)}m) 탑승 중 — 조이스틱/WASD 이동 · 내려서 낚시`);
+  setViewMode('tp');
+  player.pos.set(mount.x, startY, mount.z);
+  player.vy = 0; player.onGround = true;
+  input.moveX = 0; input.moveY = 0;
+  sfx.upgrade(); vibrate([20, 40, 20]);
+  ui.toast(`🦖 ${def.name}(${(it.cm / 100).toFixed(1)}m) 등에 올랐어요! 조이스틱·WASD로 몰고 내리기 버튼으로 내려요`, 'good');
+  rememberPos();
+  return true;
+}
+
+function dismountDino(silent = false) {
+  if (!mount) return false;
+  const m = mount;
+  const realm = realmOf();
+  const ok = (x, z) => player.canStandAt(x, z, world.colliders) && groundHeightAt(x, z) > -1.05 && groundHeightAt(x, z) < 80 && !(realm === 'realm2' && realm2IsLava(x, z));
+  const cy = Math.cos(m.yaw), sy = Math.sin(m.yaw);
+  const cands = [
+    [m.x + cy * 2.8, m.z - sy * 2.8], [m.x - cy * 2.8, m.z + sy * 2.8],
+    [m.x - sy * 3.2, m.z - cy * 3.2], [m.x + sy * 3.2, m.z + cy * 3.2],
+  ];
+  let spot = null;
+  for (const [x, z] of cands) { if (ok(x, z)) { spot = { x, z }; break; } }
+  if (!spot) {
+    for (let r = 3.5; r <= 26 && !spot; r += 2) {
+      for (let k = 0; k < 16; k++) {
+        const a = (k / 16) * Math.PI * 2 + r * 0.2;
+        const x = m.x + Math.cos(a) * r, z = m.z + Math.sin(a) * r;
+        if (ok(x, z)) { spot = { x, z }; break; }
+      }
+    }
+  }
+  if (!spot) spot = { x: m.x, z: m.z };
+  if (avatar && avatar.parent === m.model) scene.add(avatar);
+  scene.remove(m.model);
+  mount = null;
+  mode = 'foot';
+  ui.setMode('foot');
+  ui.setRideBar(false);
+  ui.setVehicle('', 0);
+  player.teleport(spot.x, spot.z, player.yaw);
+  input.moveX = 0; input.moveY = 0;
+  rememberPos(); saveNow();
+  if (!silent) {
+    ui.toast(`🦖 ${m.def.name}에서 내렸어요`, 'good');
+    sfx.click();
+  }
+  return true;
+}
+
+function updateMount(dt, mx, my, t) {
+  if (!mount) return;
+  const m = mount;
+  const run = keys.has('shift') || Math.hypot(mx, my) > 0.92;
+  const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
+  const rx = Math.cos(player.yaw), rz = -Math.sin(player.yaw);
+  let dx = fx * my + rx * mx, dz = fz * my + rz * mx;
+  const len = Math.hypot(dx, dz);
+  if (len > 0.08) {
+    dx /= len; dz /= len;
+    const targetYaw = Math.atan2(dx, dz);
+    const diff = ((targetYaw - m.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+    m.yaw += diff * Math.min(1, dt * 7);
+    const sp = (run ? m.run : m.walk) * Math.min(1, len);
+    const nx = m.x + dx * sp * dt, nz = m.z + dz * sp * dt;
+    if (!mountBlockedAt(nx, m.z)) m.x = nx;
+    if (!mountBlockedAt(m.x, nz)) m.z = nz;
+    m.speedNow = sp;
+    m.moving = 1;
+  } else {
+    m.speedNow = 0;
+    m.moving = 0;
+  }
+  const g = groundHeightAt(m.x, m.z);
+  const gy = Number.isFinite(g) ? g : 0;
+  const bob = m.moving ? Math.abs(Math.sin(t * (run ? 7.6 : 4.8))) * 0.07 : 0;
+  m.model.position.set(m.x, gy + 0.02 + bob, m.z);
+  m.model.rotation.y = m.yaw;
+  if (m.model.userData.update) m.model.userData.update(t, m.moving ? (run ? 1.6 : 1.0) : 0.32);
+  player.pos.set(m.x, gy, m.z);
+  player.vy = 0; player.onGround = true;
+  player.camY = m.model.position.y + m.seatY + 1.15;
+  // 3인칭 추적 카메라 — 공룡 등 위의 기수를 뒤에서 내려다본다
+  const dist = Math.max(6.5, Math.min(13, m.scale * 3.4));
+  const pitch = Math.max(-0.5, Math.min(0.8, player.pitch));
+  const tx = m.x, ty = m.model.position.y + m.seatY + 0.6, tz = m.z;
+  const back = Math.cos(pitch) * dist;
+  const cx = tx + Math.sin(player.yaw) * back, cz = tz + Math.cos(player.yaw) * back;
+  let cy = ty + 1.5 - Math.sin(pitch) * dist * 0.85;
+  const cg = groundHeightAt(cx, cz);
+  const minCy = (Number.isFinite(cg) ? Math.max(cg, -1.2) : 0) + 0.8;
+  if (cy < minCy) cy = minCy;
+  camera.position.set(cx, cy, cz);
+  camera.lookAt(tx, ty, tz);
+  ui.setVehicle(`${m.def.name} · ${(m.cm / 100).toFixed(1)}m`, m.speedNow * 3.6);
+  save.pos = { x: +m.x.toFixed(2), z: +m.z.toFixed(2), yaw: +player.yaw.toFixed(3) };
+}
+
 /* ────────────────────────────── 3세계 공룡 · 덫 · 용암 피해 ────────────────────────────── */
 function pickWildDino(pool = DINOSAURS) {
-  const total = pool.reduce((a, d) => a + (d.spawnWeight || 1), 0);
+  const boost = opDinoActive();
+  const weightOf = (d) => (d.spawnWeight || 1) * (boost ? (d.requiredTrap >= 4 ? 3.2 : d.requiredTrap === 3 ? 2.6 : d.requiredTrap === 2 ? 1.5 : 1) : 1);
+  const total = pool.reduce((a, d) => a + weightOf(d), 0);
   let roll = Math.random() * total;
-  for (const d of pool) { roll -= (d.spawnWeight || 1); if (roll <= 0) return d; }
+  for (const d of pool) { roll -= weightOf(d); if (roll <= 0) return d; }
   return pool[0];
 }
 function spawnOneDino({ pool = DINOSAURS, minRad = R3_WILD_SPAWN_MIN, maxRad = R3_WILD_SPAWN_MAX } = {}) {
@@ -2814,7 +3178,9 @@ function placeTrap() {
 }
 function handleTrapTrigger(d, tr) {
   if (!world || !world.realm3) return null;
-  const res = resolveDinoTrap(save, d.def.id, tr.def.tier, Math.random, nowMs());
+  // 🦖 공룡 대이동 이벤트 동안에는 덫 등급이 한 단계 높게 판정돼 희귀 공룡도 잡힌다
+  const tier = opDinoActive() ? Math.min(4, tr.def.tier + 1) : tr.def.tier;
+  const res = resolveDinoTrap(save, d.def.id, tier, Math.random, nowMs());
   world.realm3.removeTrap(tr.id);
   world.realm3.removeDino(d.id);
   if (res.ok) {
@@ -2956,11 +3322,15 @@ if (typeof window !== 'undefined') {
     get rideAlong() { return rideAlong; },
     get riding() { return riding; },
     get near() { return near; },
+    get mount() { return mount; },
+    mountDino,
+    dismountDino,
+    get rideableDinos() { return rideableDinos(save); },
     boardDeck,
     leaveDeck,
     get car() { return car; },
     boats,
-    teleport(x, z, yaw = 0) { if (mode === 'fishing') exitFishing(); if (riding) riding = null; rideAlong = null; mode = 'foot'; ui.setMode('foot'); player.teleport(x, z, yaw); rememberPos(); },
+    teleport(x, z, yaw = 0) { if (mount) dismountDino(true); if (mode === 'fishing') exitFishing(); if (riding) riding = null; rideAlong = null; mode = 'foot'; ui.setMode('foot'); player.teleport(x, z, yaw); rememberPos(); },
     setGold(n) { save.gold = Math.max(0, Math.floor(n)); ui.setGold(save.gold); saveNow(); },
     openShop(id) { openShop(id); },
     openDinoFarm,

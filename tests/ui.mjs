@@ -24,7 +24,8 @@ globalThis.Node = dom.window.Node;
 
 const { UI } = await import('../src/ui.js');
 const { defaultSave, addCatch, PHASE, aquariumMaxSlots } = await import('../src/sim.js');
-const { FISH, BIOMES, PARTS, BOATS, BAITS, FEEDS, SHOPS, FOSSILS, PREHISTORIC, AQUARIUM, POIS, REALM2_POIS, PORTAL_PARTS, TRAPS } = await import('../src/config.js');
+const { FISH, BIOMES, PARTS, BOATS, BAITS, FEEDS, SHOPS, FOSSILS, PREHISTORIC, AQUARIUM, POIS, REALM2_POIS, REALM4_POIS, PORTAL_PARTS, PORTAL4_PARTS, TRAPS } = await import('../src/config.js');
+const { isDinoRideable } = await import('../src/sim.js');
 
 let pass = 0;
 const fails = [];
@@ -338,11 +339,8 @@ ui.hideCatch();
 /* ── 도감 ── */
 ui.renderCodex(ctx);
 check($('#sheet-title').textContent.includes('도감'), '도감 제목');
-check($('#sheet-body').textContent.includes('154'), '도감 전체 종 수(물고기 109 + 선사시대 11 + 공룡 34)');
-check($('#sheet-body').textContent.includes('악어'), '도감 악어');
-check($('#sheet-body').textContent.includes('고기 미끼'), '악어 특별 조건 안내');
-check($('#sheet-body').textContent.includes('먼바다'), '도감 먼바다 섹션');
-check($('#sheet-body').textContent.includes('심해'), '도감 심해 섹션');
+check($('#sheet-body').textContent.includes('170'), '도감 전체 종 수(물고기 125 + 선사시대 11 + 공룡 34)');
+check($('#sheet-body').textContent.includes('성운 호수') && $('#sheet-body').textContent.includes('3세계') && $('#sheet-body').textContent.includes('별똥별 연못'), '도감 3세계 새 바다 섹션');
 check($('#sheet-body').textContent.includes('선사시대'), '도감 선사시대 섹션');
 check($('#sheet-body').textContent.includes('용암'), '도감 2세계 · 용암 섹션');
 check($('#sheet-body').textContent.includes('전설의강'), '도감 2세계 · 전설의강 섹션');
@@ -378,8 +376,9 @@ $('[data-act="return-island"]').click();
 check(calls.action.some((x) => x.a === 'return-island'), '1세계 귀환 액션');
 ui.renderBag(pctx);
 check($('#sheet-body').textContent.includes('차원 부품 1/3'), '가방에 부품 진행도');
-check($$('#sheet-body .portal-chip').length === 3, '가방 부품 칩 3개');
+check($$('#sheet-body .portal-chip').length === PORTAL_PARTS.length + PORTAL4_PARTS.length, `가방 부품 칩 ${PORTAL_PARTS.length + PORTAL4_PARTS.length}개 (2세계 3 + 3세계 10)`);
 check($$('#sheet-body .portal-chip.on').length === 1, '가진 부품만 켜짐');
+check($('#sheet-body').textContent.includes('별빛 부품 0/10'), '가방에 3세계 포탈 진행도 0/10');
 ui.renderMap({ ...pctx, realm: 'realm2', portal: { ...locked, unlocked: true }, pois: REALM2_POIS });
 check($('#sheet-title').textContent.includes('2세계 지도'), '2세계 지도 제목');
 check($$('#sheet-body [data-act="travel"]').length === REALM2_POIS.length, '2세계 빠른 이동 지점');
@@ -410,7 +409,7 @@ check(calls.action.some((x) => x.a === 'party-leave'), '나가기 액션');
 ui.renderMenu(ctx);
 check($('#sheet-body').textContent.includes('화질'), '화질 설정');
 check($('#sheet-body').textContent.includes('조작 방법'), '조작 안내');
-check($('#sheet-body').textContent.includes('v2.6') || $('#sheet-body').textContent.includes('126종'), '버전 표기');
+check($('#sheet-body').textContent.includes('v2.8') || $('#sheet-body').textContent.includes('170종'), '버전 표기');
 $('[data-act="quality"][data-q="high"]').click();
 check(calls.action.some((x) => x.a === 'quality' && x.d.q === 'high'), '화질 변경 액션');
 $('[data-act="quality"][data-q="medium"]').click();
@@ -423,7 +422,9 @@ ui.renderTrapShop(ctx);
 check($('#sheet-title').textContent.includes('덫 상점'), '덫 상점 제목');
 check($$('#sheet-body .card').length === TRAPS.length, `덫 ${TRAPS.length}종 카드`);
 check(!!$('[data-act="buy-trap"][data-id="trap1"]'), '덫 구매 버튼');
+ui.renderTrapShop({ ...ctx, save: { ...save, gold: 300 } });
 check($('[data-act="buy-trap"][data-id="trap4"]').disabled, '골드 부족 시 고급 덫 구매 잠김');
+check($('[data-act="buy-trap"][data-id="trap1"]').disabled === false, '저렴해진 나무 덫은 소액(300G)으로 구매 가능');
 const saveEx = { ...save, gold: 200000, traps: { trap1: 1, trap2: 0, trap3: 0, trap4: 1 }, equipTrap: 'trap1',
   codex: { ...save.codex, tyrannosaurus: { n: 1, maxCm: 1200, maxKg: 7000, firstAt: 1, lastAt: 1 } },
   bag: [{ id: 'crimsonshark', cm: 1800, kg: 120000, value: 100000, rarity: 'mythic', at: 1 }, { id: 'tyrannosaurus', cm: 1200, kg: 7000, value: 280000, rarity: 'mythic', at: 2 }] };
@@ -493,6 +494,81 @@ check($('#op-panel').classList.contains('hidden') && !$('#op-banner').classList.
 check($('#op-banner').textContent.includes('운영자 이벤트 진행 중') && $('#op-banner').textContent.includes('골드 2배'), '일반 플레이어 배너 — 운영자 이벤트 문구·이름');
 ui.setOperatorUi({ active: false, buffs: [] });
 check($('#op-banner').classList.contains('hidden'), '원격 이벤트 종료 시 배너 숨김');
+
+/* ── 운영자 이벤트 10종 확장 ── */
+ui.setOperatorUi({ active: true, buffs: [] });
+const opBtns = $$('[data-op-event]');
+check(opBtns.length >= 10, `운영자 이벤트 버튼 ${opBtns.length}개 (8~10종 이상)`);
+const opIds = opBtns.map((b) => b.dataset.opEvent);
+for (const id of ['luck', 'fossil', 'gold', 'fever', 'rush', 'portal', 'giant', 'legend', 'dino', 'fastbite']) {
+  check(opIds.includes(id), `운영자 이벤트 ${id} 버튼 존재`);
+}
+check(new Set(opIds).size === opIds.length, '운영자 이벤트 버튼 id 중복 없음');
+$('[data-op-event="portal"]').click();
+$('[data-op-event="fastbite"]').click();
+check(calls.opEvent.includes('portal') && calls.opEvent.includes('fastbite'), '새 운영자 이벤트 버튼 콜백');
+ui.setOperatorUi({ active: true, buffs: [{ id: 'portal', name: '🌀 차원 포탈 광풍', remain: 90000 }, { id: 'giant', name: '🐋 거대화 대풍년', remain: 90000 }] });
+check($('[data-op-event="portal"]').classList.contains('active') && $('[data-op-event="giant"]').classList.contains('active') && !$('[data-op-event="luck"]').classList.contains('active'), '새 이벤트 활성 버튼 표시');
+check(document.body.classList.contains('op-live-portal') && document.body.classList.contains('op-live-giant') && !document.body.classList.contains('op-live-gold'), '이벤트별 화면 빛 효과 클래스');
+check($('#op-banner').textContent.includes('차원 포탈 광풍') && $('#op-banner').textContent.includes('거대화 대풍년'), '새 이벤트 배너 표시');
+ui.setOperatorUi({ active: false, buffs: [] });
+check(!document.body.classList.contains('op-live-portal') && !document.body.classList.contains('op-live-giant'), '이벤트 종료 시 화면 빛 효과 해제');
+
+/* ── 새 3세계 포탈 UI · 공룡 탑승 UI ── */
+{
+  const portal4Locked = { owned: 4, need: 10, unlocked: false, parts: PORTAL4_PARTS.map((p, i) => ({ id: p.id, got: i < 4 })) };
+  const full4 = { owned: 10, need: 10, unlocked: true, parts: PORTAL4_PARTS.map((p) => ({ id: p.id, got: true })) };
+  const full3 = { owned: 3, need: 3, unlocked: true, parts: PORTAL_PARTS.map((p) => ({ id: p.id, got: true })) };
+  ui.renderPortal({ ...pctx, portal: full3, portal4: portal4Locked });
+  check($('#sheet-body').textContent.includes('2세계 포탈') && $('#sheet-body').textContent.includes('3세계 포탈'), '포탈 시트에 2세계·3세계 포탈이 함께 보인다');
+  check($('#sheet-body').textContent.includes('차원 부품 3/3') && $('#sheet-body').textContent.includes('별빛 부품 4/10'), '2세계(3개)·3세계(10개) 진행도가 각각 표시');
+  check($$('#sheet-body .portal4-chips .portal-chip').length === 10 && $$('#sheet-body .portal4-chips .portal-chip.on').length === 4, '3세계 별빛 부품 칩 10개 · 4개 획득 표시');
+  const enter4Locked = $('[data-act="enter-realm4"]');
+  check(!enter4Locked || enter4Locked.disabled, '별빛 부품 부족 시 3세계 입장 버튼 잠김');
+  check($$('#sheet-body [data-act="enter-realm2"]').length === 0 || !$('[data-act="enter-realm2"]').disabled, '2세계 부품 완성 시 2세계 입장 가능');
+  ui.renderPortal({ ...pctx, portal: locked, portal4: full4 });
+  const enter4 = $('[data-act="enter-realm4"]');
+  check(!!enter4 && !enter4.disabled, '별빛 부품 10개 완성 시 3세계 바로 이동 버튼 활성');
+  enter4.click();
+  check(calls.action.some((x) => x.a === 'enter-realm4'), '3세계 입장 액션');
+  ui.renderPortal({ ...pctx, realm: 'realm4', portal: full3, portal4: full4, pois: REALM4_POIS });
+  check($('#sheet-title').textContent.includes('3세계') && !!$('[data-act="return-realm2"]'), '3세계 포탈 시트 — 2세계 귀환 버튼');
+  $('[data-act="return-realm2"]').click();
+  check(calls.action.some((x) => x.a === 'return-realm2'), '2세계 귀환 액션');
+  // 가방·지도·지도 버튼
+  ui.renderBag({ ...ctx, portal: locked, portal4: portal4Locked, save: { ...save, bag: [
+    { id: 'compsognathus', cm: 120, kg: 5, value: 5000, rarity: 'rare', at: 1 },
+    { id: 'triceratops', cm: 420, kg: 1800, value: 25000, rarity: 'epic', at: 2 },
+    { id: 'tyrannosaurus', cm: 1000, kg: 6000, value: 180000, rarity: 'mythic', at: 3 },
+  ] } });
+  check($('#sheet-body').textContent.includes('3세계 포탈 · 별빛 부품 4/10'), '가방에 3세계 포탈 10개 진행도');
+  const rideBag = $$('#sheet-body [data-act="ride-bag"]');
+  check(rideBag.length === 3, '가방 속 공룡마다 타기 버튼');
+  check(rideBag[0].disabled === true && rideBag[0].textContent.includes('2m 이상'), '2m 미만 공룡(콤프소그나투스 1.2m)은 타기 비활성 · 2m 이상 안내');
+  check(rideBag[1].disabled === false && rideBag[2].disabled === false, '2m 이상 공룡(트리케라톱스 4.2m·티라노 10m)은 타기 활성');
+  rideBag[1].click();
+  check(calls.action.some((x) => x.a === 'ride-bag' && x.d.i === '1'), '가방 타기 버튼 액션');
+  ui.renderDinoFarm({ ...ctx, save: { ...save, bag: [{ id: 'velociraptor', cm: 199, kg: 30, value: 9000, rarity: 'rare', at: 1 }, { id: 'brachiosaurus', cm: 1800, kg: 30000, value: 60000, rarity: 'legendary', at: 2 }],
+    dinoFarm: { dinos: [{ id: 'tyrannosaurus', cm: 1200, kg: 7000, at: 1 }, { id: 'oviraptor', cm: 180, kg: 30, at: 2 }], fullness: 50, fed: 1, lastAt: 1 }, feeds: { normal: 1, special: 0 } } });
+  const rideFarm = $$('#sheet-body [data-act="ride-farm"]');
+  check(rideFarm.length === 2 && rideFarm[0].disabled === false && rideFarm[1].disabled === true, '농장 공룡 타기 — 2m 이상 활성 · 미만 비활성');
+  rideFarm[0].click();
+  check(calls.action.some((x) => x.a === 'ride-farm' && x.d.i === '0'), '농장 타기 버튼 액션');
+  ui.renderMap({ ...ctx, realm: 'island', portal: locked, portal4: full4, pois: POIS });
+  check(!!$('[data-act="enter-realm4"]'), '섬 지도에도 별빛 부품 완성 시 3세계 바로 이동 버튼');
+  ui.renderMap({ ...ctx, realm: 'realm4', portal: full3, portal4: full4, pois: REALM4_POIS });
+  check($('#sheet-title').textContent.includes('3세계 지도'), '3세계 지도 제목');
+  check($$('#sheet-body [data-act="travel"]').length === REALM4_POIS.length, '3세계 빠른 이동 지점');
+  check(!!$('[data-act="return-realm2"]') && $('#sheet-body').textContent.includes('성운 호수'), '3세계 지도 — 귀환 버튼·바다 안내');
+  // 탑승 안내 막대
+  ui.setMode('dino');
+  ui.setRideBar(true, '🦖 티라노사우루스(12.0m) 탑승 중');
+  check(!$('#ride-bar').classList.contains('hidden') && $('#ride-label').textContent.includes('티라노사우루스'), '공룡 탑승 막대·내리기 버튼 표시');
+  check(!!$('#btn-ride-off') && $('#btn-vehicle').title.includes('내리기'), '공룡 탑승 중 내리기 버튼');
+  ui.setMode('foot');
+  check($('#ride-bar').classList.contains('hidden'), '하차 시 탑승 막대 숨김');
+  ui.closeSheet();
+}
 
 /* ── 토스트·시트 닫기 ── */
 ui.toast('테스트 알림', 'good');

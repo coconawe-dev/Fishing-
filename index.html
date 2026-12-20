@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a1826" />
 <meta name="description" content="넓은 3D 섬을 1인칭으로 걸어 다니고 차와 보트를 몰며, 강·호수·늪·산호초·심해에서 48종의 물고기를 낚는 오픈월드 낚시 게임. 친구와 같이하기." />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8F%9D%EF%B8%8F%3C/text%3E%3C/svg%3E" />
-<link rel="stylesheet" href="./styles.css?v=26" />
+<link rel="stylesheet" href="./styles.css?v=27" />
 </head>
 <body>
 <div id="app" class="mode-foot">
@@ -134,6 +134,12 @@
     <button id="btn-hold-put" class="btn primary">넣기</button>
   </div>
 
+  <!-- 공룡 탑승 중 -->
+  <div id="ride-bar" class="hidden">
+    <span id="ride-label">🦖 공룡을 타고 있어요</span>
+    <button id="btn-ride-off" class="btn primary">내리기</button>
+  </div>
+
   <!-- 포획 카드 -->
   <div id="catch-modal" class="modal hidden">
     <div class="catch-card" id="catch-card">
@@ -194,12 +200,18 @@
       <button class="op-ev" data-op-event="fossil">🦴 화석 확률 UP</button>
       <button class="op-ev" data-op-event="gold">💰 골드 2배 이벤트</button>
       <button class="op-ev" data-op-event="fever">⛈️ 폭풍/황금 물고기 피버</button>
+      <button class="op-ev" data-op-event="rush">⛏️ 화석 발굴 러시</button>
+      <button class="op-ev" data-op-event="portal">🌀 차원 포탈 광풍</button>
+      <button class="op-ev" data-op-event="giant">🐋 거대화 대풍년</button>
+      <button class="op-ev" data-op-event="legend">🐉 전설 출몰</button>
+      <button class="op-ev" data-op-event="dino">🦖 공룡 대이동</button>
+      <button class="op-ev" data-op-event="fastbite">⚡ 초고속 입질</button>
     </div>
     <div class="op-tip">다시 돌아가려면 설정에서 '샘플보기'를 다시 클릭하세요<br>운영자 모드 동안은 낚시를 할 수 없어요</div>
   </div>
 
   <div id="toast" class="toast"></div>
 </div>
-<script type="module" src="./src/main.js?v=26"></script>
+<script type="module" src="./src/main.js?v=27"></script>
 </body>
 </html>

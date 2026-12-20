@@ -4,7 +4,7 @@ import fs from 'node:fs';
 
 const OUT = `/workspace/render-local/live${Date.now()}`;
 fs.mkdirSync(OUT, { recursive: true });
-const URL = 'https://coconawe-dev.github.io/Fishing-/?v=26';
+const URL = 'https://coconawe-dev.github.io/Fishing-/?v=27';
 const b = await chromium.launch({ args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-dev-shm-usage'] });
 const p = await b.newPage({ viewport: { width: 1100, height: 720 } });
 const errs = [];
@@ -87,6 +87,42 @@ const r3 = await p.evaluate(async () => {
 });
 console.log('[realm3]', JSON.stringify(r3));
 check(r3.half >= 660 && r3.edge >= 560 && r3.fence >= 40 && r3.capacity === 34 && r3.lakeH > -1.15 && r3.pois >= 5, `3세계 선사시대 2.4배 확장 · 공룡 농장 ${r3.capacity}마리 · 울타리 ${r3.fence}m`);
+
+// 새 3세계(천공의 성운) · 포탈 부품 10종 · 낮은 드롭률 · 공룡 탑승 2m 규칙이 라이브에 반영됐는지
+const r4 = await p.evaluate(async () => {
+  const R = await import(new URL('src/realm4.js', location.href).href);
+  const C = await import(new URL('src/config.js', location.href).href);
+  const S = await import(new URL('src/sim.js', location.href).href);
+  const fish = C.FISH.filter((f) => C.REALM4_BIOME_IDS.includes(f.biome));
+  const s = S.defaultSave();
+  s.portal4.dry = 0;
+  return {
+    biomes: C.REALM4_BIOME_IDS.join(','), fish: fish.length, mythic: fish.filter((f) => f.rarity === 'mythic').length,
+    maxCm: Math.max(...fish.map((f) => f.maxCm)),
+    bNebula: R.realm4BiomeAt(R.R4_NEBULA.x, R.R4_NEBULA.z), bStar: R.realm4BiomeAt(R.R4_STARFALL.x, R.R4_STARFALL.z),
+    bReef: R.realm4BiomeAt(R.R4_SKYREEF.x, R.R4_SKYREEF.z), bAurora: R.realm4BiomeAt(R.R4_AURORA[3][0], R.R4_AURORA[3][1]),
+    spawnH: +R.realm4HeightAt(C.REALM4.spawn.x, C.REALM4.spawn.z).toFixed(2),
+    parts: C.PORTAL4_PARTS.length, need: C.PORTAL4_NEED, dropBase: C.PORTAL4_DROP.base, dropMax: C.PORTAL4_DROP.max,
+    portalInR2: !!C.REALM2.realm4Portal && C.REALM4_POIS.length,
+    portalRoll2pct: S.rollPortal4Part(s, () => 0.02, 'island'),
+    trapCosts: C.TRAPS.map((t) => t.cost),
+    rideMin: S.DINO_RIDE_MIN_CM, ride200: S.isDinoRideable(200), ride199: S.isDinoRideable(199), comp: S.dinoRideable(C.DINOSAUR_BY_ID.compsognathus, 140),
+  };
+});
+console.log('[realm4]', JSON.stringify(r4));
+check(r4.biomes === 'nebula,aurora,skyreef,starfall' && r4.fish === 16 && r4.mythic === 4 && r4.maxCm >= 5000, `새 3세계 바이옴 4 · 어종 16종(신화 4 · 최대 ${r4.maxCm}cm) 라이브 반영`);
+check(r4.bNebula === 'nebula' && r4.bStar === 'starfall' && r4.bReef === 'skyreef' && r4.bAurora === 'aurora' && r4.spawnH > -1, '3세계 지형·바이옴 4곳·스폰 라이브 반영');
+check(r4.parts === 10 && r4.need === 10 && r4.dropBase <= 0.015 && r4.dropBase >= 0.01 && r4.dropMax <= 0.03 && r4.portalRoll2pct === null, `3세계 포탈 부품 10종 · 낮은 확률 (${(r4.dropBase * 100).toFixed(1)}% ~ ${(r4.dropMax * 100).toFixed(1)}%) 라이브 반영`);
+check(r4.portalInR2 && r4.pois >= 6, '2세계 3세계 포탈 · 3세계 빠른 이동 라이브 반영');
+check(r4.trapCosts.join(',') === '280,1400,6000,24000', `덫 가격 인하 라이브 반영 (${r4.trapCosts.join('/')}G)`);
+check(r4.rideMin === 200 && r4.ride200 === true && r4.ride199 === false && r4.comp === false, '공룡 탑승 2m 이상 규칙 라이브 반영');
+const opLive = await p.evaluate(() => ({
+  events: document.querySelectorAll('[data-op-event]').length,
+  rideBtn: !!document.getElementById('btn-ride-off'),
+  seed: !!window.fishing && !!window.fishing.mountDino,
+}));
+console.log('[opLive]', JSON.stringify(opLive));
+check(opLive.events >= 10 && opLive.rideBtn && opLive.seed, '운영자 이벤트 10종 · 공룡 내리기 버튼 라이브 반영');
 
 // 공룡 6종 모델 생성 확인
 const dinos = await p.evaluate(async () => {

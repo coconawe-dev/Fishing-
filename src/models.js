@@ -3739,16 +3739,19 @@ export function buildFossil(def, { scale = 1 } = {}) {
 }
 
 /* ────────────────────────────── 물고기 크기 ────────────────────────────── */
+const REALM4_FISH_BIOMES = ['nebula', 'aurora', 'skyreef', 'starfall'];
 export function fishDisplayScale(cm, def) {
-  const base = Math.min(6.5, Math.max(0.45, (cm / 100) * 2.4));
-  const cap = def.rarity === 'mythic' ? 9 : def.rarity === 'legendary' ? 7 : 5.5;
+  const big = !!(def && REALM4_FISH_BIOMES.includes(def.biome));   // 새 3세계 물고기는 한 체급 더 크게 보인다
+  const base = Math.min(big ? 8.4 : 6.5, Math.max(0.45, (cm / 100) * 2.4 * (big ? 1.3 : 1)));
+  const cap = (def.rarity === 'mythic' ? 9 : def.rarity === 'legendary' ? 7 : 5.5) * (big ? 1.3 : 1);
   return Math.min(cap, base);
 }
 
 export function fishShowcaseScale(def, cm) {
   const rar = { common: 1.0, rare: 1.08, epic: 1.2, legendary: 1.38, mythic: 1.6 }[def.rarity] || 1;
   const t = Math.max(0, Math.min(1, cm / Math.max(1, def.maxCm)));
-  return (1.65 + t * 1.25) * rar;
+  const big = REALM4_FISH_BIOMES.includes(def.biome) ? 1.22 : 1;
+  return (1.65 + t * 1.25) * rar * big;
 }
 
 /* ────────────────────────────── 하늘 ────────────────────────────── */

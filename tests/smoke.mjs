@@ -17,6 +17,8 @@ import {
   equippedParts, rodCapacity, canHandle, rarityWeights, catchValue, fightDifficulty,
   biomeOf, formatGold,
   PORTAL_PARTS, PORTAL_PART_BY_ID, PORTAL_NEED, PORTAL_DROP, REALM2, REALM2_POIS, REALM3, REALM3_POIS, REALM3_SHOPS, SPECIAL_CHANCE,
+  REALM3_BIOME_IDS, REALM4_BIOME_IDS, REALM4, REALM4_POIS, REALM4_SHOPS, SHOP4_BY_ID,
+  PORTAL4_PARTS, PORTAL4_PART_BY_ID, PORTAL4_NEED, PORTAL4_DROP,
   DINOSAURS, DINOSAUR_BY_ID, dinosaurOf, TRAPS, TRAP_BY_ID, trapOf, DINO_FARM, isFlyerDino, REALM2_BIOME_IDS as R2_BIOME_LIST, ISLAND_FARM,
 } from '../src/config.js';
 import {
@@ -31,6 +33,8 @@ import {
   buyPrehistoric, ownsPrehistoric, addToPrehistoricTank, removeFromPrehistoricTank,
   prehistoricTankRate, updatePrehistoricTank, collectPrehistoricTank, feedPrehistoricTank,
   portalProgress, portalUnlocked, portalPartCount, portalOwnedCount, rollPortalPart, addPortalPart, travelToRealm,
+  portal4Progress, portal4Unlocked, portal4PartCount, portal4OwnedCount, rollPortal4Part, addPortal4Part,
+  DINO_RIDE_MIN_CM, isDinoRideable, dinoRideable, rideableDinos,
   buyTrap, equipTrap, consumeTrap, trapCount, resolveDinoTrap, addDinoToFarm, removeDinoFromFarm, feedDinoFarm, updateDinoFarm, dinoFarmFull,
 } from '../src/sim.js';
 import { buildFish, buildFossil, fishDisplayScale, buildDino, buildHeldCreature, isDinoDef } from '../src/models.js';
@@ -47,6 +51,7 @@ import {
 } from '../src/world.js';
 import { realm2HeightAt, realm2BiomeAt, realm2PlaceNameAt, realm2LandTint, R2_LAVA, R2_BLOOD, R2_CHERRY, R2_CRYSTAL, R2_WATERFALL, realm2IsLava } from '../src/realm2.js';
 import { realm3HeightAt, realm3BiomeAt, realm3PlaceNameAt, realm3LandTint, realm3CanSpawnAt, realm3CampDist, R3_LAKE, R3_CANYON, R3_CANYON_W, R3_HALF, R3_EDGE, R3_FENCE_R, R3_CAMP_R, R3_CAMP_H, R3_WILD_MAX, R3_WILD_MIN_GAP, R3_WILD_SPAWN_MIN, R3_WILD_SPAWN_MAX, R3_WILD_DESPAWN, R3_WILD_DINO_CULL } from '../src/realm3.js';
+import { realm4HeightAt, realm4BiomeAt, realm4PlaceNameAt, realm4LandTint, realm4CampDist, realm4PortalDist, realm4NebulaDist, realm4StarfallDist, realm4SkyreefDist, realm4AuroraDist, R4_HALF, R4_EDGE, R4_CAMP_R, R4_CAMP_H, R4_NEBULA, R4_STARFALL, R4_SKYREEF, R4_AURORA, R4_NEBULA_VIS, R4_STARFALL_VIS, R4_SKYREEF_VIS } from '../src/realm4.js';
 import { Net, MemoryHub, normalizeRoomCode, isValidRoomCode, makeRoomCode } from '../src/net.js';
 import { Player } from '../src/player.js';
 import { Vehicle } from '../src/vehicles.js';
@@ -67,7 +72,7 @@ for (const f of srcFiles) {
 check(srcFiles.length >= 10, `src 모듈 10개 이상 (현재 ${srcFiles.length})`);
 
 /* ────────────────── 2. 바이옴 ────────────────── */
-check(BIOME_IDS.length === 14, `바이옴 14개 (현재 ${BIOME_IDS.length})`);
+check(BIOME_IDS.length === 18, `바이옴 18개 (현재 ${BIOME_IDS.length})`);
 for (const id of ['lake', 'river', 'swamp', 'coral', 'offshore', 'deep']) check(!!BIOMES[id], `바이옴 ${id} 존재`);
 check(ISLAND_BIOME_IDS.length === 6, `1세계 바이옴 6개 (${ISLAND_BIOME_IDS.length})`);
 check(REALM2_BIOME_IDS.join(',') === 'magma,blood,legendriver,cherry,crystal,waterfall', `2세계 바이옴 6개 (${REALM2_BIOME_IDS.join(',')})`);
@@ -76,8 +81,14 @@ for (const id of ['magma', 'blood', 'legendriver', 'cherry', 'crystal', 'waterfa
   check(!ISLAND_BIOME_IDS.includes(id), `${id}는 1세계 바이옴이 아니다`);
 }
 for (const id of ['primordial', 'canyon']) {
-  check(!!BIOMES[id] && BIOMES[id].realm === 'realm3', `3세계 바이옴 ${id}`);
+  check(!!BIOMES[id] && BIOMES[id].realm === 'realm3', `선사시대 바이옴 ${id}`);
   check(!ISLAND_BIOME_IDS.includes(id) && !REALM2_BIOME_IDS.includes(id), `${id}는 1·2세계 바이옴이 아니다`);
+}
+check(REALM4_BIOME_IDS.join(',') === 'nebula,aurora,skyreef,starfall', `새 3세계 바이옴 4개 (${REALM4_BIOME_IDS.join(',')})`);
+for (const id of ['nebula', 'aurora', 'skyreef', 'starfall']) {
+  check(!!BIOMES[id] && BIOMES[id].realm === 'realm4', `새 3세계 바이옴 ${id}`);
+  check(!ISLAND_BIOME_IDS.includes(id) && !REALM2_BIOME_IDS.includes(id) && !REALM3_BIOME_IDS.includes(id), `${id}는 1·2세계·선사시대 바이옴이 아니다`);
+  check(BIOMES[id].realm !== 'realm3', `${id}는 선사시대(realm3)가 아닌 별도 세계`);
 }
 for (const b of Object.values(BIOMES)) {
   check(typeof b.name === 'string' && b.name.length > 1, `${b.id}: 이름`);
@@ -477,6 +488,176 @@ const r3roll = rollFish({ biome: 'primordial', baitId: 'golden', rng: mulberry32
 check(r3roll.def.biome === 'primordial', '3세계 끄기는 선사시대 어종');
 setActiveRealm('island');
 
+/* ── 새 3세계(천공의 성운) 어종·크기·지형·포탈 부품 10종 ── */
+const realm4Fish = FISH.filter((f) => REALM4_BIOME_IDS.includes(f.biome));
+check(realm4Fish.length === 16, `새 3세계 전용 어종 16종 (${realm4Fish.length})`);
+check(new Set(realm4Fish.map((f) => f.id)).size === 16 && new Set(realm4Fish.map((f) => f.name)).size === 16, '3세계 어종 id·이름 중복 없음');
+for (const b of REALM4_BIOME_IDS) check(fishOfBiome(b).length === 4, `${b} 어종 ${fishOfBiome(b).length}종 (4종 이상)`);
+check(realm4Fish.every((f) => f.rarity !== 'common' && f.price >= 5000), '3세계 어종은 희귀 이상 · 값진 어종');
+check(realm4Fish.filter((f) => f.rarity === 'mythic').length === 4, '3세계 신화어 4종 (바다마다 1종)');
+check(realm4Fish.filter((f) => f.rarity === 'mythic').every((f) => f.requires && f.requires.rodPower >= 0.48), '3세계 신화어는 상위 로드 파워 필요');
+const avgMaxCm = (arr) => arr.reduce((a, f) => a + f.maxCm, 0) / arr.length;
+const r12Fish = FISH.filter((f) => !BIOMES[f.biome].realm || BIOMES[f.biome].realm === 'realm2');
+check(avgMaxCm(realm4Fish) > avgMaxCm(r12Fish) * 1.35, `3세계 물고기가 1·2세계 일반 어종보다 크다 (평균 최대 ${avgMaxCm(realm4Fish).toFixed(0)}cm vs ${avgMaxCm(r12Fish).toFixed(0)}cm)`);
+check(realm4Fish.every((f) => f.maxKg >= 30), '3세계 어종은 묵직한 체급');
+for (const f of realm4Fish) {
+  const g = buildFish(f);
+  check(g.isObject3D && g.children.length >= 1 && typeof g.userData.update === 'function', `${f.id}: 3D 모델·유영`);
+}
+check(fishDisplayScale(300, fishOf('nebularay')) > fishDisplayScale(300, fishOf('gemray')) * 1.15, '3세계 물고기 3D 표시 크기가 2세계 같은 cm보다 크다');
+check(fishDisplayScale(2500, fishOf('cosmoswhale')) > fishDisplayScale(2500, fishOf('legenddragonfish')) * 1.1, '3세계 신화어 표시 크기 > 2세계 신화어');
+// 3세계 지형·바이옴
+setActiveRealm('realm4');
+check(getActiveRealm() === 'realm4' && defaultBiomeForRealm() === 'nebula', '3세계 세계 전환 · 기본 바이옴 성운');
+check(realm4HeightAt(REALM4.spawn.x, REALM4.spawn.z) > -1.15, '3세계 스폰은 걸을 수 있는 땅');
+check(realm4BiomeAt(R4_NEBULA.x, R4_NEBULA.z) === 'nebula', '3세계 성운 호수 바이옴');
+check(realm4BiomeAt(R4_STARFALL.x, R4_STARFALL.z) === 'starfall', '3세계 별똥별 연못 바이옴');
+check(realm4BiomeAt(R4_SKYREEF.x, R4_SKYREEF.z) === 'skyreef', '3세계 천공 산호초 바이옴');
+check(realm4BiomeAt(R4_AURORA[3][0], R4_AURORA[3][1]) === 'aurora', '3세계 오로라 강 바이옴');
+check(realm4PlaceNameAt(REALM4.camp.x, REALM4.camp.z).includes('천공 마을'), '3세계 천공 마을 장소명');
+const tint4 = realm4LandTint(0, 140, realm4HeightAt(0, 140));
+check(tint4[2] > tint4[1] && tint4[2] > tint4[0], `3세계 대지도 보랏빛 달빛 들판 (${tint4.map((v) => v.toFixed(2)).join(', ')})`);
+for (const p of REALM4_POIS) {
+  const h = realm4HeightAt(p.x, p.z);
+  check(h > -1.15 && !realm4BiomeAt(p.x, p.z), `3세계 빠른 이동 ${p.id}(${p.name}) 땅 위 (h=${h.toFixed(1)})`);
+  check(realm4PlaceNameAt(p.x, p.z).length > 1, `3세계 빠른 이동 ${p.id} 제자리 이름`);
+}
+for (const id of ['r4nebula', 'r4aurora', 'r4skyreef', 'r4starfall']) {
+  const p = REALM4_POIS.find((x) => x.id === id);
+  let water = false;
+  for (let d = 3; d <= 26; d += 3) { const x = p.x - Math.sin(p.yaw) * d, z = p.z - Math.cos(p.yaw) * d; if (realm4HeightAt(x, z) < -0.3) { water = true; break; } }
+  check(water, `3세계 ${id} 빠른 이동은 바다 바로 앞 (낚시 가능)`);
+}
+check(REALM4_POIS.length >= 6, `3세계 빠른 이동 지점 ${REALM4_POIS.length}곳`);
+check(REALM4_SHOPS.length === 3 && REALM4_SHOPS.every((s) => Math.abs(realm4HeightAt(s.x, s.z) - R4_CAMP_H) < 0.05 && realm4CampDist(s.x, s.z) < R4_CAMP_R), '천공 마을 상점 3곳이 반듯한 광장 안에');
+check(!!SHOP4_BY_ID.r4market && SHOP4_BY_ID.r4bait.kind === 'bait' && SHOP4_BY_ID.r4rodshop.kind === 'parts', '천공 마을 판매대·미끼·낚싯대 상점');
+check(REALM4.returnPortal.z > REALM4.camp.z && REALM4.spawn.z > REALM4.returnPortal.z, '3세계 동선 — 스폰 → 귀환 포탈 → 천공 마을');
+check(Math.abs(realm4HeightAt(REALM4.car.x, REALM4.car.z) - R4_CAMP_H) < 0.05, '천공 마을 탈것(성운 탐사차) 자리 평탄');
+check(R4_HALF >= 380 && R4_EDGE >= 330, `3세계 크기 (땅 반지름 ${R4_EDGE} · 지형 ${R4_HALF * 2})`);
+check(!!ATMOSPHERES.realm4 && !!ATMOSPHERES.nebula && !!ATMOSPHERES.aurora && !!ATMOSPHERES.skyreef && !!ATMOSPHERES.starfall, '3세계 대기 프리셋 5종');
+check(fishingBiomeAt(R4_NEBULA.x, R4_NEBULA.z) === 'nebula' && Math.abs(heightAt(R4_NEBULA.x, R4_NEBULA.z) - realm4HeightAt(R4_NEBULA.x, R4_NEBULA.z)) < 1e-9, 'world 모듈이 3세계 지형·바이옴을 그대로 사용');
+const r4roll = rollFish({ biome: 'nebula', baitId: 'golden', rng: mulberry32(12) });
+check(BIOMES[r4roll.def.biome].realm === 'realm4', '3세계 끄기는 3세계 어종');
+setActiveRealm('island');
+
+// 3세계 포탈 부품 10종 · 낮은 드롭률 · 해금
+check(PORTAL4_NEED === 10 && PORTAL4_PARTS.length === 10 && new Set(PORTAL4_PARTS.map((p) => p.id)).size === 10, '3세계 포탈 부품 10종 (서로 다른 부품)');
+check(PORTAL4_PARTS.every((p) => !!PORTAL4_PART_BY_ID[p.id] && typeof p.name === 'string' && p.name.length >= 2 && typeof p.desc === 'string' && p.desc.length > 4), '포탈 부품 10종 이름·설명');
+{
+  const s4 = defaultSave();
+  check(Object.keys(s4.portal4.parts).length === 10, '세이브에 3세계 포탈 부품 10종');
+  check(portal4Progress(s4).owned === 0 && !portal4Unlocked(s4) && portal4Progress(s4).need === 10, '처음엔 3세계 포탈 잠김');
+  check(PORTAL4_DROP.base >= 0.010 && PORTAL4_DROP.base <= 0.015, `3세계 포탈 부품 기본 확률 아주 낮음 (${(PORTAL4_DROP.base * 100).toFixed(1)}%)`);
+  check(PORTAL4_DROP.pityStep <= 0.0006 && PORTAL4_DROP.max <= 0.03, `3세계 포탈 피티 완만·상한 낮음 (step ${PORTAL4_DROP.pityStep}, max ${PORTAL4_DROP.max})`);
+  check(PORTAL4_DROP.base < PORTAL_DROP.base * 0.5 && PORTAL4_DROP.max < PORTAL_DROP.max, '3세계 부품은 2세계 부품보다 훨씬 귀하다');
+  check(rollPortal4Part(s4, () => 0.02, 'island') === null, '기본 1.2% — 2% 난수에서 안 나온다');
+  check(s4.portal4.dry === 1, '못 건지면 피티 카운트 증가');
+  s4.portal4.dry = 0;
+  check(rollPortal4Part(s4, () => 0.005, 'island') !== null, '0.5% 난수면 별빛 부품 획득');
+  s4.portal4.dry = 500;
+  check(rollPortal4Part(s4, () => 0.03, 'island') === null, '피티 상한(2.5%)에서도 3% 난수는 안 걸린다');
+  check(rollPortal4Part(s4, () => 0.01, 'island') !== null, '피티 상한이면 1% 난수에서 획득');
+  const b1 = defaultSave(); b1.portal4.dry = 0;
+  check(rollPortal4Part(b1, () => 0.017, 'island') === null, '기본 1.2% — 1.7% 난수 실패');
+  const b15 = defaultSave(); b15.portal4.dry = 0;
+  check(rollPortal4Part(b15, () => 0.017, 'island', { boost: 1.5 }) !== null, '포탈 ×1.5 낚싯대(rod13) — 1.7% 난수 성공 (1.8%)');
+  const b3 = defaultSave(); b3.portal4.dry = 0;
+  check(rollPortal4Part(b3, () => 0.03, 'island') === null && rollPortal4Part(b3, () => 0.03, 'island', { boost: 3 }) !== null, '포탈 ×3.0 낚싯대(rod21) — 3% 난수 성공 (3.6%)');
+  const dup = defaultSave(); dup.portal4.parts.stardust = 1; dup.portal4.dry = 999;
+  check(rollPortal4Part(dup, () => 0, 'island').id !== 'stardust', '이미 가진 별빛 부품은 다시 나오지 않는다');
+  check(rollPortal4Part(defaultSave(), () => 0, 'realm4') === null, '3세계 안에서는 별빛 부품이 더 나오지 않는다');
+  // 10종 모두 모으기
+  const all4 = defaultSave();
+  all4.portal.parts = { core: 1, frame: 1, rune: 1 }; all4.portal.unlocked = true;
+  let unlockedAt = 0;
+  PORTAL4_PARTS.forEach((p, i) => {
+    const r = addPortal4Part(all4, p.id, 100 + i);
+    check(r.ok && r.count === i + 1 && r.need === 10, `별빛 부품 ${i + 1}/10 ${p.name} 획득`);
+    if (r.unlocked) unlockedAt = i + 1;
+    if (i < 9) check(!r.unlocked && !portal4Unlocked(all4), `별빛 부품 ${i + 1}개로는 아직 잠김`);
+  });
+  check(unlockedAt === 10 && portal4Unlocked(all4) && all4.portal4.openedAt === 109, '10종 완성 시에만 3세계 포탈 개방');
+  check(!addPortal4Part(all4, 'galaxy').ok, '같은 별빛 부품은 중복되지 않는다');
+  check(rollPortal4Part(all4, () => 0, 'island') === null, '3세계 포탈 개방 후에는 부품이 나오지 않는다');
+  check(portal4Progress(all4).parts.every((p) => p.got) && portal4Progress(all4).unlocked, '3세계 포탈 진행도 10/10');
+  // 이동·해금
+  const locked4 = defaultSave(); locked4.portal.parts = { core: 1, frame: 1, rune: 1 }; locked4.portal.unlocked = true;
+  check(!travelToRealm(locked4, 'realm4').ok && travelToRealm(locked4, 'realm4').reason === 'locked', '별빛 부품 없이 3세계 이동 불가');
+  check(!travelToPOI(locked4, 'r4camp').ok, '별빛 부품 없이 3세계 빠른 이동 불가');
+  const go4 = travelToRealm(all4, 'realm4');
+  check(go4.ok && all4.realm === 'realm4' && all4.realm4Seen && Math.abs(go4.pos.x - REALM4.spawn.x) < 1, '10개 완성 → 3세계 이동·도착');
+  check(travelToPOI(all4, 'r4nebula').ok && all4.realm === 'realm4', '3세계 빠른 이동');
+  check(travelToRealm(all4, 'island').ok && all4.realm === 'island', '3세계 → 1세계 귀환 상태');
+  // 선사시대(realm3)와 공존
+  check(REALM3.name === '선사시대 세계' && !REALM3.fullName.includes('3세계'), '기존 선사시대 세계 명칭 유지 (3세계와 구분)');
+  check(REALM4.name === '3세계' && REALM4.fullName.includes('천공의 성운'), '새 3세계 명칭');
+  check(REALM3_BIOME_IDS.join(',') === 'primordial,canyon' && REALM3_SHOPS.length === 3 && REALM3_POIS.length === 5, '선사시대 세계 데이터 그대로 유지');
+  check(realm3BiomeAt(R3_LAKE.x, R3_LAKE.z) === 'primordial' && realm3BiomeAt(R3_CANYON[1][0], R3_CANYON[1][1]) === 'canyon', '선사시대 지형 그대로');
+  const old3 = normalizeSave({ realm: 'realm3', realm3Seen: true, portal: { parts: { core: 1, frame: 1, rune: 1 } } }, 10);
+  check(old3.realm === 'realm3' && old3.realm3Seen && portal4OwnedCount(old3) === 0 && !portal4Unlocked(old3), '예전 세이브 호환 — 선사시대 세이브 유지 · portal4는 0으로 채움');
+  check(!travelToPOI(old3, 'r4camp').ok, '예전 세이브로는 3세계 빠른 이동 잠김');
+  const norm4 = normalizeSave({ realm: 'realm4', realm4Seen: true, portal4: { parts: Object.fromEntries(PORTAL4_PARTS.map((p) => [p.id, 3])) } }, 10);
+  check(norm4.realm === 'realm4' && norm4.realm4Seen && portal4Unlocked(norm4) && norm4.portal4.parts.galaxy === 1, '3세계 세이브 복원 · 부품 개수 상한·개방 재계산');
+  const bad4 = normalizeSave({ realm: 'realm4', realm4Seen: true, portal4: { parts: { stardust: 1 } } }, 10);
+  check(bad4.realm === 'island' && !portal4Unlocked(bad4), '부품이 모자라면 3세계 저장 되돌림');
+  // 2세계 포탈과 독립
+  check(portalUnlocked(all4) && portal4Unlocked(all4), '2세계 포탈(3개)과 3세계 포탈(10개)은 따로 관리');
+  check(!!REALM2.realm4Portal && Math.hypot(REALM2.realm4Portal.x, REALM2.realm4Portal.z) < 330, '2세계에 3세계 포탈 배치');
+  check(REALM2_POIS.some((p) => p.id === 'r2realm4' && p.name.includes('3세계 포탈')), '2세계 빠른 이동에 3세계 포탈 등록');
+  setActiveRealm('realm2');
+  check(realm2HeightAt(REALM2.realm4Portal.x, REALM2.realm4Portal.z) > 0.5 && !realm2BiomeAt(REALM2.realm4Portal.x, REALM2.realm4Portal.z), '2세계 3세계 포탈 터는 평평한 땅');
+  check(realm2PlaceNameAt(REALM2.realm4Portal.x, REALM2.realm4Portal.z).includes('3세계 포탈'), '2세계 3세계 포탈 장소명');
+  setActiveRealm('island');
+  // 낚시 세션에서 별빛 부품 드롭·이벤트 배율
+  const s5 = defaultSave(); s5.portal4.dry = 999;
+  s5.portal.parts = { core: 1, frame: 1, rune: 1 }; s5.portal.unlocked = true;
+  const sess5 = new FishingSession({ save: s5, biome: 'lake', now: () => 7 });
+  sess5.fish = { def: fishOf('bungeo'), sizeT: 0.5 };
+  sess5.pending = { cm: 200, kg: 60, value: 9000 };
+  sess5.rng = () => 0.0;
+  sess5.land();
+  const ev5 = sess5.drain();
+  check(!!sess5.result.portal4Part && sess5.result.portal4Part.need === 10 && portal4OwnedCount(s5) === 1, '세션 낚시로 별빛 부품 획득·저장');
+  check(ev5.some((e) => e.type === 'portal4Part'), 'portal4Part 이벤트 발생');
+  const s6 = defaultSave();
+  const sess6 = new FishingSession({ save: s6, biome: 'lake', now: () => 8 });
+  sess6.fish = { def: fishOf('bungeo'), sizeT: 0.5 }; sess6.pending = { cm: 20, kg: 0.4, value: 30 };
+  sess6.rng = () => 0.02; sess6.land();
+  check(!sess6.result.portal4Part, '기본 로드는 2% 난수에서 별빛 부품 미획득 (1.2%)');
+  const s7 = defaultSave();
+  const sess7 = new FishingSession({ save: s7, biome: 'lake', rng: () => 0.02, opPortal: 3, now: () => 9 });
+  sess7.fish = { def: fishOf('bungeo'), sizeT: 0.5 }; sess7.pending = { cm: 20, kg: 0.4, value: 30 };
+  sess7.land();
+  check(!!sess7.result.portal4Part, '차원 포탈 광풍(×3) 이벤트 중에는 2% 난수에서도 별빛 부품 획득');
+}
+
+/* ── 공룡 탑승 (2m 이상만) ── */
+check(DINO_RIDE_MIN_CM === 200, '공룡 탑승 최소 크기 2.0m (200cm)');
+check(isDinoRideable(200) && isDinoRideable(1200) && isDinoRideable(240.5), '2m 이상 공룡은 탑승 가능');
+check(!isDinoRideable(199.9) && !isDinoRideable(140) && !isDinoRideable(80) && !isDinoRideable(0) && !isDinoRideable(NaN) && !isDinoRideable(undefined), '2m 미만 공룡은 탑승 불가');
+check(dinoRideable(DINOSAUR_BY_ID.triceratops, 350) && dinoRideable(DINOSAUR_BY_ID.tyrannosaurus, 1000), '큰 공룡 종 탑승 가능');
+check(!dinoRideable(DINOSAUR_BY_ID.compsognathus, 140) && !dinoRideable(DINOSAUR_BY_ID.compsognathus, 200), '콤프소그나투스는 최대 140cm라 탑승 불가');
+check(!dinoRideable(DINOSAUR_BY_ID.dimorphodon, 160), '디모르포돈(최대 160cm)은 탑승 불가');
+check(!dinoRideable(DINOSAUR_BY_ID.velociraptor, 199) && dinoRideable(DINOSAUR_BY_ID.velociraptor, 201), '같은 종도 개체 크기 2m 기준');
+check(!dinoRideable(null, 500) && !dinoRideable(fishOf('bungeo'), 500), '공룡이 아니면 탑승 불가');
+{
+  const rs4 = defaultSave();
+  rs4.bag = [
+    { id: 'compsognathus', cm: 140, kg: 6, value: 5000, rarity: 'rare', at: 1 },
+    { id: 'triceratops', cm: 420, kg: 1800, value: 25000, rarity: 'epic', at: 2 },
+    { id: 'velociraptor', cm: 199, kg: 30, value: 9000, rarity: 'rare', at: 3 },
+  ];
+  rs4.dinoFarm.dinos = [
+    { id: 'tyrannosaurus', cm: 1200, kg: 7000, at: 4 },
+    { id: 'oviraptor', cm: 180, kg: 30, at: 5 },
+  ];
+  const rl = rideableDinos(rs4);
+  check(rl.length === 2, `탑승 가능 공룡 2마리 (${rl.map((x) => x.id + '@' + x.source).join(', ')})`);
+  check(rl.some((x) => x.id === 'triceratops' && x.source === 'bag' && x.index === 1), '가방 속 2m 이상 공룡 탑승 목록');
+  check(rl.some((x) => x.id === 'tyrannosaurus' && x.source === 'farm' && x.index === 0), '공룡 농장의 2m 이상 공룡 탑승 목록');
+  check(!rl.some((x) => ['compsognathus', 'velociraptor', 'oviraptor'].includes(x.id)), '2m 미만 공룡은 탑승 목록에서 제외');
+}
+
 /* ── 덫 · 공룡 포획 · 2세계 전용 아쿠아리움 ── */
 check(TRAPS.length === 4, `등급별 덫 ${TRAPS.length}종`);
 check(DINOSAURS.length === 34, `공룡 ${DINOSAURS.length}종`);
@@ -507,11 +688,15 @@ check((DINOSAUR_BY_ID.tyrannosaurus.spawnWeight + DINOSAUR_BY_ID.spinosaurus.spa
   const ts = defaultSave();
   ts.gold = 5000;
   const bt = buyTrap(ts, 'trap1', 2);
-  check(bt.ok && ts.gold === 3400 && trapCount(ts, 'trap1') === 2, '나무 덫 2개 구매 (800G×2)');
+  check(bt.ok && ts.gold === 5000 - TRAPS[0].cost * 2 && TRAPS[0].cost <= 300 && trapCount(ts, 'trap1') === 2, `나무 덫 2개 구매 (${TRAPS[0].cost}G×2)`);
+  check(TRAPS.every((t, i) => i === 0 || t.cost > TRAPS[i - 1].cost), '덫 등급이 오르면 가격 상승');
+  check(TRAPS[0].cost <= 300 && TRAPS[1].cost <= 1500 && TRAPS[2].cost <= 6500 && TRAPS[3].cost <= 25000, `덫 가격 대폭 인하 (${TRAPS.map((t) => t.cost).join(' / ')}G)`);
+  check(TRAPS[1].cost <= 1500 && TRAPS[1].cost >= 1200, `강철 덫 ${TRAPS[1].cost}G (1,200~1,500)`);
+  check(TRAPS[3].cost <= 25000 && TRAPS[3].cost >= 18000, `고대 마력 덫 ${TRAPS[3].cost}G (기존 75,000G의 1/3 수준)`);
   check(equipTrap(ts, 'trap1').ok && ts.equipTrap === 'trap1', '덫 장착');
   check(!buyTrap(ts, 'trap4', 1).ok, '골드 부족 시 고급 덫 구매 불가');
   ts.gold = 100000;
-  check(buyTrap(ts, 'trap4', 1).ok && trapCount(ts, 'trap4') === 1, '고대 마력 덫 구매 (75,000G)');
+  check(buyTrap(ts, 'trap4', 1).ok && trapCount(ts, 'trap4') === 1, `고대 마력 덫 구매 (${TRAPS[3].cost}G)`);
   // 약한 덫은 티라노에게 부서진다
   const weak = resolveDinoTrap(ts, 'tyrannosaurus', 1, () => 0.2, 10);
   check(!weak.ok && weak.reason === 'weak' && weak.need === 4, '약한 덫은 티라노사우루스에게 부서짐');

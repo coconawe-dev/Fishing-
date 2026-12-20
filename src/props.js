@@ -2071,7 +2071,7 @@ function height0() { return 0; }
 /* ────────────────────────────── 2세계 포탈 ────────────────────────────── */
 // 빛나는 차원문 + 양면 간판 + 룬 조각이 떠 있는 돌문.
 // mode: 'island' (1세계 → 2세계) | 'realm2' (2세계 → 1세계)
-export function buildPortalGate({ mode = 'island', active = false } = {}) {
+export function buildPortalGate({ mode = 'island', active = false, frontText = null, backText = null } = {}) {
   const g = new THREE.Group();
   const isReturn = mode === 'realm2';
   const stone = std(isReturn ? '#3a3a52' : '#4a4a46', { roughness: 0.82, metalness: 0.12, flatShading: true });
@@ -2168,12 +2168,12 @@ export function buildPortalGate({ mode = 'island', active = false } = {}) {
   }
 
   // 양면 간판 (앞: 이 세계 안내 / 뒤: 반대편 안내)
-  const frontText = isReturn
+  const frontT = frontText || (isReturn
     ? { text: '1세계 귀환', sub: '걸어 들어가면 섬 마을로 돌아갑니다', icon: '🏝️' }
-    : { text: '2세계 포탈', sub: '차원 부품 3개를 모으면 열린다', icon: '🌀' };
-  const backText = isReturn
+    : { text: '2세계 포탈', sub: '차원 부품 3개를 모으면 열린다', icon: '🌀' });
+  const backT = backText || (isReturn
     ? { text: '2세계', sub: '용암 · 핏물호수 · 전설의강', icon: '🌋' }
-    : { text: '1세계', sub: '섬 마을 · 낚시의 섬', icon: '🏘️' };
+    : { text: '1세계', sub: '섬 마을 · 낚시의 섬', icon: '🏘️' });
   const makeSign = (t, z, ry) => {
     const tex = labelTexture ? labelTexture(t.text, t.sub, {
       bg: 'rgba(12,14,28,0.94)', fg: '#eef8ff', accent: isReturn ? '#7fd8ff' : '#c8a4ff', icon: t.icon, w: 640, h: 220,
@@ -2192,8 +2192,8 @@ export function buildPortalGate({ mode = 'island', active = false } = {}) {
   const signPost = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.0, 0.5, 8), stone);
   signPost.position.set(0, 8.8, 0);
   g.add(signPost);
-  g.add(makeSign(frontText, 0.55, 0));
-  g.add(makeSign(backText, -0.55, Math.PI));
+  g.add(makeSign(frontT, 0.55, 0));
+  g.add(makeSign(backT, -0.55, Math.PI));
 
   // 표지 불빛
   const lamp = new THREE.PointLight(isReturn ? 0x7fd8ff : 0xb388ff, active ? 2.4 : 0.5, 26, 2);
@@ -2235,11 +2235,56 @@ export function buildPortalGate({ mode = 'island', active = false } = {}) {
 // 낚시로 건진 포탈 부품 3D 연출 (차원핵 · 차원 뼈대 · 차원 룬)
 export function buildPortalPart(partId = 'core') {
   const g = new THREE.Group();
-  const colors = { core: 0x7fe8ff, frame: 0xffd45e, rune: 0xff8ae0 };
+  const colors = {
+    core: 0x7fe8ff, frame: 0xffd45e, rune: 0xff8ae0,
+    stardust: 0xffe88a, comet: 0xff9a5a, prism: 0x7fe8ff, feather: 0xa8d8ff, bell: 0xc8a4ff,
+    key: 0xffd45e, lens: 0x7fffd8, petal: 0xff9ad8, crown: 0xffcf6a, galaxy: 0x9f8aff,
+  };
   const c = colors[partId] || 0x7fe8ff;
   const glowMat = new THREE.MeshStandardMaterial({
     color: c, roughness: 0.22, metalness: 0.65, emissive: new THREE.Color(c), emissiveIntensity: 1.5,
   });
+  const NEW_PARTS = ['stardust', 'comet', 'prism', 'feather', 'bell', 'key', 'lens', 'petal', 'crown', 'galaxy'];
+  if (NEW_PARTS.includes(partId)) {
+    const add = (geo, x = 0, y = 0, z = 0, m = glowMat) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); g.add(o); return o; };
+    const thin = new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.9, roughness: 0.15, emissive: new THREE.Color(c), emissiveIntensity: 0.5 });
+    if (partId === 'stardust') {
+      for (const [x, y, z, s] of [[0, 0.05, 0, 0.16], [0.2, -0.08, 0.08, 0.11], [-0.18, -0.1, -0.06, 0.1], [0.02, 0.24, -0.06, 0.08]]) add(new THREE.OctahedronGeometry(s, 0), x, y, z);
+    } else if (partId === 'comet') {
+      const head = add(new THREE.IcosahedronGeometry(0.18, 1), 0.08, 0.14, 0);
+      const tail = add(new THREE.ConeGeometry(0.15, 0.6, 8), -0.16, -0.18, 0, thin); tail.rotation.z = Math.PI / 4;
+    } else if (partId === 'prism') {
+      add(new THREE.CylinderGeometry(0.32, 0.32, 0.3, 3), 0, 0, 0);
+      add(new THREE.OctahedronGeometry(0.2, 0), 0, 0, 0.22, thin);
+    } else if (partId === 'feather') {
+      const f = add(new THREE.ConeGeometry(0.12, 0.72, 4), 0, 0.02, 0); f.scale.z = 0.22; f.rotation.z = 0.35;
+      add(new THREE.CylinderGeometry(0.02, 0.02, 0.75, 5), 0.02, -0.02, 0, thin).rotation.z = 0.35;
+    } else if (partId === 'bell') {
+      add(new THREE.ConeGeometry(0.28, 0.42, 12, 1, true), 0, 0.06, 0).material.side = THREE.DoubleSide;
+      add(new THREE.SphereGeometry(0.07, 10, 8), 0, -0.22, 0, thin);
+      add(new THREE.TorusGeometry(0.07, 0.025, 6, 14), 0, 0.32, 0, thin);
+    } else if (partId === 'key') {
+      add(new THREE.TorusGeometry(0.2, 0.06, 8, 22), 0, 0.18, 0);
+      add(new THREE.BoxGeometry(0.09, 0.5, 0.09), 0, -0.16, 0);
+      add(new THREE.BoxGeometry(0.2, 0.08, 0.09), 0.08, -0.36, 0, thin);
+      add(new THREE.BoxGeometry(0.14, 0.07, 0.09), 0.05, -0.22, 0, thin);
+    } else if (partId === 'lens') {
+      add(new THREE.SphereGeometry(0.28, 16, 12), 0, 0, 0).material.transparent = true;
+      g.children[0].material.opacity = 0.7;
+      const r = add(new THREE.TorusGeometry(0.32, 0.05, 8, 26), 0, 0, 0, thin); r.rotation.y = Math.PI / 2;
+    } else if (partId === 'petal') {
+      const p = add(new THREE.SphereGeometry(0.3, 12, 10), 0, 0, 0); p.scale.set(0.55, 0.16, 1); p.rotation.z = 0.4;
+    } else if (partId === 'crown') {
+      add(new THREE.CylinderGeometry(0.28, 0.31, 0.14, 12, 1, true), 0, -0.12, 0).material.side = THREE.DoubleSide;
+      for (let i = 0; i < 5; i++) { const a = (i / 5) * Math.PI * 2; add(new THREE.ConeGeometry(0.07, 0.26, 6), Math.cos(a) * 0.24, 0.1, Math.sin(a) * 0.24, i % 2 ? thin : glowMat); }
+    } else if (partId === 'galaxy') {
+      add(new THREE.TorusGeometry(0.32, 0.07, 8, 26), 0, 0, 0).rotation.x = Math.PI / 2;
+      add(new THREE.TorusGeometry(0.2, 0.05, 8, 22), 0, 0, 0, thin).rotation.x = Math.PI / 2.4;
+      add(new THREE.SphereGeometry(0.12, 12, 10), 0, 0, 0);
+    }
+    g.userData.spin = 1.6;
+    return g;
+  }
   if (partId === 'core') {
     const orb = new THREE.Mesh(new THREE.IcosahedronGeometry(0.28, 1), glowMat);
     g.add(orb);

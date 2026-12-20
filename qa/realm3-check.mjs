@@ -287,7 +287,7 @@ const shops = await p.evaluate(async () => {
 console.log('[shops]', JSON.stringify(shops));
 check(shops.trapTitle.includes('덫 상점') && shops.trapCards === 4 && shops.buyT4, '덫 상점 · 등급별 덫 4종');
 check(shops.traps.trap1 === 1 && shops.traps.trap4 === 1 && shops.equipTrap === 'trap4', `덫 구매·장착 (trap1 ${shops.traps.trap1}, trap4 ${shops.traps.trap4}, 장착 ${shops.equipTrap})`);
-check(shops.goldAfter === 200000 - 800 - 75000, `덫 가격 차감 (${shops.goldAfter})`);
+check(shops.goldAfter === 200000 - 280 - 24000, `덫 가격 차감 (나무 280G · 고대 마력 24,000G → 잔금 ${shops.goldAfter})`);
 check(shops.baitTitle.includes('미끼') && shops.dinoLure && shops.buyLure && shops.lureCount >= 1, '선사시대 미끼 상점 · 공룡 유인 미끼 구매');
 check(shops.marketTitle.includes('판매대'), '선사시대 판매대');
 

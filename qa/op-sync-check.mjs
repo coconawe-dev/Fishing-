@@ -129,6 +129,31 @@ const bEffect = await pages.B.evaluate(async () => {
 console.log('[B effect]', JSON.stringify(bEffect));
 check(bEffect.gain === Math.round(bEffect.val * 3), `친구 B 판매에 골드 이벤트 적용 (${bEffect.val} → ${bEffect.gain})`);
 
+// A: 새로 늘어난 운영자 이벤트 6종(화석 러시·포탈 광풍·거대화·전설 출몰·공룡 대이동·초고속 입질)도 B에게 그대로 동기화되는지
+const NEW_EVS = ['rush', 'portal', 'giant', 'legend', 'dino', 'fastbite'];
+await pages.A.evaluate(async (ids) => {
+  for (const id of ids) { document.querySelector(`[data-op-event="${id}"]`).click(); await new Promise((r) => setTimeout(r, 110)); }
+}, NEW_EVS);
+const syncedNew = await waitFor('B', () => window.fishing.operator.buffs.length === 10 && window.fishing.operator.portal === 3);
+const bNew = await pages.B.evaluate(() => {
+  const o = window.fishing.operator;
+  return {
+    ids: o.buffs.map((x) => x.id), portal: o.portal, giant: o.giant, fast: o.fast, dino: o.dino, fossil: o.fossil, luck: o.luck,
+    banner: document.getElementById('op-banner').textContent,
+    portalClass: document.body.classList.contains('op-live-portal'),
+  };
+});
+console.log('[B new events]', JSON.stringify({ ...bNew, banner: undefined }));
+check(syncedNew && NEW_EVS.every((id) => bNew.ids.includes(id)), `새 운영자 이벤트 6종도 친구 B에게 동기화 (${bNew.ids.length}종)`);
+check(bNew.portal === 3 && bNew.giant > 1.5 && bNew.fast < 0.5 && bNew.dino === true && bNew.fossil === 18 && bNew.luck >= 3.5, `새 이벤트 효과가 B에게도 적용 (포탈 ×${bNew.portal} · 거대화 ${bNew.giant} · 입질 ${bNew.fast} · 화석 ×${bNew.fossil} · luck ${bNew.luck})`);
+check(bNew.banner.includes('차원 포탈 광풍') && bNew.banner.includes('공룡 대이동') && bNew.portalClass, '새 이벤트도 B 배너·화면 빛 효과 표시');
+// A: 새 이벤트를 다시 끄면 B에서도 사라지고 원래 4종만 남는다
+await pages.A.evaluate(async (ids) => {
+  for (const id of ids) { document.querySelector(`[data-op-event="${id}"]`).click(); await new Promise((r) => setTimeout(r, 110)); }
+}, NEW_EVS);
+const newOff = await waitFor('B', () => { const o = window.fishing.operator; return o.buffs.length === 4 && o.portal === 1 && o.fast === 1 && o.dino === false; });
+check(newOff, '새 이벤트를 끄면 B에서도 즉시 해제 (원래 4종만 남음)');
+
 // A: 이벤트 끄기 (켜져 있는 버튼을 다시 클릭) → B에도 즉시 종료
 await pages.A.evaluate(() => document.querySelector('[data-op-event="gold"]').click());
 await waitFor('B', () => { const o = window.fishing.operator; return o.buffs.length === 3 && !o.buffs.some((x) => x.id === 'gold'); });

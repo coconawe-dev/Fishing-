@@ -21,6 +21,16 @@ import {
   realm3HeightAt, realm3BiomeAt, realm3LandTint, realm3PlaceNameAt,
   buildRealm3, buildRealm3Minimap,
 } from './realm3.js';
+import {
+  realm4HeightAt, realm4BiomeAt, realm4LandTint, realm4PlaceNameAt,
+  buildRealm4, buildRealm4Minimap, R4_WATER,
+  realm4NebulaDist, realm4StarfallDist, realm4SkyreefDist, realm4AuroraDist,
+} from './realm4.js';
+
+const realm4NebulaClose = (x, z) => realm4NebulaDist(x, z) < 92 + 46;
+const realm4StarfallClose = (x, z) => realm4StarfallDist(x, z) < 62 + 40;
+const realm4SkyreefClose = (x, z) => realm4SkyreefDist(x, z) < 74 + 42;
+const realm4AuroraClose = (x, z) => realm4AuroraDist(x, z) < 20 + 56;
 
 const realm2LavaDistClose = (x, z) => realm2LavaDist(x, z) < R2_LAVA.r + 12 + 34;
 const realm2BloodDistClose = (x, z) => realm2BloodDist(x, z) < R2_BLOOD.r + 12 + 24;
@@ -36,11 +46,12 @@ const TAU = Math.PI * 2;
 const _tankDir = new THREE.Vector3();
 const _tankPos = new THREE.Vector3();
 
-/* 현재 세계: island | realm2 | realm3 — 지형·물·바이옴 함수가 이 값을 보고 갈아탄다 */
+/* 현재 세계: island | realm2 | realm3(선사시대) | realm4(새 3세계 · 천공의 성운) — 지형·물·바이옴 함수가 이 값을 보고 갈아탄다 */
 let activeRealm = 'island';
-export function setActiveRealm(id) { activeRealm = id === 'realm2' ? 'realm2' : id === 'realm3' ? 'realm3' : 'island'; return activeRealm; }
+const REALM_IDS = ['island', 'realm2', 'realm3', 'realm4'];
+export function setActiveRealm(id) { activeRealm = REALM_IDS.includes(id) ? id : 'island'; return activeRealm; }
 export function getActiveRealm() { return activeRealm; }
-export function defaultBiomeForRealm() { return activeRealm === 'realm2' ? 'magma' : activeRealm === 'realm3' ? 'primordial' : 'coral'; }
+export function defaultBiomeForRealm() { return activeRealm === 'realm2' ? 'magma' : activeRealm === 'realm3' ? 'primordial' : activeRealm === 'realm4' ? 'nebula' : 'coral'; }
 
 /* ────────────────────────────── 노이즈 ────────────────────────────── */
 function hash2(ix, iz) {
@@ -158,6 +169,7 @@ export const PADS = PAD_DEFS;
 export function heightAt(x, z) {
   if (activeRealm === 'realm2') return realm2HeightAt(x, z);
   if (activeRealm === 'realm3') return realm3HeightAt(x, z);
+  if (activeRealm === 'realm4') return realm4HeightAt(x, z);
   let h = baseHeight(x, z);
   for (const p of PADS) {
     const d = Math.hypot(x - p.x, z - p.z);
@@ -177,6 +189,7 @@ export function waterDepth(x, z) { return Math.max(0, -heightAt(x, z)); }
 export function fishingBiomeAt(x, z) {
   if (activeRealm === 'realm2') return realm2BiomeAt(x, z);
   if (activeRealm === 'realm3') return realm3BiomeAt(x, z);
+  if (activeRealm === 'realm4') return realm4BiomeAt(x, z);
   const h = heightAt(x, z);
   if (h >= -0.05) return null;
   if (lakeInside(x, z) > -30) return 'lake';
@@ -194,6 +207,7 @@ export function fishingBiomeAt(x, z) {
 export function landTint(x, z, h) {
   if (activeRealm === 'realm2') return realm2LandTint(x, z, h);
   if (activeRealm === 'realm3') return realm3LandTint(x, z, h);
+  if (activeRealm === 'realm4') return realm4LandTint(x, z, h);
   if (swampDepth(x, z) > -14) return h < 0 ? [0.16, 0.18, 0.11] : [0.22, 0.27, 0.16];
   if (h < -0.05) {
     // 물밑 바닥: 얕은 곳은 밝은 모래, 깊은 곳은 어두운 청록
@@ -229,6 +243,10 @@ export const BIOME_WATER_COLOR = {
   waterfall: R2_WATER.waterfall,
   primordial: [0.12, 0.55, 0.50],
   canyon: [0.72, 0.34, 0.16],
+  nebula: R4_WATER.nebula,
+  aurora: R4_WATER.aurora,
+  skyreef: R4_WATER.skyreef,
+  starfall: R4_WATER.starfall,
 };
 
 /* ────────────────────────────── 도로 ────────────────────────────── */
@@ -313,6 +331,7 @@ export const PLATFORMS = DOCK_DEFS.map((d) => ({
 export function groundHeightAt(x, z) {
   if (activeRealm === 'realm2') return realm2HeightAt(x, z);
   if (activeRealm === 'realm3') return realm3HeightAt(x, z);
+  if (activeRealm === 'realm4') return realm4HeightAt(x, z);
   let h = heightAt(x, z);
   const r = roadInfoAt(x, z);
   if (r.dist < ROAD_WIDTH * 0.62 && r.y > h) h = r.y;
@@ -430,6 +449,37 @@ export const ATMOSPHERES = {
     fill: '#ffd8b8', fillI: 0.65, envI: 0.55,
     waterTint: '#ffe0c0', glitter: 0.8,
   },
+  /* ── 새 3세계 (천공의 성운) 대기 ── */
+  realm4: {
+    skyTop: '#0e1a4a', skyMid: '#4a3a9a', skyBottom: '#a890e8', fog: '#6a5ab8', fogDensity: 0.0016,
+    sun: '#e8e0ff', sunI: 1.45, hemiSky: '#c8c0ff', hemiGround: '#4a4480', hemiI: 1.1,
+    fill: '#b8a8ff', fillI: 0.75, envI: 0.6,
+    waterTint: '#c8b8ff', glitter: 1.1,
+  },
+  nebula: {
+    skyTop: '#120e3a', skyMid: '#4a2f9a', skyBottom: '#b88ae8', fog: '#6a4ab8', fogDensity: 0.0017,
+    sun: '#f0e4ff', sunI: 1.45, hemiSky: '#d0c0ff', hemiGround: '#4a3a80', hemiI: 1.15,
+    fill: '#c0a8ff', fillI: 0.85, envI: 0.6,
+    waterTint: '#c8a8ff', glitter: 1.3,
+  },
+  aurora: {
+    skyTop: '#0e2a4a', skyMid: '#3a8a9a', skyBottom: '#a8f0e0', fog: '#5aa8a8', fogDensity: 0.0014,
+    sun: '#e8fff8', sunI: 1.5, hemiSky: '#c8fff4', hemiGround: '#3a5a68', hemiI: 1.15,
+    fill: '#b0ffe8', fillI: 0.75, envI: 0.6,
+    waterTint: '#a8fff0', glitter: 1.2,
+  },
+  skyreef: {
+    skyTop: '#1a5a9a', skyMid: '#7ac8f0', skyBottom: '#e8f8ff', fog: '#a8d8f4', fogDensity: 0.0011,
+    sun: '#ffffff', sunI: 1.6, hemiSky: '#d8f4ff', hemiGround: '#5a7a9a', hemiI: 1.2,
+    fill: '#c8f0ff', fillI: 0.7, envI: 0.65,
+    waterTint: '#c8f4ff', glitter: 1.3,
+  },
+  starfall: {
+    skyTop: '#2a1454', skyMid: '#8a4ab8', skyBottom: '#ffb8e8', fog: '#9a6ac8', fogDensity: 0.0015,
+    sun: '#ffe8ff', sunI: 1.45, hemiSky: '#ffd8ff', hemiGround: '#5a3a78', hemiI: 1.15,
+    fill: '#ffb8f0', fillI: 0.85, envI: 0.6,
+    waterTint: '#ffb8f0', glitter: 1.35,
+  },
 };
 
 function atmosphereKeyAt(x, z) {
@@ -445,6 +495,13 @@ function atmosphereKeyAt(x, z) {
     return 'realm2';
   }
   if (activeRealm === 'realm3') return 'realm3';
+  if (activeRealm === 'realm4') {
+    if (realm4NebulaClose(x, z)) return 'nebula';
+    if (realm4StarfallClose(x, z)) return 'starfall';
+    if (realm4SkyreefClose(x, z)) return 'skyreef';
+    if (realm4AuroraClose(x, z)) return 'aurora';
+    return 'realm4';
+  }
   if (swampDepth(x, z) > -26) return 'swamp';
   return 'land';
 }
@@ -711,6 +768,10 @@ export function buildWorld(scene, { quality = 'auto' } = {}) {
   const realm3 = buildRealm3({ shadows, isTouchLike });
   scene.add(realm3.group);
 
+  /* ── 새 3세계 (천공의 성운) ── */
+  const realm4 = buildRealm4({ shadows, isTouchLike });
+  scene.add(realm4.group);
+
   /* 충돌체 */
   const colliders = [];
   for (const shop of SHOPS) colliders.push({ x: shop.x, z: shop.z, r: shop.id === 'aquarium' ? 8 : shop.id === 'prehistoric' ? 22 : 5.5 });
@@ -726,11 +787,13 @@ export function buildWorld(scene, { quality = 'auto' } = {}) {
   const realm3Colliders = realm3.colliders || [
     { x: REALM3.returnPortal.x, z: REALM3.returnPortal.z, r: 4.9 },
   ];
+  const realm4Colliders = realm4.colliders || [];
 
   /* 미니맵 */
   const minimap = buildMinimapCanvas(220);
   const minimapRealm2 = buildRealm2Minimap(220);
   const minimapRealm3 = buildRealm3Minimap(220);
+  const minimapRealm4 = buildRealm4Minimap(220);
 
   /* 대기 상태 */
   const atmo = {
@@ -809,19 +872,21 @@ export function buildWorld(scene, { quality = 'auto' } = {}) {
     lights: { hemi, dir, fill },
     shops: shopGroups, tank, preTank, tankPos, prePos, docks, carGroup, boatGroups, colliders, minimap, levelSign,
     islandFarm, islandFarmPos: { x: ISLAND_FARM.x, z: ISLAND_FARM.z }, islandFarmR: ISLAND_FARM.fenceR,
-    realm2, minimapRealm2, portalGate, realm3, minimapRealm3, realm: 'island',
+    realm2, minimapRealm2, portalGate, realm3, minimapRealm3, realm4, minimapRealm4, realm: 'island',
     shadows, atmo,
     setPortalActive(on) { if (portalGate.userData.setActive) portalGate.userData.setActive(!!on); },
     setRealm(id) {
       const r2 = id === 'realm2';
       const r3 = id === 'realm3';
-      setActiveRealm(r3 ? 'realm3' : r2 ? 'realm2' : 'island');
-      api.realm = r3 ? 'realm3' : r2 ? 'realm2' : 'island';
-      root.visible = !r2 && !r3;
+      const r4 = id === 'realm4';
+      setActiveRealm(r4 ? 'realm4' : r3 ? 'realm3' : r2 ? 'realm2' : 'island');
+      api.realm = r4 ? 'realm4' : r3 ? 'realm3' : r2 ? 'realm2' : 'island';
+      root.visible = !r2 && !r3 && !r4;
       realm2.setVisible(r2);
       realm3.setVisible(r3);
-      api.colliders = r3 ? realm3Colliders : r2 ? realm2Colliders : colliders;
-      atmo.key = r3 ? 'realm3' : r2 ? 'realm2' : 'land';
+      realm4.setVisible(r4);
+      api.colliders = r4 ? realm4Colliders : r3 ? realm3Colliders : r2 ? realm2Colliders : colliders;
+      atmo.key = r4 ? 'realm4' : r3 ? 'realm3' : r2 ? 'realm2' : 'land';
       applyAtmosphere(atmo.key, 1);
       return api.realm;
     },
@@ -873,6 +938,8 @@ export function buildWorld(scene, { quality = 'auto' } = {}) {
         realm2.update(t, dt);
       } else if (realm3.group.visible) {
         realm3.update(t, dt, playerPos);
+      } else if (realm4.group.visible) {
+        realm4.update(t, dt, playerPos);
       }
       if (playerPos && dir.shadow) {
         dir.position.set(playerPos.x - 75, 128, playerPos.z - 95);
@@ -1700,6 +1767,7 @@ function buildFishSchools(docks) {
 export function placeNameAt(x, z) {
   if (activeRealm === 'realm2') return realm2PlaceNameAt(x, z);
   if (activeRealm === 'realm3') return realm3PlaceNameAt(x, z);
+  if (activeRealm === 'realm4') return realm4PlaceNameAt(x, z);
   if (Math.hypot(x - ISLAND_FARM.x, z - ISLAND_FARM.z) < ISLAND_FARM.fenceR + 18) return '공룡 농장';
   let best = null, bd = 170;
   for (const p of POIS) {
@@ -1717,6 +1785,8 @@ export function placeNameAt(x, z) {
 /* ────────────────────────────── 미니맵 ────────────────────────────── */
 export function buildMinimapCanvas(size = 200, realm = 'island') {
   if (realm === 'realm2') return buildRealm2Minimap(size);
+  if (realm === 'realm3') return buildRealm3Minimap(size);
+  if (realm === 'realm4') return buildRealm4Minimap(size);
   if (typeof document === 'undefined') return null;
   const cv = document.createElement('canvas');
   cv.width = size; cv.height = size;
@@ -2045,7 +2115,10 @@ export function createTankFishManager(tank) {
     const t = Math.min(1, f.cm / Math.max(1, def.maxCm));
     const crab = (def.model && def.model.kind) === 'crab';
     const base = 0.46 + t * 0.62;
-    return crab ? base * 0.8 : base;
+    // 새 3세계(천공의 성운) 물고기는 수조에서도 한 체급 더 크게 유영한다
+    const realm4 = !!(def.biome && BIOMES[def.biome] && BIOMES[def.biome].realm === 'realm4');
+    const out = crab ? base * 0.8 : base;
+    return realm4 ? Math.min(1.7, out * 1.3) : out;
   };
   return makeTankManager(tank, {
     sizeFor,

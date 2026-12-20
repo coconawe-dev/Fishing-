@@ -2,7 +2,7 @@
 // 공룡 6종을 들 때는 물고기 폴백(가오리·악어·플레시오)이 아니라 그 공룡의 3D 모델을 손에 들어오게 줄여 든다.
 import * as THREE from '../vendor/three.module.js';
 import { buildHeldCreature, isDinoDef } from './models.js';
-import { isFlyerDino } from './config.js';
+import { isFlyerDino, BIOMES } from './config.js';
 
 const GLOVE_COLOR = 0x2c4a55;
 const SKIN_COLOR = 0xc79a6b;
@@ -104,6 +104,9 @@ export class FishHoldView {
     let s = 0.4 + t * 0.2;
     if (def.maxCm <= 40) s = 0.42 + t * 0.18;    // 작은 어종도 손에 꽉 차게
     if (this.big) s = 0.5 + t * 0.35;            // 대어는 두 손 가득 묵직하게
+    // 새 3세계(천공의 성운) 물고기는 1·2세계보다 한 체급 더 크고 웅장하게 들린다 (화면을 가리지 않는 범위)
+    const realm4 = !!(def.biome && BIOMES[def.biome] && BIOMES[def.biome].realm === 'realm4');
+    if (realm4 && !isDinoDef(def)) s = Math.min(0.96, s * 1.24 + 0.035);
 
     const dino = isDinoDef(def);
     const flyer = isFlyerDino(def);

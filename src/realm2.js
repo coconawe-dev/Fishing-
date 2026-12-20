@@ -131,6 +131,9 @@ export function realm2HeightAt(x, z) {
   // 화목한 마을 터 — 평평하고 걷기 좋게
   const dv = Math.hypot(x - REALM2.village.x, z - REALM2.village.z);
   if (dv < 36) h = lerp(h, R2_VILLAGE_H, 1 - smoothstep(dv / 36));
+  // 3세계 포탈 터 — 평평한 광장
+  const d4 = Math.hypot(x - REALM2.realm4Portal.x, z - REALM2.realm4Portal.z);
+  if (d4 < 34) h = lerp(h, R2_PLAZA_H, 1 - smoothstep((d4 - 16) / (34 - 16)));
   return h;
 }
 
@@ -232,6 +235,7 @@ export function realm2PlaceNameAt(x, z) {
   if (Math.hypot(x - REALM2.village.x, z - REALM2.village.z) < 40) return REALM2.places.village || '화목한 이계 마을';
   if (Math.hypot(x - REALM2.returnPortal.x, z - REALM2.returnPortal.z) < 46) return '이계의 포탈';
   if (Math.hypot(x - REALM2.realm3Portal.x, z - REALM2.realm3Portal.z) < 32) return '선사시대 포탈';
+  if (Math.hypot(x - REALM2.realm4Portal.x, z - REALM2.realm4Portal.z) < 32) return '3세계 포탈';
   if (realm2LavaDist(x, z) < R2_LAVA_VIS + 44) return '용암 둑';
   if (realm2BloodDist(x, z) < R2_BLOOD_VIS + 40) return '핏물 기슭';
   if (realm2CherryDist(x, z) < R2_CHERRY_VIS + 30) return '벚꽃 연못가';
@@ -927,10 +931,30 @@ export function buildRealm2({ shadows = true, isTouchLike = false } = {}) {
   group.add(portal3Light);
   updates.push((t) => { portal3Light.intensity = 1.3 + Math.sin(t * 1.6) * 0.3; });
 
+  /* ── 3세계(천공의 성운)로 가는 포탈 — 별빛 부품 10개를 모으면 열린다 ── */
+  const portal4 = buildPortalGate({
+    mode: 'realm2', active: true,
+    frontText: { text: '3세계 포탈', sub: '별빛 부품 10개를 모으면 열린다', icon: '🌌' },
+    backText: { text: '2세계', sub: '천공의 성운으로 가는 길', icon: '🌌' },
+  });
+  portal4.position.set(REALM2.realm4Portal.x, realm2HeightAt(REALM2.realm4Portal.x, REALM2.realm4Portal.z) + 0.02, REALM2.realm4Portal.z);
+  portal4.rotation.y = REALM2.realm4Portal.yaw;
+  group.add(portal4);
+  if (portal4.userData.update) updates.push(portal4.userData.update);
+  const portal4Sign = buildSignpost('3세계 포탈', '별빛 부품 10개를 모으면 천공의 성운이 열린다', '🌌');
+  portal4Sign.position.set(REALM2.realm4Portal.x - 5.6, realm2HeightAt(REALM2.realm4Portal.x - 5.6, REALM2.realm4Portal.z + 2.4) + 0.02, REALM2.realm4Portal.z + 2.4);
+  portal4Sign.rotation.y = REALM2.realm4Portal.yaw + 0.4;
+  group.add(portal4Sign);
+  const portal4Light = new THREE.PointLight(0xb890ff, 1.6, 54, 1.7);
+  portal4Light.position.set(REALM2.realm4Portal.x, realm2HeightAt(REALM2.realm4Portal.x, REALM2.realm4Portal.z) + 3, REALM2.realm4Portal.z);
+  group.add(portal4Light);
+  updates.push((t) => { portal4Light.intensity = 1.4 + Math.sin(t * 1.4 + 0.7) * 0.32; });
+
   /* 충돌체 목록 */
   const colliders = [
     { x: REALM2.returnPortal.x, z: REALM2.returnPortal.z, r: 3.4 },
     { x: REALM2.realm3Portal.x, z: REALM2.realm3Portal.z, r: 3.4 },
+    { x: REALM2.realm4Portal.x, z: REALM2.realm4Portal.z, r: 3.4 },
     ...villageColliders,
   ];
 
@@ -944,7 +968,7 @@ export function buildRealm2({ shadows = true, isTouchLike = false } = {}) {
   group.visible = false;
 
   return {
-    group, terrain, lava, blood, river, portal, portal3, embers, rocks, lavaLight, bloodLight, riverLight,
+    group, terrain, lava, blood, river, portal, portal3, portal4, embers, rocks, lavaLight, bloodLight, riverLight,
     cherry, crystalWater, wfPond, fall, rim, petals, cherryTrees, tanks, npcs, colliders,
     setVisible(on) { group.visible = !!on; },
     update(t, dt) { for (const fn of updates) fn(t, dt); },

@@ -16,7 +16,8 @@ import {
   rarityWeights, catchValue, fightDifficulty, formatGold, POI_BY_ID, POIS, SPAWN,
   SHOP_BY_ID, speciesOf, fossilOf, prehistoricOf,
   PORTAL_PARTS, PORTAL_PART_BY_ID, PORTAL_NEED, PORTAL_DROP, REALM2, REALM2_POIS, REALM3, REALM3_POIS,
-  DINOSAURS, DINOSAUR_BY_ID, dinosaurOf, TRAPS, TRAP_BY_ID, trapOf, DINO_FARM,
+  PORTAL4_PARTS, PORTAL4_PART_BY_ID, PORTAL4_NEED, PORTAL4_DROP, REALM4, REALM4_POIS,
+  DINOSAURS, DINOSAUR_BY_ID, dinosaurOf, TRAPS, TRAP_BY_ID, trapOf, DINO_FARM, isFlyerDino,
 } from './config.js';
 
 /* ────────────────────────────── 난수 ────────────────────────────── */
@@ -70,10 +71,13 @@ export function defaultSave() {
     // 선사시대 공룡 농장 (3세계 울타리 방목장) — 덫으로 잡은 공룡을 넣고 먹이를 준다
     dinoFarm: { dinos: [], fullness: 60, lastAt: 0, fed: 0, feedUntil: 0 },
     visited: ['village'],
-    realm: 'island',          // 현재 세계: island | realm2 | realm3
-    realm3Seen: false,        // 3세계(선사시대)에 한 번이라도 들어갔는지
+    realm: 'island',          // 현재 세계: island | realm2 | realm3(선사시대) | realm4(새 3세계 · 천공의 성운)
+    realm3Seen: false,        // 선사시대 세계에 한 번이라도 들어갔는지
+    realm4Seen: false,        // 새 3세계(천공의 성운)에 한 번이라도 들어갔는지
     // 2세계 포탈 — 부품 3종을 모으면 열린다
     portal: { parts: Object.fromEntries(PORTAL_PARTS.map((p) => [p.id, 0])), unlocked: false, dry: 0, openedAt: 0 },
+    // 3세계 포탈 — 별빛 부품 10종을 아주 귀하게 모으면 열린다
+    portal4: { parts: Object.fromEntries(PORTAL4_PARTS.map((p) => [p.id, 0])), unlocked: false, dry: 0, openedAt: 0 },
     // 공룡 덫 (개수) 및 장착 중인 덫
     traps: Object.fromEntries(TRAPS.map((t) => [t.id, 0])),
     equipTrap: null,
@@ -249,8 +253,9 @@ export function normalizeSave(raw, now = 0) {
   s.visited = Array.isArray(raw.visited) ? [...new Set(raw.visited.filter((id) => POI_BY_ID[id]))] : ['village'];
 
   // 세계 · 포탈
-  s.realm = raw.realm === 'realm2' ? 'realm2' : raw.realm === 'realm3' ? 'realm3' : 'island';
+  s.realm = raw.realm === 'realm2' ? 'realm2' : raw.realm === 'realm3' ? 'realm3' : raw.realm === 'realm4' ? 'realm4' : 'island';
   s.realm3Seen = !!raw.realm3Seen;
+  s.realm4Seen = !!raw.realm4Seen;
   // (정리) 예전 2세계 전용 수조(핏물/용암)에 있던 물고기는 잃지 않고 가방으로 옮긴다
   const legacyTankFish = [];
   for (const key of ['realmTanks', 'bloodTank', 'lavaTank', 'magmaTank']) {
@@ -281,6 +286,14 @@ export function normalizeSave(raw, now = 0) {
   s.portal = { parts: {}, unlocked: false, dry: Math.floor(num(rp.dry, 0, 0, 9999)), openedAt: Math.floor(num(rp.openedAt, 0, 0)) };
   for (const p of PORTAL_PARTS) s.portal.parts[p.id] = Math.floor(num(rpParts[p.id], 0, 0, 1));
   s.portal.unlocked = PORTAL_PARTS.every((p) => s.portal.parts[p.id] > 0);
+  // 3세계 포탈 부품 10종 (예전 세이브에는 없으므로 0으로 채운다)
+  const rq = raw.portal4 && typeof raw.portal4 === 'object' ? raw.portal4 : {};
+  const rqParts = rq.parts && typeof rq.parts === 'object' ? rq.parts : {};
+  s.portal4 = { parts: {}, unlocked: false, dry: Math.floor(num(rq.dry, 0, 0, 99999)), openedAt: Math.floor(num(rq.openedAt, 0, 0)) };
+  for (const p of PORTAL4_PARTS) s.portal4.parts[p.id] = Math.floor(num(rqParts[p.id], 0, 0, 1));
+  s.portal4.unlocked = PORTAL4_PARTS.every((p) => s.portal4.parts[p.id] > 0);
+  // 새 3세계를 본 적 없으면 realm4 저장은 되돌린다 (선사시대 realm3은 그대로 둔다)
+  if (s.realm === 'realm4' && !(s.realm4Seen && s.portal4.unlocked)) s.realm = 'island';
 
   // 통계
   const st = raw.stats && typeof raw.stats === 'object' ? raw.stats : {};
@@ -323,7 +336,7 @@ export function clearSave(storage) {
 /* ────────────────────────────── 물고기 뽑기 ────────────────────────────── */
 export function rollFish({
   biome = 'lake', parts = null, baitId = 'worm', score = 0,
-  rng = Math.random, distanceT = 0.5, luck = 0,
+  rng = Math.random, distanceT = 0.5, luck = 0, sizeBoost = 1,
 } = {}) {
   const b = biomeOf(biome);
   // 특별 조건(예: 악어=고기 미끼)이 있는 어종은 조건 미끼에서 확률이 크게 오르고,
@@ -364,7 +377,7 @@ export function rollFish({
   }
   const rod = partsObj.rod || partOf('rod1');
   const bait = baitOf(baitId);
-  const bias = 1 + rod.big * 2.1 + bait.big * 1.5 + Math.max(0, Math.min(1, distanceT)) * 0.35;
+  const bias = (1 + rod.big * 2.1 + bait.big * 1.5 + Math.max(0, Math.min(1, distanceT)) * 0.35) * Math.max(1, sizeBoost || 1);
   const sizeT = Math.min(1, Math.pow(rng(), 1 / bias));
   const cm = Math.round((def.minCm + (def.maxCm - def.minCm) * Math.pow(sizeT, 1.35)) * 10) / 10;
   const kg = Math.round((def.minKg + (def.maxKg - def.minKg) * Math.pow(sizeT, 1.6)) * 1000) / 1000;
@@ -903,11 +916,12 @@ export function feedPrehistoricTank(save, feedId, now = Date.now()) {
 
 /* ────────────────────────────── 빠른 이동 ────────────────────────────── */
 export function travelToPOI(save, poiId, now = 0) {
-  const poi = POI_BY_ID[poiId] || REALM2_POIS.find((p) => p.id === poiId) || REALM3_POIS.find((p) => p.id === poiId);
+  const poi = POI_BY_ID[poiId] || REALM2_POIS.find((p) => p.id === poiId) || REALM3_POIS.find((p) => p.id === poiId) || REALM4_POIS.find((p) => p.id === poiId);
   if (!poi) return { ok: false, reason: 'invalid' };
   if (poi.realm === 'realm2' && !portalUnlocked(save)) return { ok: false, reason: 'locked' };
   if (poi.realm === 'realm3' && !save.realm3Seen) return { ok: false, reason: 'locked' };
-  save.realm = poi.realm === 'realm3' ? 'realm3' : poi.realm === 'realm2' ? 'realm2' : 'island';
+  if (poi.realm === 'realm4' && !(portal4Unlocked(save) && save.realm4Seen)) return { ok: false, reason: 'locked' };
+  save.realm = poi.realm === 'realm3' ? 'realm3' : poi.realm === 'realm4' ? 'realm4' : poi.realm === 'realm2' ? 'realm2' : 'island';
   save.pos = { x: poi.x, z: poi.z, yaw: poi.yaw };
   if (!save.visited.includes(poiId)) save.visited.push(poiId);
   return { ok: true, poi, realm: save.realm };
@@ -972,14 +986,94 @@ export function addPortalPart(save, partId, now = 0) {
   return { ok: true, part: def, count: owned, need: PORTAL_NEED, unlocked };
 }
 
-// 1세계 ↔ 2세계 이동: 위치·세계를 함께 기록한다
+// 1세계 ↔ 2·3·4세계 이동: 위치·세계를 함께 기록한다
 export function travelToRealm(save, realm) {
-  if (realm !== 'realm2' && realm !== 'island') return { ok: false, reason: 'invalid' };
+  if (realm !== 'realm2' && realm !== 'realm3' && realm !== 'realm4' && realm !== 'island') return { ok: false, reason: 'invalid' };
   if (realm === 'realm2' && !portalUnlocked(save)) return { ok: false, reason: 'locked' };
+  if (realm === 'realm3' && !save.realm3Seen) return { ok: false, reason: 'locked' };
+  if (realm === 'realm4' && !portal4Unlocked(save)) return { ok: false, reason: 'locked' };
   save.realm = realm;
-  const at = realm === 'realm2' ? REALM2.spawn : { x: REALM2.islandPortal.x - 6, z: REALM2.islandPortal.z + 10, yaw: 2.55 };
+  if (realm === 'realm3') save.realm3Seen = true;
+  if (realm === 'realm4') save.realm4Seen = true;
+  const at = realm === 'realm2' ? REALM2.spawn : realm === 'realm3' ? REALM3.spawn : realm === 'realm4' ? REALM4.spawn : { x: REALM2.islandPortal.x - 6, z: REALM2.islandPortal.z + 10, yaw: 2.55 };
   save.pos = { x: at.x, z: at.z, yaw: at.yaw };
   return { ok: true, realm, pos: save.pos };
+}
+
+/* ────────────────────────────── 3세계 포탈 (별빛 부품 10종) ────────────────────────────── */
+export function portal4PartCount(save, id) {
+  return (save.portal4 && save.portal4.parts && save.portal4.parts[id]) || 0;
+}
+export function portal4OwnedCount(save) {
+  return PORTAL4_PARTS.filter((p) => portal4PartCount(save, p.id) > 0).length;
+}
+export function portal4Unlocked(save) {
+  return PORTAL4_PARTS.every((p) => portal4PartCount(save, p.id) > 0);
+}
+export function portal4Progress(save) {
+  const owned = portal4OwnedCount(save);
+  return {
+    owned, need: PORTAL4_NEED, unlocked: portal4Unlocked(save),
+    parts: PORTAL4_PARTS.map((p) => ({ ...p, count: portal4PartCount(save, p.id), got: portal4PartCount(save, p.id) > 0 })),
+  };
+}
+// 3세계 포탈 부품은 아주 귀하다 — 기본 1.2% · 피티도 완만하고 상한 2.5%
+// boost: 화석·보물 전용 상위 낚싯대(rod13 ×1.5 · rod21 ×3.0) 배율
+export function rollPortal4Part(save, rng = Math.random, realm = 'island', { boost = 1 } = {}) {
+  if (!save || !save.portal4) return null;
+  if (portal4Unlocked(save)) return null;
+  if (realm === 'realm4') return null;               // 이미 3세계 안에서는 더 나오지 않는다
+  const missing = PORTAL4_PARTS.filter((p) => portal4PartCount(save, p.id) < 1);
+  if (!missing.length) return null;
+  const dry = Math.max(0, save.portal4.dry || 0);
+  const mul = Math.max(1, boost || 1);
+  let chance = Math.min(PORTAL4_DROP.max, PORTAL4_DROP.base + dry * PORTAL4_DROP.pityStep);
+  if (realm === 'realm2') chance = Math.min(PORTAL4_DROP.max, chance * PORTAL4_DROP.realm2Bonus);
+  if (mul > 1) chance = Math.min(0.5, chance * mul);
+  if (rng() >= chance) {
+    save.portal4.dry = dry + 1;
+    return null;
+  }
+  const pickDef = missing[Math.min(missing.length - 1, Math.floor(rng() * missing.length))];
+  return pickDef;
+}
+export function addPortal4Part(save, partId, now = 0) {
+  const def = PORTAL4_PART_BY_ID[partId];
+  if (!def || !save.portal4) return { ok: false, reason: 'invalid' };
+  if (portal4PartCount(save, partId) > 0) return { ok: false, reason: 'owned', part: def };
+  save.portal4.parts[partId] = 1;
+  save.portal4.dry = 0;
+  const owned = portal4OwnedCount(save);
+  const unlocked = portal4Unlocked(save);
+  if (unlocked && !save.portal4.openedAt) save.portal4.openedAt = now;
+  save.portal4.unlocked = unlocked;
+  return { ok: true, part: def, count: owned, need: PORTAL4_NEED, unlocked };
+}
+
+/* ────────────────────────────── 공룡 탑승 (2m 이상만) ────────────────────────────── */
+export const DINO_RIDE_MIN_CM = 200;   // 잡은 공룡의 실제 몸길이(cm)가 2.0m 이상이어야 탄다
+export function isDinoRideable(cm) {
+  const c = Number(cm);
+  return Number.isFinite(c) && c >= DINO_RIDE_MIN_CM;
+}
+export function dinoRideable(def, cm) {
+  if (!def || !DINOSAUR_BY_ID[def.id]) return false;
+  // 개체 크기(cm)가 2.0m 이상이어야 한다 — 종의 최대 크기가 2m 미만이면 절대 탈 수 없다
+  const c = Math.min(Number(cm), Number(def.maxCm) || Infinity);
+  return isDinoRideable(c);
+}
+export function rideableDinos(save) {
+  const out = [];
+  for (let i = 0; i < save.bag.length; i++) {
+    const it = save.bag[i];
+    if (DINOSAUR_BY_ID[it.id] && isDinoRideable(it.cm)) out.push({ source: 'bag', index: i, id: it.id, cm: it.cm, def: DINOSAUR_BY_ID[it.id] });
+  }
+  const farm = (save.dinoFarm && save.dinoFarm.dinos) || [];
+  for (let i = 0; i < farm.length; i++) {
+    const it = farm[i];
+    if (DINOSAUR_BY_ID[it.id] && isDinoRideable(it.cm)) out.push({ source: 'farm', index: i, id: it.id, cm: it.cm, def: DINOSAUR_BY_ID[it.id] });
+  }
+  return out;
 }
 
 /* ────────────────────────────── 파이팅 밸런스 ────────────────────────────── */
@@ -1023,7 +1117,7 @@ export function fightParams(def, sizeT, save, { biome = null, difficulty = 1, bi
 
 /* ────────────────────────────── 낚시 세션 ────────────────────────────── */
 export class FishingSession {
-  constructor({ save, biome = 'lake', rng = Math.random, now = () => Date.now(), tuning = TUNING, opLuck = 0, opFossil = 1, opGold = 1 } = {}) {
+  constructor({ save, biome = 'lake', rng = Math.random, now = () => Date.now(), tuning = TUNING, opLuck = 0, opFossil = 1, opGold = 1, opPortal = 1, opGiant = 1, opFast = 1 } = {}) {
     this.save = save;
     this.biome = biomeOf(biome);
     this.rng = rng;
@@ -1032,6 +1126,9 @@ export class FishingSession {
     this.opLuck = opLuck;       // 운영자 이벤트: 전설/신화 확률 보너스
     this.opFossil = opFossil;   // 운영자 이벤트: 화석 확률 배수
     this.opGold = opGold;       // 운영자 이벤트: 판매 골드 배수
+    this.opPortal = opPortal;   // 운영자 이벤트: 포탈 부품 확률 배수 (차원 포탈 광풍)
+    this.opGiant = opGiant;     // 운영자 이벤트: 대어 크기·무게 배율 (거대화)
+    this.opFast = opFast;       // 운영자 이벤트: 입질 대기 시간 배율 (초고속 입질)
     this.events = [];
     this.phase = PHASE.IDLE;
     this.reset();
@@ -1220,7 +1317,8 @@ export class FishingSession {
           const bait = baitOf(this.baitId);
           const eff = this.effects;
           const base = this.biome.wait * (1 - bait.wait) * (1 - this.parts.float.wait) * eff.wait;
-          this.biteDelay = Math.max(T.WAIT_MIN, Math.min(T.WAIT_MAX, base * (0.55 + this.rng() * 1.15)));
+          const fast = Math.max(0.15, Math.min(1, this.opFast || 1));
+          this.biteDelay = Math.max(T.WAIT_MIN, Math.min(T.WAIT_MAX, base * (0.55 + this.rng() * 1.15) * fast));
           this.nibbleIn = this.rng() < T.NIBBLE_CHANCE ? rangeOf(this.rng, T.NIBBLE_MIN, T.NIBBLE_MAX) : Infinity;
           this.hookWindow = T.HOOK_WINDOW * eff.window;
           this.emit('waitStart', { delay: this.biteDelay });
@@ -1240,6 +1338,7 @@ export class FishingSession {
           this.pending = rollFish({
             biome: this.biome.id, parts: this.parts, baitId: this.baitId,
             score: this.score, rng: this.rng, distanceT: this.distanceT, luck: this.opLuck || 0,
+            sizeBoost: this.opGiant || 1,
           });
           this.pendingDef = this.pending.def;
           this.pendingT = this.pending.sizeT;
@@ -1344,14 +1443,23 @@ export class FishingSession {
     this.emit('land', this.result);
     if (this.result.fossil) this.emit('fossil', this.result.fossil);
     // 함께 올라온 포탈 부품 (2세계 포탈) — 상위 화석·보물 낚싯대는 배율만큼 더 잘 나온다
-    const realm = (this.biome && this.biome.realm) === 'realm2' ? 'realm2' : 'island';
-    const portalBoost = (this.parts.rod && this.parts.rod.portalBoost) || 1;
+    const realm = (this.biome && this.biome.realm) === 'realm2' ? 'realm2' : (this.biome && this.biome.realm) === 'realm3' ? 'realm3' : (this.biome && this.biome.realm) === 'realm4' ? 'realm4' : 'island';
+    const portalBoost = ((this.parts.rod && this.parts.rod.portalBoost) || 1) * Math.max(1, this.opPortal || 1);
     const partDef = rollPortalPart(this.save, this.rng, realm, { boost: portalBoost });
     if (partDef) {
       const pr = addPortalPart(this.save, partDef.id, this.now());
       if (pr.ok) {
         this.result.portalPart = { id: partDef.id, name: partDef.name, icon: partDef.icon, count: pr.count, need: pr.need, unlocked: pr.unlocked };
         this.emit('portalPart', this.result.portalPart);
+      }
+    }
+    // 함께 올라온 3세계 포탈 부품 (별빛 부품 10종 · 아주 낮은 확률) — 2세계 포탈 부품과 별개로 판정한다
+    const part4 = rollPortal4Part(this.save, this.rng, realm, { boost: portalBoost });
+    if (part4) {
+      const pr4 = addPortal4Part(this.save, part4.id, this.now());
+      if (pr4.ok) {
+        this.result.portal4Part = { id: part4.id, name: part4.name, icon: part4.icon, count: pr4.count, need: pr4.need, unlocked: pr4.unlocked };
+        this.emit('portal4Part', this.result.portal4Part);
       }
     }
     if (res.autoSold) this.emit('autoSold', { value: res.autoSold });

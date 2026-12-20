@@ -163,10 +163,41 @@ export const BIOMES = {
     weights: { common: 12, rare: 28, epic: 30, legendary: 24, mythic: 6 },
     tip: '선사시대 태고대가 태고의 호수·붉은 협곡에 잘 맞아요',
   },
+  /* ── 새 3세계 (천공의 성운) ── */
+  nebula: {
+    id: 'nebula', name: '성운 호수', short: '성운', icon: '🌌', realm: 'realm4',
+    desc: '보랏빛 성운이 잔잔히 번지는 하늘빛 호수. 별가루잉어부터 은하 고래까지.',
+    wait: 2.4, water: '#6a5ce0',
+    weights: { common: 8, rare: 22, epic: 32, legendary: 28, mythic: 10 },
+    tip: '성운의 초월대(18등급)처럼 모든 지역 상성인 로드가 잘 맞아요',
+  },
+  aurora: {
+    id: 'aurora', name: '오로라 강', short: '오로라', icon: '🌈', realm: 'realm4',
+    desc: '초록과 보랏빛 오로라가 흐르는 강. 오로라연어부터 오로라 용왕어까지.',
+    wait: 2.2, water: '#3fe0c8',
+    weights: { common: 8, rare: 20, epic: 32, legendary: 28, mythic: 12 },
+    tip: '성운의 초월대(18등급)처럼 모든 지역 상성인 로드가 잘 맞아요',
+  },
+  skyreef: {
+    id: 'skyreef', name: '천공 산호초', short: '천공초', icon: '🪼', realm: 'realm4',
+    desc: '구름 위에 핀 하늘빛 산호초 바다. 구름 흰동가리부터 천공고래까지.',
+    wait: 2.3, water: '#7fd8ff',
+    weights: { common: 9, rare: 22, epic: 32, legendary: 27, mythic: 10 },
+    tip: '성운의 초월대(18등급)처럼 모든 지역 상성인 로드가 잘 맞아요',
+  },
+  starfall: {
+    id: 'starfall', name: '별똥별 연못', short: '별똥', icon: '🌠', realm: 'realm4',
+    desc: '별똥별이 떨어져 반짝이는 보랏빛 연못. 별똥잉어부터 은하 리바이어던까지.',
+    wait: 2.5, water: '#b87ae8',
+    weights: { common: 8, rare: 22, epic: 30, legendary: 28, mythic: 12 },
+    tip: '성운의 초월대(18등급)처럼 모든 지역 상성인 로드가 잘 맞아요',
+  },
 };
-export const BIOME_IDS = ['lake', 'river', 'swamp', 'coral', 'offshore', 'deep', 'magma', 'blood', 'legendriver', 'cherry', 'crystal', 'waterfall', 'primordial', 'canyon'];
+export const BIOME_IDS = ['lake', 'river', 'swamp', 'coral', 'offshore', 'deep', 'magma', 'blood', 'legendriver', 'cherry', 'crystal', 'waterfall', 'primordial', 'canyon', 'nebula', 'aurora', 'skyreef', 'starfall'];
 export const ISLAND_BIOME_IDS = BIOME_IDS.filter((id) => !BIOMES[id].realm);
 export const REALM2_BIOME_IDS = BIOME_IDS.filter((id) => BIOMES[id].realm === 'realm2');
+export const REALM3_BIOME_IDS = BIOME_IDS.filter((id) => BIOMES[id].realm === 'realm3');
+export const REALM4_BIOME_IDS = BIOME_IDS.filter((id) => BIOMES[id].realm === 'realm4');
 export const BIOME_BY_ID = BIOMES;
 export const biomeOf = (id) => BIOMES[id] || BIOMES.lake;
 
@@ -427,6 +458,46 @@ export const FISH = [
     MODEL('croc', '#b86a3a', '#ffd8b8', '#7a3f1f', { len: 1.8, height: 0.3, width: 0.34, pattern: 'spots', patternColor: '#6a3018', extras: ['spines', 'teeth'] })),
   F('canyonwyrm', '붉은바위 용', 'canyon', 'legendary', 400, 900, 250, 1200, 34000, 1.0, '협곡 절벽에 몸을 녹인 듯 붉은 비늘이 반짝이는 용.',
     MODEL('whale', '#c8552a', '#ffd0a0', '#8a2f12', { len: 2.6, height: 0.56, width: 0.5, tail: 'sail', tailSize: 1.5, dorsal: 'sail', pattern: 'scales', patternColor: '#ffb070', glow: 0.6, extras: ['horns', 'spines', 'sparkle'] }), { requires: { rodPower: 0.3 } }),
+
+  /* ══════════ 3세계 · 성운 호수 ══════════ */
+  F('stardustcarp', '별가루잉어', 'nebula', 'rare', 100, 260, 12, 70, 7000, 0.68, '별가루를 비늘에 묻힌 성운 호수의 잉어. 헤엄치면 보랏빛 가루가 흩날린다.',
+    MODEL('fish', '#7a6ce8', '#e8e0ff', '#4a3ab8', { len: 1.25, height: 0.44, width: 0.3, tail: 'fan', tailSize: 1.4, dorsal: 'large', pattern: 'scales', patternColor: '#c8b8ff', glow: 0.5, extras: ['whiskers', 'sparkle'] })),
+  F('nebularay', '성운가오리', 'nebula', 'epic', 300, 650, 120, 650, 16000, 0.88, '보랏빛 날개에 별빛 점이 박힌 거대한 가오리. 호수 위를 미끄러지듯 난다.',
+    MODEL('ray', '#8a6cff', '#e8e0ff', '#5a3ad8', { len: 1.9, height: 0.2, width: 2.0, pattern: 'spots', patternColor: '#7fe8ff', glow: 0.7, extras: ['tailwhip', 'sparkle'] })),
+  F('nebulaserpent', '성운 수호룡', 'nebula', 'legendary', 700, 1500, 900, 5200, 42000, 1.02, '성운 호수 깊은 곳에서 별자리를 감고 잠든 수호룡. 비늘이 은하수처럼 빛난다.',
+    MODEL('whale', '#6a5ad8', '#ece8ff', '#3a2a9a', { len: 2.7, height: 0.56, width: 0.5, tail: 'sail', tailSize: 1.6, dorsal: 'sail', pattern: 'scales', patternColor: '#bfe8ff', glow: 0.8, extras: ['horns', 'whiskers', 'sparkle', 'mane'] }), { requires: { rodPower: 0.34 } }),
+  F('cosmoswhale', '은하 고래', 'nebula', 'mythic', 2200, 4600, 200000, 520000, 72000, 1.15, '성운 호수 자체가 고래의 꿈이라는 전설. 지나간 자리에 별가루가 쏟아진다.',
+    MODEL('whale', '#3a3a9a', '#cfe0ff', '#1a1a5a', { len: 3.3, height: 0.72, width: 0.68, tail: 'sail', tailSize: 1.8, dorsal: 'sail', pattern: 'spots', patternColor: '#9fd8ff', glow: 0.9, extras: ['longfins', 'sparkle', 'mane'] }), { requires: { rodPower: 0.5 } }),
+
+  /* ══════════ 3세계 · 오로라 강 ══════════ */
+  F('aurorasalmon', '오로라연어', 'aurora', 'rare', 110, 280, 18, 95, 7200, 0.7, '몸을 따라 초록·보랏빛 오로라가 흐르는 연어. 강을 거슬러 오를 때 가장 눈부시다.',
+    MODEL('fish', '#5fe8c8', '#e8fff8', '#3ab8a0', { len: 1.1, height: 0.3, width: 0.22, tail: 'fork', pattern: 'grad', patternColor: '#c88aff', glow: 0.55, extras: ['sparkle'] })),
+  F('aurorasturgeon', '오로라철갑상어', 'aurora', 'epic', 320, 720, 260, 1500, 17000, 0.9, '오로라 빛을 머금은 골판이 무지개처럼 반짝이는 철갑상어.',
+    MODEL('long', '#4ac8b8', '#d8fff4', '#2a8a80', { len: 1.9, height: 0.32, width: 0.32, tail: 'crescent', pattern: 'scales', patternColor: '#d8a8ff', glow: 0.6, extras: ['armor', 'whiskers', 'sparkle'] })),
+  F('auroraserpent', '오로라 수호룡', 'aurora', 'legendary', 750, 1600, 1100, 6200, 44000, 1.04, '오로라 강 하늘을 가로질러 흐르는 빛의 수호룡. 몸길이만 16m에 이른다.',
+    MODEL('whale', '#3ad8b8', '#e8fff8', '#1a8a78', { len: 2.8, height: 0.56, width: 0.5, tail: 'sail', tailSize: 1.6, dorsal: 'sail', pattern: 'grad', patternColor: '#c88aff', glow: 0.85, extras: ['horns', 'whiskers', 'sparkle', 'mane'] }), { requires: { rodPower: 0.36 } }),
+  F('auroradragon', '오로라 용왕어', 'aurora', 'mythic', 2400, 5000, 260000, 560000, 78000, 1.16, '오로라 강이 태어나면서부터 강물을 지켜 온 용왕. 한 번 지나가면 밤하늘이 환해진다.',
+    MODEL('whale', '#3ac8e0', '#f0ffff', '#1a6a9a', { len: 3.4, height: 0.7, width: 0.64, tail: 'fan', tailSize: 1.8, dorsal: 'sail', pattern: 'scales', patternColor: '#a8ffd8', glow: 1.0, extras: ['horns', 'whiskers', 'sparkle', 'mane'] }), { requires: { rodPower: 0.52 } }),
+
+  /* ══════════ 3세계 · 천공 산호초 ══════════ */
+  F('cloudclown', '구름 흰동가리', 'skyreef', 'rare', 60, 140, 6, 30, 6800, 0.66, '구름처럼 하얀 줄무늬가 있는 천공 산호초의 커다란 인기인.',
+    MODEL('fish', '#a8d8ff', '#ffffff', '#7ab8f0', { len: 0.6, height: 0.44, width: 0.24, pattern: 'bands', patternColor: '#ffffff', glow: 0.45, extras: ['sparkle'] })),
+  F('skyray', '천공가오리', 'skyreef', 'epic', 280, 620, 100, 560, 16500, 0.87, '하늘빛 날개를 펼쳐 구름 물결을 나는 가오리. 날개 끝이 구름처럼 하얗다.',
+    MODEL('ray', '#8fd0ff', '#f0faff', '#5aa8e8', { len: 1.8, height: 0.2, width: 1.9, pattern: 'spots', patternColor: '#ffffff', glow: 0.65, extras: ['tailwhip', 'sparkle'] })),
+  F('skyreefdragon', '천공 산호룡', 'skyreef', 'legendary', 700, 1500, 800, 4600, 41000, 1.0, '천공 산호초 위를 유영하는 하늘빛 용. 비늘 틈마다 구름빛 산호가 자란다.',
+    MODEL('whale', '#5ab8f0', '#e8f8ff', '#2a78b8', { len: 2.6, height: 0.54, width: 0.5, tail: 'sail', tailSize: 1.5, dorsal: 'sail', pattern: 'scales', patternColor: '#ffe0f0', glow: 0.75, extras: ['horns', 'sparkle', 'mane'] }), { requires: { rodPower: 0.33 } }),
+  F('skywhale', '천공고래', 'skyreef', 'mythic', 2100, 4400, 180000, 480000, 70000, 1.13, '구름 바다를 떠다니는 하늘빛 고래. 울음소리가 천둥처럼 산호초에 울린다.',
+    MODEL('whale', '#7ab8e8', '#f0faff', '#3a78a8', { len: 3.2, height: 0.68, width: 0.66, tail: 'sail', tailSize: 1.8, dorsal: 'sail', pattern: 'spots', patternColor: '#ffffff', glow: 0.85, extras: ['longfins', 'sparkle'] }), { requires: { rodPower: 0.48 } }),
+
+  /* ══════════ 3세계 · 별똥별 연못 ══════════ */
+  F('starfallkoi', '별똥잉어', 'starfall', 'rare', 90, 230, 10, 58, 7000, 0.67, '별똥별이 떨어진 연못에 사는 보랏빛 잉어. 비늘에 노란 별이 반짝인다.',
+    MODEL('fish', '#b08aff', '#f4e8ff', '#7a5ad8', { len: 1.15, height: 0.42, width: 0.28, tail: 'fan', tailSize: 1.5, dorsal: 'large', pattern: 'spots', patternColor: '#ffe88a', glow: 0.55, extras: ['whiskers', 'sparkle'] })),
+  F('meteorfish', '유성어', 'starfall', 'epic', 300, 680, 140, 720, 17000, 0.89, '별똥별처럼 꼬리를 길게 끌며 연못 위를 가로지르는 불꽃빛 물고기.',
+    MODEL('fish', '#ff9a5a', '#fff0d0', '#d85a2a', { len: 1.5, height: 0.38, width: 0.26, tail: 'sail', tailSize: 1.6, dorsal: 'sail', pattern: 'grad', patternColor: '#ffe88a', glow: 0.8, extras: ['sparkle', 'finlets'] })),
+  F('starfallserpent', '별똥별 뱀장어', 'starfall', 'legendary', 800, 1700, 1200, 6800, 43000, 1.03, '별똥별이 떨어진 자리에 둥지를 튼 긴 뱀장어. 몸을 따라 별빛 고리가 흐른다.',
+    MODEL('eel', '#6a4ad8', '#d8c8ff', '#3a2a8a', { len: 2.8, height: 0.2, width: 0.2, pattern: 'bands', patternColor: '#ffe88a', glow: 0.8, extras: ['sparkle'] }), { requires: { rodPower: 0.35 } }),
+  F('galacticleviathan', '은하 리바이어던', 'starfall', 'mythic', 2500, 5200, 300000, 600000, 82000, 1.18, '별똥별 연못 밑바닥에 누운 은하의 고대수. 몸집에 별자리 하나가 통째로 담겨 있다.',
+    MODEL('whale', '#2a2a7a', '#8a8ae8', '#10104a', { len: 3.4, height: 0.74, width: 0.68, tail: 'sail', tailSize: 1.6, dorsal: 'sail', pattern: 'spots', patternColor: '#ffe88a', glow: 0.95, extras: ['horns', 'spines', 'sparkle', 'mane'] }), { requires: { rodPower: 0.54 } }),
 ];
 
 export const FISH_BY_ID = Object.fromEntries(FISH.map((f) => [f.id, f]));
@@ -469,12 +540,12 @@ export const PARTS = [
   // 예전 세이브의 rod12(구 화석 탐사대)는 rod11로 호환되므로 새 로드는 rod13부터 쓴다.
   // 12~17등급: 화석 상위 라인 + 2·3세계 지역 특화 로드(affinity), 18~21등급: 초월 엔드게임·최상급 발굴함
   { id: 'rod13', slot: 'rod', tier: 12, name: '왕실 화석 탐사대', icon: '🦴', cost: 160000, affinity: 'all', power: 0.38, big: 0.68, maxKg: 280000, fossilBoost: 6.5, portalBoost: 1.5, desc: '상위 화석 발굴대 · 화석 ×6.5 · 포탈 부품 ×1.5 · 280톤까지' },
-  { id: 'rod14', slot: 'rod', tier: 13, name: '선사시대 태고대', icon: '🦕', cost: 240000, affinity: ['primordial', 'canyon'], power: 0.40, big: 0.72, maxKg: 320000, desc: '3세계 특화(태고의 호수·붉은 협곡) · 320톤까지' },
+  { id: 'rod14', slot: 'rod', tier: 13, name: '선사시대 태고대', icon: '🦕', cost: 240000, affinity: ['primordial', 'canyon'], power: 0.40, big: 0.72, maxKg: 320000, desc: '선사시대 특화(태고의 호수·붉은 협곡) · 320톤까지' },
   { id: 'rod15', slot: 'rod', tier: 14, name: '환상의 오로라대', icon: '💎', cost: 420000, affinity: ['cherry', 'crystal', 'waterfall'], power: 0.44, big: 0.78, maxKg: 360000, desc: '2세계 환상 지역 특화(벚꽃·수정·폭포) · 360톤까지' },
   { id: 'rod16', slot: 'rod', tier: 15, name: '핏물 혈홍 작살대', icon: '🩸', cost: 560000, affinity: ['blood'], power: 0.47, big: 0.82, maxKg: 430000, desc: '핏물호수 특화 · 크림슨상어급 대어용 · 430톤까지' },
   { id: 'rod17', slot: 'rod', tier: 16, name: '용암심장 내열대', icon: '🌋', cost: 680000, affinity: ['magma'], power: 0.50, big: 0.86, maxKg: 480000, desc: '용암 지대 특화 내열 로드 · 480톤까지' },
   { id: 'rod18', slot: 'rod', tier: 17, name: '전설강 성운대', icon: '✨', cost: 960000, affinity: ['legendriver'], power: 0.58, big: 0.94, maxKg: 640000, desc: '전설의강 특화 · 전설의 용왕어(520톤)를 버틴다' },
-  { id: 'rod19', slot: 'rod', tier: 18, name: '성운의 초월대', icon: '🌌', cost: 2500000, affinity: 'all', power: 0.63, big: 1.00, maxKg: 720000, desc: '태초의 신화대를 넘어선 초월 로드 · 720톤까지' },
+  { id: 'rod19', slot: 'rod', tier: 18, name: '성운의 초월대', icon: '🌌', cost: 2500000, affinity: 'all', power: 0.63, big: 1.00, maxKg: 720000, desc: '태초의 신화대를 넘어선 초월 로드 · 3세계 성운 바다 특화 · 720톤까지' },
   { id: 'rod20', slot: 'rod', tier: 19, name: '차원의 지배자대', icon: '🏆', cost: 4800000, affinity: 'all', power: 0.73, big: 1.12, maxKg: 920000, desc: '차원을 가르는 지배자의 로드 · 920톤까지' },
   { id: 'rod21', slot: 'rod', tier: 20, name: '시공 화석 발굴함', icon: '🦴', cost: 7500000, affinity: 'all', power: 0.82, big: 1.22, maxKg: 1250000, fossilBoost: 12.0, portalBoost: 3.0, desc: '최상급 화석·보물 전용 · 화석 ×12.0 · 포탈 부품 ×3.0 · 1,250톤까지' },
   { id: 'rod22', slot: 'rod', tier: 21, name: '창세의 궁극대', icon: '👑', cost: 10000000, affinity: 'all', power: 0.95, big: 1.40, maxKg: 2000000, rareBoost: 0.35, desc: '모든 것을 넘어선 궁극의 로드 · 희귀 확률 +35% · 2,000톤까지' },
@@ -822,6 +893,8 @@ export const REALM2 = {
   spawn: { x: 110, z: -146, yaw: 0 },
   village: { x: 108, z: -112, r: 34 },
   realm3Portal: { x: 138, z: -152, yaw: -0.9, r: 9 },
+  // 새로운 3세계(천공의 성운)로 가는 포탈 — 2세계 서쪽 언덕, 이계 마을에서 서북쪽
+  realm4Portal: { x: 48, z: -138, yaw: 0.6, r: 9 },
   places: {
     land: '이계의 들판',
     magma: '용암 지대',
@@ -843,15 +916,16 @@ export const REALM2_POIS = [
   { id: 'r2crystal', name: '수정 호수', icon: '💎', x: -135, z: -122, yaw: 0, realm: 'realm2' },
   { id: 'r2waterfall', name: '고대 폭포 계곡', icon: '🏞️', x: 70, z: 182, yaw: Math.PI, realm: 'realm2' },
   { id: 'r2realm3', name: '선사시대 포탈', icon: '🦕', x: 138, z: -140, yaw: 0, realm: 'realm2' },
+  { id: 'r2realm4', name: '3세계 포탈', icon: '🌌', x: 48, z: -124, yaw: 0, realm: 'realm2' },
 ];
 
-/* ────────────────────────────── 3세계 · 선사시대 ────────────────────────────── */
+/* ────────────────────────────── 선사시대 세계 (기존 realm3 유지) ────────────────────────────── */
 // 넓어진 선사시대 대륙(땅 반지름 600 · 지형 1440) — 남북 대로를 따라 베이스캠프(포탈 → 광장 → 판매대),
 // 광장 좌우에 덫·미끼 상점, 서쪽 대로 끝에 공룡 농장이 놓인다.
 export const REALM3 = {
   id: 'realm3',
   name: '선사시대 세계',
-  fullName: '3세계 · 선사시대',
+  fullName: '선사시대 세계 · 공룡의 땅',
   desc: '공룡과 태고의 호수, 붉은 협곡이 살아 숨 쉬는 세계',
   returnPortal: { x: 0, z: 86, yaw: Math.PI, r: 9 },   // 3세계 → 2세계 귀환 포탈 (베이스캠프 남쪽 대로 끝)
   spawn: { x: 0, z: 104, yaw: 0 },                      // 포탈 앞 ⊕ 캠프 쪽을 바라보고 도착
@@ -874,8 +948,45 @@ export const REALM3_POIS = [
   { id: 'r3canyon', name: '붉은 협곡', icon: '🏜️', x: 237, z: 322, yaw: -Math.PI / 2, realm: 'realm3' },
   { id: 'r3farm', name: '공룡 농장', icon: '🦖', x: -111, z: 30, yaw: Math.PI / 2, realm: 'realm3' },
 ];
-export const POIS_OF_REALM = (realm) => (realm === 'realm2' ? REALM2_POIS : realm === 'realm3' ? REALM3_POIS : POIS);
-export const ALL_POIS = [...POIS, ...REALM2_POIS, ...REALM3_POIS];
+export const POIS_OF_REALM = (realm) => (realm === 'realm2' ? REALM2_POIS : realm === 'realm3' ? REALM3_POIS : realm === 'realm4' ? REALM4_POIS : POIS);
+
+/* ────────────────────────────── 3세계 · 천공의 성운 (새 낚시 세계) ────────────────────────────── */
+// 2세계 서쪽 언덕의 '3세계 포탈' → 별빛 부품 10종을 모두 모으면 열리는 낚시 중심 세계.
+// 베이스캠프(천공 마을)를 중심으로 성운 호수 · 오로라 강 · 천공 산호초 · 별똥별 연못 네 바다가 둘러 있다.
+export const REALM4 = {
+  id: 'realm4',
+  name: '3세계',
+  fullName: '3세계 · 천공의 성운',
+  desc: '성운 호수·오로라 강·천공 산호초·별똥별 연못이 빛나는 하늘빛 낚시 세계',
+  portal: { x: 48, z: -138, yaw: 0.6, r: 9 },          // 2세계 안의 3세계 포탈
+  returnPortal: { x: 0, z: 96, yaw: Math.PI, r: 9 },    // 3세계 → 2세계 귀환 포탈
+  spawn: { x: 0, z: 118, yaw: 0 },
+  camp: { x: 0, z: 10, r: 46, h: 3.0 },
+  car: { x: -12, z: 46, yaw: 0.7 },                     // 천공 마을에 세워 둔 성운 탐사차
+  places: {
+    land: '천공의 들판',
+    nebula: '성운 호수',
+    aurora: '오로라 강',
+    skyreef: '천공 산호초',
+    starfall: '별똥별 연못',
+    camp: '천공 마을',
+  },
+};
+export const REALM4_SHOPS = [
+  { id: 'r4market', kind: 'market', name: '천공 판매대', icon: '🌌', x: 0, z: -22, rot: 0, desc: '3세계에서 잡은 물고기를 판다' },
+  { id: 'r4bait', kind: 'bait', name: '천공 미끼 상점', icon: '🪱', x: -28, z: 8, rot: 1.5, desc: '3세계 바다에 맞는 미끼와 장착' },
+  { id: 'r4rodshop', kind: 'parts', name: '천공 낚싯대 상점', icon: '🎣', x: 28, z: 8, rot: -1.5, desc: '3세계 대어를 버틸 로드·릴·줄·찌' },
+];
+export const SHOP4_BY_ID = Object.fromEntries(REALM4_SHOPS.map((s) => [s.id, s]));
+export const REALM4_POIS = [
+  { id: 'r4portal', name: '2세계 귀환 포탈', icon: '🌀', x: 0, z: 112, yaw: 0, realm: 'realm4' },
+  { id: 'r4camp', name: '천공 마을', icon: '🏘️', x: 0, z: 26, yaw: 0, realm: 'realm4' },
+  { id: 'r4nebula', name: '성운 호수', icon: '🌌', x: -69, z: 35, yaw: Math.PI / 2, realm: 'realm4' },
+  { id: 'r4aurora', name: '오로라 강', icon: '🌈', x: 126, z: 46, yaw: Math.PI / 2, realm: 'realm4' },
+  { id: 'r4skyreef', name: '천공 산호초', icon: '🪼', x: 85, z: -120, yaw: -Math.PI / 2, realm: 'realm4' },
+  { id: 'r4starfall', name: '별똥별 연못', icon: '🌠', x: 178, z: 74, yaw: Math.PI, realm: 'realm4' },
+];
+export const ALL_POIS = [...POIS, ...REALM2_POIS, ...REALM3_POIS, ...REALM4_POIS];
 
 // 포탈 부품 3종 — 낚시로 하나씩 건진다
 export const PORTAL_PARTS = [
@@ -892,13 +1003,35 @@ export const PORTAL_DROP = {
   realm2Bonus: 1.3,  // 2세계에서는 조금 더 잘 나온다
 };
 
+/* ── 3세계 포탈 부품 10종 — "포탈부품 별로 안잡히게" 요청으로 기본 1.2%의 아주 낮은 확률 ── */
+export const PORTAL4_PARTS = [
+  { id: 'stardust', name: '별가루', icon: '✨', color: '#ffe88a', desc: '성운 호수 바닥에서 낚여 올라온 반짝이는 별의 가루.' },
+  { id: 'comet', name: '혜성 조각', icon: '☄️', color: '#ff9a5a', desc: '혜성의 꼬리에서 떨어져 나온 붉은 돌조각.' },
+  { id: 'prism', name: '무지개 프리즘', icon: '🔷', color: '#7fe8ff', desc: '오로라의 빛을 일곱 갈래로 나누는 수정.' },
+  { id: 'feather', name: '천공 깃털', icon: '🪶', color: '#a8d8ff', desc: '하늘을 나는 새가 떨어뜨린 구름빛 깃털.' },
+  { id: 'bell', name: '성운 종', icon: '🔔', color: '#c8a4ff', desc: '흔들면 우주가 울린다는 작은 종.' },
+  { id: 'key', name: '별자리 열쇠', icon: '🗝️', color: '#ffd45e', desc: '별을 이어 만든 열쇠. 차원의 문을 연다.' },
+  { id: 'lens', name: '천체 렌즈', icon: '🔭', color: '#7fffd8', desc: '멀리 떨어진 세계를 비추는 렌즈.' },
+  { id: 'petal', name: '은하 꽃잎', icon: '🌸', color: '#ff9ad8', desc: '은하수 가운데 피어나는 꽃의 꽃잎.' },
+  { id: 'crown', name: '별의 왕관', icon: '👑', color: '#ffcf6a', desc: '별들이 스스로 내려 주었다는 작은 왕관.' },
+  { id: 'galaxy', name: '은하핵', icon: '🌌', color: '#9f8aff', desc: '은하의 중심에서 빛나는 마지막 조각.' },
+];
+export const PORTAL4_PART_BY_ID = Object.fromEntries(PORTAL4_PARTS.map((p) => [p.id, p]));
+export const PORTAL4_NEED = PORTAL4_PARTS.length;
+export const PORTAL4_DROP = {
+  base: 0.012,       // 낚싯대 1회당 기본 확률 (1.2%) — 아주 귀하다
+  pityStep: 0.0004,  // 못 건질수록 아주 완만하게만 오른다
+  max: 0.025,        // 피티 상한도 2.5%로 낮게 제한
+  realm2Bonus: 1.1,  // 2세계에서는 아주 조금 더 잘 나온다
+};
+
 /* ── 2세계 전용 아쿠아리움은 없앴다 — 2세계 물고기도 섬의 일반 아쿠아리움에 넣는다 ── */
 // (예전 세이브 호환을 위해 이름만 남겨 둔다)
 export const REALM_TANKS = [];
 export const REALM_TANK_BY_ID = {};
 export function realmTankForBiome() { return null; }
 
-/* ────────────────────────────── 3세계 · 베이스캠프 상점 ────────────────────────────── */
+/* ────────────────────────────── 선사시대 베이스캠프 상점 ────────────────────────────── */
 export const REALM3_SHOPS = [
   { id: 'trapshop', kind: 'trapshop', name: '덫 상점', icon: '🪤', x: -32, z: 12, rot: 1.058, desc: '공룡을 잡는 등급별 덫' },
   { id: 'r3bait', kind: 'bait', name: '선사시대 미끼 상점', icon: '🪱', x: 32, z: 12, rot: -1.058, desc: '태고의 호수 미끼와 공룡 유인 미끼' },
@@ -908,10 +1041,10 @@ export const SHOP3_BY_ID = Object.fromEntries(REALM3_SHOPS.map((s) => [s.id, s])
 
 /* ────────────────────────────── 덫 · 공룡 ────────────────────────────── */
 export const TRAPS = [
-  { id: 'trap1', tier: 1, name: '나무 덫', icon: '🪵', cost: 800, power: 1, desc: '기본 나무 덫 · 벨로시랩터까지' },
-  { id: 'trap2', tier: 2, name: '강철 덫', icon: '⛓️', cost: 4500, power: 2, desc: '강철 덫 · 트리케라톱스·프테라노돈까지' },
-  { id: 'trap3', tier: 3, name: '티타늄 덫', icon: '💠', cost: 18000, power: 3, desc: '티타늄 덫 · 브라키오사우루스까지' },
-  { id: 'trap4', tier: 4, name: '고대 마력 덫', icon: '🔮', cost: 75000, power: 4, desc: '최고급 마력 덫 · 티라노사우루스·스피노사우루스도 포획' },
+  { id: 'trap1', tier: 1, name: '나무 덫', icon: '🪵', cost: 280, power: 1, desc: '기본 나무 덫 · 벨로시랩터까지' },
+  { id: 'trap2', tier: 2, name: '강철 덫', icon: '⛓️', cost: 1400, power: 2, desc: '강철 덫 · 트리케라톱스·프테라노돈까지' },
+  { id: 'trap3', tier: 3, name: '티타늄 덫', icon: '💠', cost: 6000, power: 3, desc: '티타늄 덫 · 브라키오사우루스까지' },
+  { id: 'trap4', tier: 4, name: '고대 마력 덫', icon: '🔮', cost: 24000, power: 4, desc: '최고급 마력 덫 · 티라노사우루스·스피노사우루스도 포획' },
 ];
 export const TRAP_BY_ID = Object.fromEntries(TRAPS.map((t) => [t.id, t]));
 export const trapOf = (id) => TRAP_BY_ID[id] || null;
