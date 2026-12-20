@@ -103,7 +103,7 @@ const r4 = await p.evaluate(async () => {
     bReef: R.realm4BiomeAt(R.R4_SKYREEF.x, R.R4_SKYREEF.z), bAurora: R.realm4BiomeAt(R.R4_AURORA[3][0], R.R4_AURORA[3][1]),
     spawnH: +R.realm4HeightAt(C.REALM4.spawn.x, C.REALM4.spawn.z).toFixed(2),
     parts: C.PORTAL4_PARTS.length, need: C.PORTAL4_NEED, dropBase: C.PORTAL4_DROP.base, dropMax: C.PORTAL4_DROP.max,
-    portalInR2: !!C.REALM2.realm4Portal && C.REALM4_POIS.length,
+    portalInR2: !!C.REALM2.realm4Portal, pois: C.REALM4_POIS.length,
     portalRoll2pct: S.rollPortal4Part(s, () => 0.02, 'island'),
     trapCosts: C.TRAPS.map((t) => t.cost),
     rideMin: S.DINO_RIDE_MIN_CM, ride200: S.isDinoRideable(200), ride199: S.isDinoRideable(199), comp: S.dinoRideable(C.DINOSAUR_BY_ID.compsognathus, 140),
