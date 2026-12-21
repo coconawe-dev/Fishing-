@@ -1017,7 +1017,7 @@ export function portal4Progress(save) {
     parts: PORTAL4_PARTS.map((p) => ({ ...p, count: portal4PartCount(save, p.id), got: portal4PartCount(save, p.id) > 0 })),
   };
 }
-// 3세계 포탈 부품은 아주 귀하다 — 기본 1.2% · 피티도 완만하고 상한 2.5%
+// 3세계 포탈 부품 — 기본 5.5% · 피티 회당 +0.5%p · 상한 18%
 // boost: 화석·보물 전용 상위 낚싯대(rod13 ×1.5 · rod21 ×3.0) 배율
 export function rollPortal4Part(save, rng = Math.random, realm = 'island', { boost = 1 } = {}) {
   if (!save || !save.portal4) return null;
@@ -1453,7 +1453,7 @@ export class FishingSession {
         this.emit('portalPart', this.result.portalPart);
       }
     }
-    // 함께 올라온 3세계 포탈 부품 (별빛 부품 10종 · 아주 낮은 확률) — 2세계 포탈 부품과 별개로 판정한다
+    // 함께 올라온 3세계 포탈 부품 (별빛 부품 10종 · 기본 5.5% · 피티 상한 18%) — 2세계 포탈 부품과 별개로 판정한다
     const part4 = rollPortal4Part(this.save, this.rng, realm, { boost: portalBoost });
     if (part4) {
       const pr4 = addPortal4Part(this.save, part4.id, this.now());

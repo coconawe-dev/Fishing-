@@ -522,6 +522,7 @@ check(!document.body.classList.contains('op-live-portal') && !document.body.clas
   ui.renderPortal({ ...pctx, portal: full3, portal4: portal4Locked });
   check($('#sheet-body').textContent.includes('2세계 포탈') && $('#sheet-body').textContent.includes('3세계 포탈'), '포탈 시트에 2세계·3세계 포탈이 함께 보인다');
   check($('#sheet-body').textContent.includes('차원 부품 3/3') && $('#sheet-body').textContent.includes('별빛 부품 4/10'), '2세계(3개)·3세계(10개) 진행도가 각각 표시');
+  check($('#sheet-body').textContent.includes('기본 5.5%') && $('#sheet-body').textContent.includes('18%'), '포탈 시트에 3세계 별빛 부품 새 확률 안내 (기본 5.5% · 최대 18%)');
   check($$('#sheet-body .portal4-chips .portal-chip').length === 10 && $$('#sheet-body .portal4-chips .portal-chip.on').length === 4, '3세계 별빛 부품 칩 10개 · 4개 획득 표시');
   const enter4Locked = $('[data-act="enter-realm4"]');
   check(!enter4Locked || enter4Locked.disabled, '별빛 부품 부족 시 3세계 입장 버튼 잠김');

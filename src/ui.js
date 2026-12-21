@@ -761,7 +761,7 @@ export class UI {
       </div>
       <div class="card ${portal4.unlocked ? 'top-tier' : ''}">
         <div class="card-head"><div class="card-icon">🌌</div>
-          <div class="card-title"><b>3세계 포탈 · 별빛 부품 ${portal4.owned}/${portal4.need}</b><small>${portal4.unlocked ? '별빛 부품 완성 — 2세계의 3세계 포탈이나 포탈 화면에서 바로 들어가세요' : '아주 귀하게 올라와요 · 10종을 모으면 3세계 천공의 성운이 열려요'}</small></div>
+          <div class="card-title"><b>3세계 포탈 · 별빛 부품 ${portal4.owned}/${portal4.need}</b><small>${portal4.unlocked ? '별빛 부품 완성 — 2세계의 3세계 포탈이나 포탈 화면에서 바로 들어가세요' : '낚시하면 꽤 자주 올라와요 · 10종을 모으면 3세계 천공의 성운이 열려요'}</small></div>
         </div>
         <div class="portal-chips portal4-chips">${portal4Rows}</div>
       </div>
@@ -812,7 +812,7 @@ export class UI {
       <div class="sect"><span>🌌 3세계 포탈 · 별빛 부품 ${portal4.owned}/${portal4.need}</span><span>${portal4.unlocked ? '열림' : Math.max(0, portal4.need - portal4.owned) + '개 남음'}</span></div>
       <div class="card ${portal4.unlocked ? 'top-tier' : ''}">
         <div class="card-head"><div class="card-icon">🌌</div>
-          <div class="card-title"><b>3세계 포탈 — 천공의 성운</b><small>별빛 부품 10종은 기본 1.2%의 아주 낮은 확률로 함께 올라와요 (포탈 부품 ×1.5·×3.0 낚싯대가 유리)</small></div>
+          <div class="card-title"><b>3세계 포탈 — 천공의 성운</b><small>별빛 부품 10종은 기본 5.5% 확률로 함께 올라와요 — 못 건질수록 최대 18%까지 올라가요 (포탈 부품 ×1.5·×3.0 낚싯대가 유리)</small></div>
         </div>
         <div class="portal-chips portal4-chips">${rows4}</div>
       </div>

@@ -1003,7 +1003,7 @@ export const PORTAL_DROP = {
   realm2Bonus: 1.3,  // 2세계에서는 조금 더 잘 나온다
 };
 
-/* ── 3세계 포탈 부품 10종 — "포탈부품 별로 안잡히게" 요청으로 기본 1.2%의 아주 낮은 확률 ── */
+/* ── 3세계 포탈 부품 10종 — 10종을 모으는 체감이 좋도록 기본 5.5% · 피티 +0.5%p · 상한 18% ── */
 export const PORTAL4_PARTS = [
   { id: 'stardust', name: '별가루', icon: '✨', color: '#ffe88a', desc: '성운 호수 바닥에서 낚여 올라온 반짝이는 별의 가루.' },
   { id: 'comet', name: '혜성 조각', icon: '☄️', color: '#ff9a5a', desc: '혜성의 꼬리에서 떨어져 나온 붉은 돌조각.' },
@@ -1019,9 +1019,9 @@ export const PORTAL4_PARTS = [
 export const PORTAL4_PART_BY_ID = Object.fromEntries(PORTAL4_PARTS.map((p) => [p.id, p]));
 export const PORTAL4_NEED = PORTAL4_PARTS.length;
 export const PORTAL4_DROP = {
-  base: 0.012,       // 낚싯대 1회당 기본 확률 (1.2%) — 아주 귀하다
-  pityStep: 0.0004,  // 못 건질수록 아주 완만하게만 오른다
-  max: 0.025,        // 피티 상한도 2.5%로 낮게 제한
+  base: 0.055,       // 낚싯대 1회당 기본 확률 (5.5%) — 10종을 모으기 좋은 수준
+  pityStep: 0.005,   // 못 건질수록 회당 +0.5%p (25회 연속 실패 시 상한 도달)
+  max: 0.18,         // 피티 상한 18%
   realm2Bonus: 1.1,  // 2세계에서는 아주 조금 더 잘 나온다
 };
 

@@ -547,22 +547,35 @@ check(PORTAL4_PARTS.every((p) => !!PORTAL4_PART_BY_ID[p.id] && typeof p.name ===
   const s4 = defaultSave();
   check(Object.keys(s4.portal4.parts).length === 10, '세이브에 3세계 포탈 부품 10종');
   check(portal4Progress(s4).owned === 0 && !portal4Unlocked(s4) && portal4Progress(s4).need === 10, '처음엔 3세계 포탈 잠김');
-  check(PORTAL4_DROP.base >= 0.010 && PORTAL4_DROP.base <= 0.015, `3세계 포탈 부품 기본 확률 아주 낮음 (${(PORTAL4_DROP.base * 100).toFixed(1)}%)`);
-  check(PORTAL4_DROP.pityStep <= 0.0006 && PORTAL4_DROP.max <= 0.03, `3세계 포탈 피티 완만·상한 낮음 (step ${PORTAL4_DROP.pityStep}, max ${PORTAL4_DROP.max})`);
-  check(PORTAL4_DROP.base < PORTAL_DROP.base * 0.5 && PORTAL4_DROP.max < PORTAL_DROP.max, '3세계 부품은 2세계 부품보다 훨씬 귀하다');
-  check(rollPortal4Part(s4, () => 0.02, 'island') === null, '기본 1.2% — 2% 난수에서 안 나온다');
+  check(PORTAL4_DROP.base >= 0.05 && PORTAL4_DROP.base <= 0.06, `3세계 포탈 부품 기본 확률 상향 (${(PORTAL4_DROP.base * 100).toFixed(1)}%)`);
+  check(PORTAL4_DROP.pityStep >= 0.004 && PORTAL4_DROP.pityStep <= 0.005 && PORTAL4_DROP.max >= 0.16 && PORTAL4_DROP.max <= 0.18, `3세계 포탈 피티·상한 상향 (step ${PORTAL4_DROP.pityStep}, max ${PORTAL4_DROP.max})`);
+  check(PORTAL4_DROP.base > PORTAL_DROP.base && PORTAL_DROP.base === 0.03 && PORTAL_DROP.pityStep === 0.002 && PORTAL_DROP.max === 0.08, '3세계는 10종이라 기본 확률을 올렸고 2세계 확률(3%·0.2%p·8%)은 그대로');
+  check(rollPortal4Part(s4, () => 0.06, 'island') === null, '기본 5.5% — 6% 난수에서 안 나온다');
   check(s4.portal4.dry === 1, '못 건지면 피티 카운트 증가');
   s4.portal4.dry = 0;
-  check(rollPortal4Part(s4, () => 0.005, 'island') !== null, '0.5% 난수면 별빛 부품 획득');
+  check(rollPortal4Part(s4, () => 0.05, 'island') !== null, '5% 난수면 별빛 부품 획득');
   s4.portal4.dry = 500;
-  check(rollPortal4Part(s4, () => 0.03, 'island') === null, '피티 상한(2.5%)에서도 3% 난수는 안 걸린다');
-  check(rollPortal4Part(s4, () => 0.01, 'island') !== null, '피티 상한이면 1% 난수에서 획득');
+  check(rollPortal4Part(s4, () => 0.19, 'island') === null, '피티 상한(18%)에서도 19% 난수는 안 걸린다');
+  check(rollPortal4Part(s4, () => 0.17, 'island') !== null, '피티 상한이면 17% 난수에서 획득');
   const b1 = defaultSave(); b1.portal4.dry = 0;
-  check(rollPortal4Part(b1, () => 0.017, 'island') === null, '기본 1.2% — 1.7% 난수 실패');
+  check(rollPortal4Part(b1, () => 0.06, 'island') === null, '기본 5.5% — 6% 난수 실패');
   const b15 = defaultSave(); b15.portal4.dry = 0;
-  check(rollPortal4Part(b15, () => 0.017, 'island', { boost: 1.5 }) !== null, '포탈 ×1.5 낚싯대(rod13) — 1.7% 난수 성공 (1.8%)');
+  check(rollPortal4Part(b15, () => 0.075, 'island') === null, '기본(5.5%)은 7.5% 난수에서 실패');
+  b15.portal4.dry = 0;
+  check(rollPortal4Part(b15, () => 0.075, 'island', { boost: 1.5 }) !== null, '포탈 ×1.5 낚싯대(rod13) — 7.5% 난수 성공 (5.5% × 1.5 = 8.25%)');
   const b3 = defaultSave(); b3.portal4.dry = 0;
-  check(rollPortal4Part(b3, () => 0.03, 'island') === null && rollPortal4Part(b3, () => 0.03, 'island', { boost: 3 }) !== null, '포탈 ×3.0 낚싯대(rod21) — 3% 난수 성공 (3.6%)');
+  check(rollPortal4Part(b3, () => 0.15, 'island') === null, '기본(5.5%)은 15% 난수에서 실패');
+  b3.portal4.dry = 0;
+  check(rollPortal4Part(b3, () => 0.15, 'island', { boost: 3 }) !== null, '포탈 ×3.0 낚싯대(rod21) — 15% 난수 성공 (5.5% × 3 = 16.5%)');
+  // 새 확률 체감 검증: 난수 10% 고정이어도 피티로 11회 안에 한 개씩 걸려 10종을 110회에 완성한다 (예전 1.2%·2.5% 상한이면 10% 난수로는 영원히 안 걸린다)
+  const sim4 = defaultSave();
+  let catches4 = 0;
+  while (!portal4Unlocked(sim4) && catches4 < 500) {
+    catches4++;
+    const got4 = rollPortal4Part(sim4, () => 0.10, 'island');
+    if (got4) addPortal4Part(sim4, got4.id, catches4);
+  }
+  check(portal4Unlocked(sim4) && catches4 === 110, `별빛 부품 10종 · 난수 10% 고정이어도 피티로 ${catches4}회 낚시에 완성`);
   const dup = defaultSave(); dup.portal4.parts.stardust = 1; dup.portal4.dry = 999;
   check(rollPortal4Part(dup, () => 0, 'island').id !== 'stardust', '이미 가진 별빛 부품은 다시 나오지 않는다');
   check(rollPortal4Part(defaultSave(), () => 0, 'realm4') === null, '3세계 안에서는 별빛 부품이 더 나오지 않는다');
@@ -622,13 +635,13 @@ check(PORTAL4_PARTS.every((p) => !!PORTAL4_PART_BY_ID[p.id] && typeof p.name ===
   const s6 = defaultSave();
   const sess6 = new FishingSession({ save: s6, biome: 'lake', now: () => 8 });
   sess6.fish = { def: fishOf('bungeo'), sizeT: 0.5 }; sess6.pending = { cm: 20, kg: 0.4, value: 30 };
-  sess6.rng = () => 0.02; sess6.land();
-  check(!sess6.result.portal4Part, '기본 로드는 2% 난수에서 별빛 부품 미획득 (1.2%)');
+  sess6.rng = () => 0.06; sess6.land();
+  check(!sess6.result.portal4Part, '기본 로드는 6% 난수에서 별빛 부품 미획득 (5.5%)');
   const s7 = defaultSave();
-  const sess7 = new FishingSession({ save: s7, biome: 'lake', rng: () => 0.02, opPortal: 3, now: () => 9 });
+  const sess7 = new FishingSession({ save: s7, biome: 'lake', rng: () => 0.15, opPortal: 3, now: () => 9 });
   sess7.fish = { def: fishOf('bungeo'), sizeT: 0.5 }; sess7.pending = { cm: 20, kg: 0.4, value: 30 };
   sess7.land();
-  check(!!sess7.result.portal4Part, '차원 포탈 광풍(×3) 이벤트 중에는 2% 난수에서도 별빛 부품 획득');
+  check(!!sess7.result.portal4Part, '차원 포탈 광풍(×3) 이벤트 중에는 15% 난수에서도 별빛 부품 획득 (5.5% × 3 = 16.5%)');
 }
 
 /* ── 공룡 탑승 (2m 이상만) ── */

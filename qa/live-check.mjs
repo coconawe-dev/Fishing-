@@ -4,7 +4,7 @@ import fs from 'node:fs';
 
 const OUT = `/workspace/render-local/live${Date.now()}`;
 fs.mkdirSync(OUT, { recursive: true });
-const URL = 'https://coconawe-dev.github.io/Fishing-/?v=27';
+const URL = 'https://coconawe-dev.github.io/Fishing-/?v=28';
 const b = await chromium.launch({ args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-dev-shm-usage'] });
 const p = await b.newPage({ viewport: { width: 1100, height: 720 } });
 const errs = [];
@@ -104,7 +104,8 @@ const r4 = await p.evaluate(async () => {
     spawnH: +R.realm4HeightAt(C.REALM4.spawn.x, C.REALM4.spawn.z).toFixed(2),
     parts: C.PORTAL4_PARTS.length, need: C.PORTAL4_NEED, dropBase: C.PORTAL4_DROP.base, dropMax: C.PORTAL4_DROP.max,
     portalInR2: !!C.REALM2.realm4Portal, pois: C.REALM4_POIS.length,
-    portalRoll2pct: S.rollPortal4Part(s, () => 0.02, 'island'),
+    portalRoll3pct: S.rollPortal4Part(s, () => 0.03, 'island') ? 'drop' : null,
+    portalRoll6pct: S.rollPortal4Part(s, () => 0.06, 'island') ? 'drop' : null,
     trapCosts: C.TRAPS.map((t) => t.cost),
     rideMin: S.DINO_RIDE_MIN_CM, ride200: S.isDinoRideable(200), ride199: S.isDinoRideable(199), comp: S.dinoRideable(C.DINOSAUR_BY_ID.compsognathus, 140),
   };
@@ -112,7 +113,7 @@ const r4 = await p.evaluate(async () => {
 console.log('[realm4]', JSON.stringify(r4));
 check(r4.biomes === 'nebula,aurora,skyreef,starfall' && r4.fish === 16 && r4.mythic === 4 && r4.maxCm >= 5000, `새 3세계 바이옴 4 · 어종 16종(신화 4 · 최대 ${r4.maxCm}cm) 라이브 반영`);
 check(r4.bNebula === 'nebula' && r4.bStar === 'starfall' && r4.bReef === 'skyreef' && r4.bAurora === 'aurora' && r4.spawnH > -1, '3세계 지형·바이옴 4곳·스폰 라이브 반영');
-check(r4.parts === 10 && r4.need === 10 && r4.dropBase <= 0.015 && r4.dropBase >= 0.01 && r4.dropMax <= 0.03 && r4.portalRoll2pct === null, `3세계 포탈 부품 10종 · 낮은 확률 (${(r4.dropBase * 100).toFixed(1)}% ~ ${(r4.dropMax * 100).toFixed(1)}%) 라이브 반영`);
+check(r4.parts === 10 && r4.need === 10 && r4.dropBase >= 0.05 && r4.dropBase <= 0.06 && r4.dropMax >= 0.16 && r4.dropMax <= 0.18 && r4.portalRoll3pct === 'drop' && r4.portalRoll6pct === null, `3세계 포탈 부품 10종 · 상향된 확률 (${(r4.dropBase * 100).toFixed(1)}% ~ ${(r4.dropMax * 100).toFixed(1)}%) 라이브 반영`);
 check(r4.portalInR2 && r4.pois >= 6, '2세계 3세계 포탈 · 3세계 빠른 이동 라이브 반영');
 check(r4.trapCosts.join(',') === '280,1400,6000,24000', `덫 가격 인하 라이브 반영 (${r4.trapCosts.join('/')}G)`);
 check(r4.rideMin === 200 && r4.ride200 === true && r4.ride199 === false && r4.comp === false, '공룡 탑승 2m 이상 규칙 라이브 반영');

@@ -43,7 +43,7 @@ const unlock = await p.evaluate(async () => {
 });
 console.log('[unlock]', JSON.stringify(unlock));
 check(unlock.parts === 10 && unlock.need === 10, '3세계 포탈 부품 10종');
-check(unlock.drop.base <= 0.015 && unlock.drop.base >= 0.01 && unlock.drop.max <= 0.03, `별빛 부품 낮은 확률 (기본 ${(unlock.drop.base * 100).toFixed(1)}% · 상한 ${(unlock.drop.max * 100).toFixed(1)}%)`);
+check(unlock.drop.base <= 0.06 && unlock.drop.base >= 0.05 && unlock.drop.max <= 0.18 && unlock.drop.max >= 0.16, `별빛 부품 상향된 확률 (기본 ${(unlock.drop.base * 100).toFixed(1)}% · 상한 ${(unlock.drop.max * 100).toFixed(1)}%)`);
 check(unlock.blockedGo === false && unlock.before === 0, '부품 없이는 3세계 입장 불가');
 check(unlock.allAdded && unlock.unlocked && unlock.owned === 10, '별빛 부품 10종 완성 → 3세계 포탈 개방');
 
