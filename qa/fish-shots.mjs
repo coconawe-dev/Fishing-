@@ -10,7 +10,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const view = process.argv[2] || 'side';
 const per = Number(process.argv[3] || 12);
 const only = process.argv[4] || '';
-const OUT = '/workspace/render-local/fish';
+const OUT = process.argv[5] || `/workspace/render-local/fish/${Date.now()}`;
 fs.mkdirSync(OUT, { recursive: true });
 
 // 로컬 서버
@@ -26,7 +26,7 @@ p.on('console', (m) => { if (m.type() === 'error') errs.push('CERR ' + m.text())
 
 
 await p.goto(`http://127.0.0.1:${port}/qa/fish-grid.html?view=${view}&from=0&count=1`, { waitUntil: 'load' });
-const n = await p.evaluate(async () => (await import('../src/config.js')).SPECIES.length);
+const n = await p.evaluate(async () => { const c = await import('../src/config.js'); return c.FISH.length + c.PREHISTORIC.length; });
 
 const shots = [];
 for (let i = 0; i < n; i += per) {

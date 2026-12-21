@@ -11,8 +11,8 @@
 <body>
 <script type="module">
 import * as THREE from '../vendor/three.module.js';
-import { SPECIES } from '../src/config.js?';
-import { buildFish } from '../src/models.js?';
+import { SPECIES, FISH, PREHISTORIC } from '../src/config.js';
+import { buildFish } from '../src/models.js';
 
 const params = new URLSearchParams(location.search);
 const stamp = 'v' + Math.floor(Date.now() / 1000);
@@ -21,7 +21,8 @@ const count = Number(params.get('count') || 12);
 const view = params.get('view') || 'side';
 const cols = Number(params.get('cols') || 4);
 const only = params.get('id');
-const list = only ? SPECIES.filter((f) => f.id === only) : SPECIES.slice(from, from + count);
+const ALL_FISH = [...FISH, ...PREHISTORIC];
+const list = only ? SPECIES.filter((f) => f.id === only) : ALL_FISH.slice(from, from + count);
 
 const W = 1600, H = 1000;
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });

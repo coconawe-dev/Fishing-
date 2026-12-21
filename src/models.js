@@ -4,6 +4,7 @@
 import * as THREE from '../vendor/three.module.js';
 import { maxAnisotropy } from './textures.js';
 import { mergeRigid, protectAnimated } from './optimize.js';
+import { buildFishV2, setFishFallback } from './fish-models.js?v=29';
 
 const TAU = Math.PI * 2;
 const ANISO = () => Math.min(16, maxAnisotropy());
@@ -3622,10 +3623,15 @@ export function buildFishNew(def, { silhouette = false, hiRes = false } = {}) {
   return group;
 }
 
+setFishFallback((def, opts) => buildFishNew(def, opts));
 export function buildFish(def, opts = {}) {
   const kind = def && def.model ? def.model.kind : 'fish';
   if (kind === 'crab') return buildFishLegacy(def, opts);
-  return buildFishNew(def, opts);
+  if (kind === 'croc' || kind === 'shark' || kind === 'hammer' || kind === 'saw' || kind === 'helico') return buildFishNew(def, opts);
+  const g = buildFishV2(def, opts);
+  protectAnimated(g);
+  mergeRigid(g);
+  return g;
 }
 
 /* ────────────────────────────── 화석 모델 ────────────────────────────── */
