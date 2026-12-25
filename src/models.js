@@ -4,7 +4,7 @@
 import * as THREE from '../vendor/three.module.js';
 import { maxAnisotropy } from './textures.js';
 import { mergeRigid, protectAnimated } from './optimize.js';
-import { buildFishV2, setFishFallback } from './fish-models.js?v=29';
+import { buildFishV2, setFishFallback } from './fish-models.js?v=30';
 
 const TAU = Math.PI * 2;
 const ANISO = () => Math.min(16, maxAnisotropy());

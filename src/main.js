@@ -510,8 +510,15 @@ function bindInputs() {
     lastTapAt = now;
     lastTapPos = touch ? { x: touch.clientX, y: touch.clientY } : null;
   }, { passive: false });
+  // Safari 핀치(제스처) 확대·축소
   document.addEventListener('gesturestart', (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
   document.addEventListener('gesturechange', (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
+  document.addEventListener('gestureend', (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
+  // 두 손가락 멀티터치 중 브라우저 페이지 자체의 핀치 줌 방지.
+  // 조이스틱 + 시점 회전처럼 게임에서 쓰는 동시 터치는 pointer 이벤트로 처리되므로 영향받지 않는다.
+  document.addEventListener('touchmove', (e) => {
+    if (e.touches && e.touches.length > 1 && e.cancelable) e.preventDefault();
+  }, { passive: false });
   document.addEventListener('dblclick', (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
 }
 
